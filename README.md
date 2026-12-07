@@ -2,7 +2,7 @@
 
 面向个人投资与投研闭环的综合金融 Web 工作台，基于 **Next.js + Python FastAPI + PostgreSQL** 构建，并原生预留 **MCP（Model Context Protocol）** 与插件扩展接口。
 
-> **当前状态**：架构与工程规范已确立，正处于 **Slice 1（标的研究与财报分析模块）** 设计与搭建阶段。
+> **当前状态**：架构与工程规范已确立，正处于 **Slice 1（全栈底座、自选观测、基础行情 K 线与外观配置）** 设计与搭建阶段。
 
 ## 核心模块规划
 
@@ -37,23 +37,47 @@ finance-dashboard/
 └── api/              # FastAPI + MCP 后端工程（即将初始化）
 ```
 
-## 快速开始（环境准备）
+## 快速开始
 
 ### 1. 基础环境要求
 - **Node.js 20+** 与 **pnpm**
 - **Python 3.12+** 与 **uv**
 - **Docker**（用于运行 PostgreSQL）
 
-### 2. 克隆与激活本地 Git Hooks
+### 2. 初始化环境与 Git Hooks
 
 ```bash
 git config core.hooksPath .githooks
 cp .env.example .env
 ```
 
-> 服务编排与前后端启动命令将在 Slice 1 脚手架初始化后补充完整。
+### 3. 启动数据库与后端（FastAPI）
+
+```bash
+# 1. 启动 PostgreSQL 16 容器
+docker compose up -d
+
+# 2. 安装后端依赖并执行双 Schema 迁移
+cd api
+uv sync
+uv run alembic upgrade head
+
+# 3. 启动 FastAPI 开发服务器（http://localhost:8000）
+uv run uvicorn app.main:app --reload --port 8000
+```
+
+### 4. 启动前端（Next.js）
+
+```bash
+cd web
+pnpm install
+pnpm dev
+```
+
+访问 `http://localhost:3000` 即可看到驾驶舱底座与系统配置页。若修改了后端 Pydantic 模型，可在 `api/` 导出 OpenAPI JSON 后于 `web/` 运行 `pnpm gen:api` 同步 TypeScript 类型。
 
 ## 公开文档与贡献指南
 
 - [总体架构设计（architecture.md）](docs/architecture.md)：系统分层图、页面信息架构、PostgreSQL 双 Schema 骨架、全局契约与插件/MCP 边界。
+- [UI/UX 与皮肤视觉设计规范（ui-ux-design.md）](docs/ui-ux-design.md)：Design Tokens、动效规范、金融图表契约与多皮肤扩展架构。
 - [工程管理与开发规范（engineering-rules.md）](docs/engineering-rules.md)：Git 分支与提交规范、SemVer 版本管理、简体中文注释与 draw.io 绘图规范、代码质量红线。

@@ -161,7 +161,7 @@ V1 采用代码内模块注册（不提前造复杂动态沙箱或远程插件�
 
 ## 八、 垂直切片演进路线（迭代规划）
 
-1. **Slice 1（当前下一步）**：**标的研究与财报分析模块** —— 细化 `assets`、`daily_quotes`、`financial_statements`、`financial_metrics` 字段与 API 契约，打通 `AKShareProvider` + 单季/TTM 引擎 + Next.js 财报体检与图表页。
-2. **Slice 2**：**自选观测与系统配置中心** —— 打通自选分组、条件筛选、盘后定时同步与开机补偿，落地全站主题/字体/涨跌色实时配置页。
+1. **Slice 1（当前下一步）**：**全栈底座 + 自选观测 + 基础行情 K 线 + 外观配置** —— 细化 `market.assets`、`market.daily_quotes`、`market.sync_logs` 与 `workspace.watchlists` / `workspace.watchlist_items` / `workspace.app_settings` 表结构与 API，打通 Next.js + FastAPI + PostgreSQL + Alembic + `AKShareProvider` + 盘后同步/Lazy Fetch + ECharts/K线 + 全局主题/字体/涨跌色实时切换闭环。
+2. **Slice 2**：**财报分析模块** —— 在稳固的标的详情页壳子上，落地 `financial_statements`、`financial_metrics` 与单季/TTM 引擎，实现 30 秒财务体检卡、趋势/杜邦/现金流/利润桑基图、同行对比与原始三表。
 3. **Slice 3**：**投资复盘、驾驶舱与 MCP 接入** —— 落地交易流水、研究笔记、K 线买卖点回放、驾驶舱总览，并开放首版 `FastMCP` 投研工具。
-4. **Slice 4**：**量化实验室与实时/券商源扩展** —— 落地向量化策略回测与再平衡测算，按需接入 MiniQMT 等实时推送与只读持仓同步插件。
+4. **Slice 4**：**量化实验室与实时/券商源扩展** —— 落地向量化策略回测与再平衡测算，按需接入银河 MiniQMT 等实时推送与只读持仓同步插件。

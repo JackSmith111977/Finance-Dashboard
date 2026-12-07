@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="drawio" version="26.0.0">
+  <diagram name="多皮肤与自定义外观引擎架构" id="ui-theme-arch">
+    <mxGraphModel dx="1200" dy="760" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1080" pageHeight="660" math="0" shadow="0" adaptiveColors="auto">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="&lt;b&gt;FinBench 多皮肤与自定义外观引擎架构&lt;/b&gt;" style="text;html=1;align=left;verticalAlign=middle;fontSize=20;fontColor=#1d1d1f;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="600" height="36" as="geometry" />
+        </mxCell>
+
+        <mxCell id="builtin" value="&lt;b style=&quot;font-size:13px;&quot;&gt;内置皮肤预设库 (Builtin Skins)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;Studio Minimal (默认浅/深) · Obsidian Terminal (深色终端) · 后续扩展皮肤&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#f8fafc;strokeColor=#475569;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="40" y="76" width="320" height="82" as="geometry" />
+        </mxCell>
+
+        <mxCell id="custom_skin" value="&lt;b style=&quot;font-size:13px;&quot;&gt;自定义 / 导入皮肤 (SkinDefinition)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;标准 JSON 导入导出 · 社区分享皮肤 · AI/MCP 生成配色方案&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#f5f3ff;strokeColor=#7c3aed;strokeWidth=1.5;dashed=1;fontColor=#0f172a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="380" y="76" width="320" height="82" as="geometry" />
+        </mxCell>
+
+        <mxCell id="user_pref" value="&lt;b style=&quot;font-size:13px;&quot;&gt;个人偏好覆盖 (app_settings)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;明暗模式 · 涨跌语义色 (CN/Intl) · 字体栈 · 信息密度 · 局部覆盖&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#fef3c7;strokeColor=#d97706;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="720" y="76" width="320" height="82" as="geometry" />
+        </mxCell>
+
+        <mxCell id="resolver" value="&lt;b style=&quot;font-size:14px;&quot;&gt;主题解析与合成引擎 (ThemeResolver)&lt;/b&gt;" style="swimlane;startSize=32;rounded=1;arcSize=8;fillColor=#eff6ff;strokeColor=#2563eb;strokeWidth=1.5;swimlaneFillColor=#ffffff;fontColor=#0f172a;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="230" width="1000" height="176" as="geometry" />
+        </mxCell>
+
+        <mxCell id="merge_pipeline" value="&lt;b style=&quot;font-size:12px;&quot;&gt;三层优先级合成：内置基础皮肤 ➔ 自定义皮肤扩展 ➔ 用户偏好覆盖 (Store / DB)&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=14;fillColor=#f1f5f9;strokeColor=#64748b;fontColor=#0f172a;fontFamily=Microsoft YaHei;" vertex="1" parent="resolver">
+          <mxGeometry x="30" y="46" width="940" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="css_vars" value="&lt;b style=&quot;font-size:12px;&quot;&gt;CSS Variables 注入 (&amp;lt;html&amp;gt; / globals.css)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;色板 · 玻璃模糊 · 发丝边框 · 圆角 · cubic-bezier(0.16, 1, 0.3, 1)&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#ecfeff;strokeColor=#0891b2;fontColor=#0f172a;fontFamily=Microsoft YaHei;" vertex="1" parent="resolver">
+          <mxGeometry x="30" y="102" width="455" height="58" as="geometry" />
+        </mxCell>
+
+        <mxCell id="chart_hook" value="&lt;b style=&quot;font-size:12px;&quot;&gt;图表主题桥接 (useChartTheme Hook)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;实时同步 ECharts Theme 与 KLineChart / Lightweight Charts 样式配置&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#dcfce7;strokeColor=#16a34a;fontColor=#0f172a;fontFamily=Microsoft YaHei;" vertex="1" parent="resolver">
+          <mxGeometry x="515" y="102" width="455" height="58" as="geometry" />
+        </mxCell>
+
+        <mxCell id="c_shell" value="&lt;b style=&quot;font-size:12px;&quot;&gt;App Shell 与导航&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;悬浮胶囊 · 玻璃态 · 标尺/骨架&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#ffffff;strokeColor=#94a3b8;fontColor=#0f172a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="40" y="484" width="235" height="72" as="geometry" />
+        </mxCell>
+
+        <mxCell id="c_table" value="&lt;b style=&quot;font-size:12px;&quot;&gt;金融表格与指标卡&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;等宽数字 · 行高密度 · 涨跌胶囊&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#ffffff;strokeColor=#94a3b8;fontColor=#0f172a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="295" y="484" width="235" height="72" as="geometry" />
+        </mxCell>
+
+        <mxCell id="c_charts" value="&lt;b style=&quot;font-size:12px;&quot;&gt;K 线与财报分析图表&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;ECharts · KLineChart · 十字准星&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#ffffff;strokeColor=#94a3b8;fontColor=#0f172a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="550" y="484" width="235" height="72" as="geometry" />
+        </mxCell>
+
+        <mxCell id="c_settings" value="&lt;b style=&quot;font-size:12px;&quot;&gt;系统配置页 (/settings)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;皮肤切换 · 色板定制 · 实时预览&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#ffffff;strokeColor=#94a3b8;fontColor=#0f172a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="805" y="484" width="235" height="72" as="geometry" />
+        </mxCell>
+
+        <mxCell id="legend" value="图例：修改任一皮肤或个人偏好后，ThemeResolver 毫秒级重算并同步至全站 DOM CSS 变量与图表实例，无需刷新页面。" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;fontColor=#64748b;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="40" y="590" width="960" height="24" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e1" value="基础 Token" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#475569;fontSize=11;fontColor=#334155;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.16;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="builtin" target="resolver">
+          <mxGeometry x="-0.15" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="e2" value="扩展 / 导入" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#7c3aed;dashed=1;fontSize=11;fontColor=#5b21b6;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="custom_skin" target="resolver">
+          <mxGeometry x="-0.15" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="e3" value="用户覆盖" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#d97706;fontSize=11;fontColor=#b45309;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.84;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="user_pref" target="resolver">
+          <mxGeometry x="-0.15" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="e4" value="DOM 样式变量" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#0891b2;fontSize=11;fontColor=#0e7490;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=0.192;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="css_vars" target="c_shell">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e5" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#0891b2;exitX=0.753;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="css_vars" target="c_table">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e6" value="JS Theme 对象" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#16a34a;fontSize=11;fontColor=#15803d;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=0.247;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="chart_hook" target="c_charts">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e7" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#16a34a;exitX=0.807;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="chart_hook" target="c_settings">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

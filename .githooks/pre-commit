@@ -26,7 +26,7 @@ for f in $staged_files; do
   esac
 done
 
-# 2. 增量 Python 静态检查与格式检查（存在 Ruff 时运行）
+# 2. 增量 Python 静态检查与格式检查（存在 Ruff 时显式使用 api/pyproject.toml）
 py_files=""
 for f in $staged_files; do
   case "$f" in
@@ -48,10 +48,17 @@ if [ -n "$py_files" ]; then
 
   if [ -n "$RUFF_BIN" ]; then
     echo "[pre-commit] 正在对暂存的 Python 文件运行 Ruff 检查..."
-    # shellcheck disable=SC2086
-    "$RUFF_BIN" check $py_files
-    # shellcheck disable=SC2086
-    "$RUFF_BIN" format --check $py_files
+    if [ -f "api/pyproject.toml" ]; then
+      # shellcheck disable=SC2086
+      "$RUFF_BIN" check --config api/pyproject.toml $py_files
+      # shellcheck disable=SC2086
+      "$RUFF_BIN" format --config api/pyproject.toml --check $py_files
+    else
+      # shellcheck disable=SC2086
+      "$RUFF_BIN" check $py_files
+      # shellcheck disable=SC2086
+      "$RUFF_BIN" format --check $py_files
+    fi
   fi
 fi
 
@@ -65,8 +72,13 @@ for f in $staged_files; do
   esac
 done
 
-if [ -n "$web_files" ] && [ -x "web/node_modules/.bin/eslint" ]; then
+if [ -n "$web_files" ] && [ -d "web/node_modules" ]; then
   echo "[pre-commit] 正在对暂存的前端文件运行 ESLint 检查..."
-  # shellcheck disable=SC2086
-  (cd web && ./node_modules/.bin/eslint --max-warnings=0 $web_files)
+  if command -v pnpm >/dev/null 2>&1; then
+    # shellcheck disable=SC2086
+    (cd web && pnpm exec eslint --max-warnings=0 $web_files)
+  elif [ -x "web/node_modules/.bin/eslint" ]; then
+    # shellcheck disable=SC2086
+    (cd web && ./node_modules/.bin/eslint --max-warnings=0 $web_files)
+  fi
 fi
