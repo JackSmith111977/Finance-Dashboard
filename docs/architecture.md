@@ -1,0 +1,167 @@
+# 综合个人金融看板 — 总体架构设计（Thin Architecture）
+
+> **更新日期**：2026-12-07 ｜ **适用项目**：`apps/finance-dashboard/`
+> **核心原则**：**薄总体 + 垂直切片（Just Enough Architecture + Vertical Slice）** —— 先冻结跨模块不变量、接口边界与骨架，再按业务模块逐个垂直打穿落地；**单一后端真相源**（FastAPI 唯一持有数据与业务逻辑，Next.js 专注前端渲染与轻量 BFF 代理）。
+> **架构图规范**：项目内所有架构图、模块关系图与流程设计图**统一采用 draw.io 绘制**（禁止使用 ASCII 绘图），`.drawio` 可编辑源文件与导出的高分辨率 `.png` 均存放在 `docs/diagrams/`，并在 Markdown 文档中直接嵌入 `.png` 图片。
+
+---
+
+## 一、 定稿技术栈总览
+
+| 层级 | 选定技术 | 说明 |
+|---|---|---|
+| **前端框架** | `Next.js (App Router)` + `TypeScript` | 通过 `next.config` `rewrites` 透明代理 `/api/v1/*` 至后端，规避跨域 |
+| **UI 与主题系统** | `Tailwind CSS` + `shadcn/ui` + CSS Variables | Design Tokens 驱动独立配置页全局换肤、字体、密度与涨跌色切换 |
+| **前端状态与表格** | `TanStack Query` + `Zustand` + `TanStack Table` | Query 管服务端请求缓存；Zustand 管全局偏好与交互态；无头表格承载自选与财报三表 |
+| **金融可视化** | `Apache ECharts` + `TradingView Lightweight Charts` / `KLineChart` | ECharts 负责分析/桑基/分位/回测/热力图；K 线按场景混用 Lightweight Charts 与 KLineChart |
+| **类型契约同步** | FastAPI OpenAPI → `openapi-typescript` | 后端模型变更后一键生成前端 TS 类型定义 |
+| **后端 API 框架** | `Python` + `FastAPI` + `Pydantic v2` | 模块化单体（Modular Monolith），唯一后端真相源 |
+| **ORM 与迁移** | `SQLAlchemy 2.0` + `Alembic` | 强类型数据库访问与版本化 Schema 迁移 |
+| **计算与数据源** | `Pandas` + `APScheduler` + `AKShare`（起步） | 数据源走插件抽象，后续扩展银河 MiniQMT、港美股及公告 PDF 源 |
+| **AI 与扩展协议** | `FastMCP`（Python `mcp` SDK）+ `LiteLLM`（可选） | 复用后端 `Domain Services` 暴露 MCP 接口，不另写业务逻辑 |
+| **数据库** | `PostgreSQL`（Docker 运行） | 单库双 Schema，支持 `JSONB` 存附注/配置，后续可平滑加 `pgvector` 做 AI RAG |
+| **工程与运行** | `pnpm` + `uv` + 单一 Monorepo + `.env` | 开发期 DB 跑在 Docker、前后端原生运行；全配置环境变量化，预留全量容器化 |
+
+---
+
+## 二、 全局系统分层与调用链路
+
+系统遵循 **“多入口共享单一领域服务层”** 架构——REST API、MCP Server 与定时任务调度器仅作为三个入口适配器，全部调用同一套 `Domain Services & 指标引擎`，杜绝同一指标在不同入口算出不同口径。
+
+![全局系统分层架构图](diagrams/system-architecture.png)
+
+> 可编辑源文件：[system-architecture.drawio](diagrams/system-architecture.drawio)
+
+---
+
+## 三、 页面信息架构（Site Map）与配置驱动 UI
+
+前端采用 **左侧主导航 + 顶部全局搜索框（直达任意标的详情页）** 布局，围绕 **“发现 → 研究 → 验证 → 复盘”** 投资闭环组织页面：
+
+```text
+├── /                         # 1. 驾驶舱 (Dashboard)：市场温度、资产全貌、持仓偏离与异动提醒
+├── /watchlist                # 2. 自选观测 (Watchlist & Screener)：自定义分组、估值红绿灯、条件选股器
+├── /asset/[assetId]          # 3. 标的研究 (Asset Detail)：按 AssetType 动态切换 Tab
+│   ├── 概览与行情估值        #    K 线（Lightweight/KLineChart）、估值历史分位、关键指标卡片
+│   ├── 财报分析              #    个股专属（30秒体检卡 → 可视化趋势/杜邦/现金流 → 同行对比 → 原始三表）
+│   ├── 经营与公告            #    主营构成、分红回购、重大公告/AI 解读
+│   └── 研究笔记              #    绑定该标的的投资逻辑、目标价与触发条件
+├── /quant                    # 4. 量化实验室 (Quant Lab)：策略参数表单、历史回测、相关性与再平衡模拟
+├── /portfolio                # 5. 投资复盘 (Portfolio & Review)：持仓账本、交易流水、收益归因与 IPS 纪律
+├── /settings                 # 6. 系统配置 (Settings)：外观排版、分析/排雷阈值、AI/MCP 权限、数据源与插件
+└── /data-ops                 # 7. 数据中心 (Data Ops，侧栏底部)：同步任务状态、限流监控、手动刷新与缓存管理
+```
+
+### 配置驱动 UI 与图表联动约定
+- **路由与视图按 `AssetType` 适配**：使用统一 `/asset/[assetId]` 路由，后端返回 `asset_type`（`STOCK` / `ETF` / `INDEX`）与 `report_template`（`GENERAL` / `BANK` / `SECURITIES` / `INSURANCE`），前端按类型动态渲染对应 Tab，避免将股票财报模板错套到 ETF 或金融股上。
+- **全站视觉 Token 统一**：`workspace.app_settings` 存储外观配置（深/浅主题、UI 与数字等宽字体、信息密度、A 股红涨绿跌 / 国际绿涨红跌）。前端通过 CSS Variables 驱动 Tailwind 与 `shadcn/ui`，并封装统一的 `useChartTheme()` Hook 同步注入 ECharts 与 K 线图实例，改一次配置全站毫秒级联动。
+
+---
+
+## 四、 PostgreSQL 双 Schema 核心实体骨架
+
+数据库按**数据属性与可重建性**在同一个 PostgreSQL 实例内划分为两个 Schema（刻意避开 PostgreSQL 保留字 `user`，个人业务域命名为 **`workspace`**）：
+
+1. **`market` Schema —— 客观金融数据（可重建、可重算）**
+   - `market.assets`（**全站核心锚点**）：`asset_id`（主键）、`market`、`symbol`、`name`、`asset_type`、`industry_code`、`industry_name`、`report_template`、`currency`、`is_active`
+   - `market.trading_calendars`：各市场交易日历（用于判断开市日、开机补偿同步、回测交易日对齐）
+   - `market.daily_quotes`：日线 OHLCV、成交额、复权因子（`adj_factor`）及日度估值（PE-TTM / PB / PS / 总市值 / 股息率）
+   - `market.financial_statements`：财报原始底表（含 `report_date`、`announce_date`、`period_type`、核心标准列 + `raw_items` `JSONB` 存原始科目明细）
+   - `market.financial_metrics`：衍生指标与排雷结果缓存（单季拆分 / TTM / 年报、杜邦因子、FCF、体检红绿灯，供列表与详情页毫秒级读取）
+   - `market.sync_logs`：各标的各数据类型最后同步时间、数据源与状态（支撑 Lazy Fetch 缓存过期判断与故障排查）
+
+2. **`workspace` Schema —— 个人主观资产与系统配置（重点备份）**
+   - **多用户预留约定**：`workspace` 下所有表均预留 `user_id VARCHAR(64) NOT NULL DEFAULT 'default'` 字段。V1 采用无登录摩擦的单用户模式（默认 `'default'`），为未来扩展多用户或账号隔离保留结构兼容性。
+   - `workspace.watchlists` / `workspace.watchlist_items`：自选分组、关注标的、自定义标签及提醒规则（`JSONB`）
+   - `workspace.research_notes`：绑定 `asset_id` 的研究笔记（支持用户手写或 AI 经 MCP 写入）
+   - `workspace.trades` / `workspace.portfolio_snapshots` / `workspace.review_journals`：交易流水、每日组合快照与阶段性复盘日志
+   - `workspace.quant_strategies` / `workspace.backtest_runs`：策略参数配置与历史回测结果快照
+   - `workspace.app_settings`：全站配置中心（`JSONB` 存储主题/字体/涨跌色、排雷阈值、MCP 读写开关、插件启用状态与个人 IPS 原则）
+
+*(注：各表细粒度字段随对应垂直切片设计逐步展开，不在总架构阶段一次性写死。)*
+
+---
+
+## 五、 全局统一契约（跨模块不变量）
+
+1. **全局 `asset_id` 命名规范**：`<MARKET>_<TYPE>:<SYMBOL>`
+   - 示例：`CN_STOCK:600519`、`CN_ETF:510300`、`CN_INDEX:000300`、`HK_STOCK:00700`、`US_STOCK:AAPL`、`CASH:CNY`。
+   - 保证人类可读、天然隔离跨市场重码、无需查表即可识别市场与资产大类。
+2. **金额与数值精度规范**
+   - 数据库金额、价格与核心比率一律使用 **`NUMERIC(20, 4)`**（或更高必要精度），**严禁使用 `FLOAT` / `DOUBLE`** 避免浮点精度丢失。
+   - 财报与行情金额统一按原始基准单位（如“元”或“美元”）配合 `currency` 落库；“亿 / 万 / 百万 / %” 仅在前端展示层按用户配置格式化。
+3. **双时间轴与复权口径规范**
+   - **财报双时间轴**：所有财报数据强制保留 `report_date`（报告期截止日）和 `announce_date`（实际披露日），确保估值关联与历史回测绝不引入未来函数。
+   - **复权口径**：行情底表保留未复权价格与 `adj_factor`；看图展示默认前复权，收益计算与量化回测统一使用后复权。
+4. **数据同步与限流保护契约**
+   - **分层拉取策略**：① **关注池**（自选 + 持仓 + 核心指数/ETF）由 `APScheduler` 盘后低频串行定时同步，并支持本地重启后的“开机漏拉补偿”；② **陌生标的**采用 **按需拉取缓存（Lazy Fetch）**——首次访问时查库无数据或已过有效期才触发 `DataProvider` 拉取入库。
+   - **AKShare 限流与实时策略**：鉴于 AKShare 基于 HTTP 网页快照且无 WebSocket、上游接口存在动态反爬风控，V1 盘中行情采用后端 **TTL 缓存（30～60 秒）+ 请求串行间隔 + 限流异常熔断退避**；同时在后端预留 `WS /api/v1/ws/quotes` 通道，未来接入合规实时推送源时无缝切换。
+
+---
+
+## 六、 模块化单体目录蓝图
+
+```text
+apps/finance-dashboard/
+├── README.md
+├── .env.example
+├── docker-compose.yml                # 运行 PostgreSQL（预留后续全量服务化扩展）
+├── docs/
+│   ├── architecture.md               # 本总体架构文档（后续各模块设计同放此处）
+│   └── diagrams/                     # draw.io 架构图源文件 (.drawio) 与导出图片 (.png)
+├── web/                              # Next.js (App Router) 前端工程
+│   └── src/
+│       ├── app/                      # 路由页面（/, watchlist, asset/[assetId], quant, portfolio, settings, data-ops）
+│       ├── components/               # 通用 UI、主题引擎、ECharts/KLineChart 封装组件
+│       ├── features/                 # 按业务域拆分的页面级组件与 Hooks
+│       ├── lib/api/                  # openapi-typescript 自动生成的类型与请求客户端
+│       └── stores/                   # Zustand 全局配置与 UI 状态
+└── api/                              # Python FastAPI 模块化单体后端
+    ├── pyproject.toml                # uv 管理的后端依赖与工具配置
+    ├── alembic/                      # 数据库 Schema 迁移脚本
+    └── app/
+        ├── main.py                   # FastAPI 入口、生命周期（挂载 APScheduler & FastMCP）
+        ├── core/                     # 配置读取、DB 会话、异常体系、插件注册表 (registry.py)、限流器
+        ├── modules/                  # 业务领域模块（各自内聚 models / schemas / service / router）
+        │   ├── assets/               # 标的主数据、交易日历、Lazy Fetch 协调
+        │   ├── market/               # 日线行情、快照缓存、WS 推流通道
+        │   ├── financials/           # 财报原始表、单季/TTM 引擎、排雷与体检评分
+        │   ├── watchlist/            # 自选分组、条件选股器、提醒规则
+        │   ├── portfolio/            # 持仓账本、交易流水、归因与复盘日志
+        │   ├── quant/                # 策略执行、向量化回测与再平衡测算
+        │   └── settings/             # 偏好配置、数据源/插件开关、数据中心状态
+        ├── plugins/                  # 扩展点实现目录（启动时向 core/registry 注册）
+        │   ├── providers/            # AKShareProvider（V1）、预留 MiniQMT / 港美股 Provider
+        │   ├── metrics/              # 可插拔财务指标与排雷规则
+        │   └── strategies/           # 可插拔量化策略
+        ├── mcp/                      # FastMCP 服务定义（只调 modules/*/service.py）
+        └── scheduler/                # APScheduler 定时同步与开机补偿任务
+```
+
+---
+
+## 七、 插件扩展点与 MCP 安全边界
+
+### 1. 面向接口的 5 个核心扩展点（Registry Pattern）
+V1 采用代码内模块注册（不提前造复杂动态沙箱或远程插件商店），仅抽象最核心的接口契约：
+- **`DataProvider`**：`fetch_asset_meta()` / `fetch_daily_quotes()` / `fetch_financials()` —— V1 实现 `AKShareProvider`，后续扩展其他行情或巨潮公告源零改动业务层。
+- **`RealtimeProvider`**（预留接口）：`subscribe_quotes(asset_ids, callback)` —— 未来可接如中国银河证券 **MiniQMT (`xtdata`)** 等合规长连接源，将 Tick/五档行情经 WebSocket 推送至前端。
+- **`BrokerSyncProvider`**（预留接口）：`fetch_positions()` / `fetch_trades()` —— 未来可接如 **MiniQMT (`xttrader`)** 的**只读**账户与成交同步，自动对账进 `workspace.trades` 与驾驶舱。
+- **`MetricRule`**：声明 `id, name, formula, description, thresholds` 与 `compute(df)` —— 注册新指标后，财报体检卡、自选选股器与 MCP 查询自动复用。
+- **`QuantStrategy`**：声明 `ParamsSchema(Pydantic)` 与 `generate_signals(df)` —— 后端导出参数 JSON Schema，前端量化页自动渲染配置表单。
+
+### 2. MCP Server 安全与权限边界
+- **Resources（只读上下文）**：`finance://preferences/ips`（个人投资原则与排雷阈值）、`finance://portfolio/summary`（组合配置概览）。
+- **Tools（分权控制）**：
+  - **只读工具（默认开启）**：查询财报指标与排雷红旗、同行横向对比、条件选股、运行历史回测。
+  - **写入工具（受 `workspace.app_settings` 开关显式控制）**：如将 AI 分析总结写入 `workspace.research_notes`、维护自选分组。
+  - **能力红线**：MCP 与外部接口**严禁**暴露任何自动实盘下单功能。
+
+---
+
+## 八、 垂直切片演进路线（迭代规划）
+
+1. **Slice 1（当前下一步）**：**标的研究与财报分析模块** —— 细化 `assets`、`daily_quotes`、`financial_statements`、`financial_metrics` 字段与 API 契约，打通 `AKShareProvider` + 单季/TTM 引擎 + Next.js 财报体检与图表页。
+2. **Slice 2**：**自选观测与系统配置中心** —— 打通自选分组、条件筛选、盘后定时同步与开机补偿，落地全站主题/字体/涨跌色实时配置页。
+3. **Slice 3**：**投资复盘、驾驶舱与 MCP 接入** —— 落地交易流水、研究笔记、K 线买卖点回放、驾驶舱总览，并开放首版 `FastMCP` 投研工具。
+4. **Slice 4**：**量化实验室与实时/券商源扩展** —— 落地向量化策略回测与再平衡测算，按需接入 MiniQMT 等实时推送与只读持仓同步插件。

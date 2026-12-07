@@ -1,0 +1,46 @@
+# ---- 本地私有文档、草稿与临时工作区（不公开提交） ----
+docs/private/
+local/
+
+# ---- 环境变量与真实密钥（仅提交 .env.example 模板） ----
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# ---- 本地数据库卷、导出数据与日志 ----
+pgdata/
+*.csv
+*.xlsx
+*.parquet
+*.db
+*.sqlite
+*.log
+*.tmp
+
+# ---- Python 后端依赖与缓存 ----
+.venv/
+.uv-cache/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# ---- Next.js / Node 前端依赖与构建产物 ----
+node_modules/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+
+# ---- 编辑器与系统文件 ----
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+~$*

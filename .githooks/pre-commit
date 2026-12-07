@@ -1,0 +1,72 @@
+#!/usr/bin/env sh
+set -eu
+
+staged_files="$(git diff --cached --name-only --diff-filter=ACM)"
+
+if [ -z "$staged_files" ]; then
+  exit 0
+fi
+
+# 1. 硬拦截私有目录与环境变量密钥文件（放行 .env.example）
+for f in $staged_files; do
+  case "$f" in
+    docs/private/*|local/*)
+      echo "[pre-commit] 拦截提交：私有目录文件禁止入库 -> $f" >&2
+      exit 1
+      ;;
+    .env|.env.*|*/.env|*/.env.*)
+      case "$f" in
+        *.example) ;;
+        *)
+          echo "[pre-commit] 拦截提交：禁止提交真实环境变量或密钥文件 -> $f" >&2
+          exit 1
+          ;;
+      esac
+      ;;
+  esac
+done
+
+# 2. 增量 Python 静态检查与格式检查（存在 Ruff 时运行）
+py_files=""
+for f in $staged_files; do
+  case "$f" in
+    *.py)
+      [ -f "$f" ] && py_files="$py_files $f"
+      ;;
+  esac
+done
+
+if [ -n "$py_files" ]; then
+  RUFF_BIN=""
+  if command -v ruff >/dev/null 2>&1; then
+    RUFF_BIN="ruff"
+  elif [ -x "api/.venv/Scripts/ruff.exe" ]; then
+    RUFF_BIN="api/.venv/Scripts/ruff.exe"
+  elif [ -x "api/.venv/bin/ruff" ]; then
+    RUFF_BIN="api/.venv/bin/ruff"
+  fi
+
+  if [ -n "$RUFF_BIN" ]; then
+    echo "[pre-commit] 正在对暂存的 Python 文件运行 Ruff 检查..."
+    # shellcheck disable=SC2086
+    "$RUFF_BIN" check $py_files
+    # shellcheck disable=SC2086
+    "$RUFF_BIN" format --check $py_files
+  fi
+fi
+
+# 3. 增量前端 ESLint 检查（web 依赖已安装时运行）
+web_files=""
+for f in $staged_files; do
+  case "$f" in
+    web/*.ts|web/*.tsx|web/*.js|web/*.jsx)
+      [ -f "$f" ] && web_files="$web_files ${f#web/}"
+      ;;
+  esac
+done
+
+if [ -n "$web_files" ] && [ -x "web/node_modules/.bin/eslint" ]; then
+  echo "[pre-commit] 正在对暂存的前端文件运行 ESLint 检查..."
+  # shellcheck disable=SC2086
+  (cd web && ./node_modules/.bin/eslint --max-warnings=0 $web_files)
+fi

@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="drawio" version="26.0.0">
+  <diagram name="全局系统分层架构" id="finance-dashboard-arch">
+    <mxGraphModel dx="1200" dy="840" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1080" pageHeight="800" math="0" shadow="0" adaptiveColors="auto">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="&lt;b&gt;综合个人金融看板 — 全局系统分层架构&lt;/b&gt;" style="text;html=1;align=left;verticalAlign=middle;fontSize=20;fontColor=#1e293b;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="40" y="18" width="600" height="36" as="geometry" />
+        </mxCell>
+
+        <mxCell id="web" value="&lt;b style=&quot;font-size:14px;&quot;&gt;Next.js Web 前端 (apps/web)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;驾驶舱 · 自选观测 · 标的研究/财报分析 · 量化实验室 · 投资复盘 · 系统配置 · 数据中心&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#eff6ff;strokeColor=#3b82f6;strokeWidth=1.5;fontColor=#1e293b;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="40" y="72" width="640" height="76" as="geometry" />
+        </mxCell>
+
+        <mxCell id="agent" value="&lt;b style=&quot;font-size:14px;&quot;&gt;外部 AI Agent 客户端&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;Antigravity / Claude / Cursor&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#f5f3ff;strokeColor=#8b5cf6;strokeWidth=1.5;dashed=1;fontColor=#1e293b;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="720" y="72" width="320" height="76" as="geometry" />
+        </mxCell>
+
+        <mxCell id="api_box" value="&lt;b style=&quot;font-size:13px;&quot;&gt;Python 模块化单体后端 (apps/api)&lt;/b&gt;" style="swimlane;startSize=32;rounded=1;arcSize=8;fillColor=#f8fafc;strokeColor=#64748b;strokeWidth=1.5;swimlaneFillColor=#ffffff;fontColor=#0f172a;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="224" width="1000" height="356" as="geometry" />
+        </mxCell>
+
+        <mxCell id="rest" value="&lt;b style=&quot;font-size:13px;&quot;&gt;REST API (FastAPI)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;HTTP 接口 · OpenAPI 类型生成 · WS 预留&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#e0f2fe;strokeColor=#0284c7;fontColor=#0f172a;fontFamily=Microsoft YaHei;" vertex="1" parent="api_box">
+          <mxGeometry x="30" y="48" width="290" height="68" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sched" value="&lt;b style=&quot;font-size:13px;&quot;&gt;定时调度 (APScheduler)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;关注池盘后串行同步 · 开机漏拉补偿&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#fef3c7;strokeColor=#d97706;fontColor=#0f172a;fontFamily=Microsoft YaHei;" vertex="1" parent="api_box">
+          <mxGeometry x="355" y="48" width="290" height="68" as="geometry" />
+        </mxCell>
+
+        <mxCell id="mcp" value="&lt;b style=&quot;font-size:13px;&quot;&gt;MCP Server (FastMCP)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;只读工具默认开放 · 写操作受配置开关控制&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#ede9fe;strokeColor=#7c3aed;fontColor=#0f172a;fontFamily=Microsoft YaHei;" vertex="1" parent="api_box">
+          <mxGeometry x="680" y="48" width="290" height="68" as="geometry" />
+        </mxCell>
+
+        <mxCell id="services" value="&lt;b style=&quot;font-size:14px;&quot;&gt;核心领域服务层 (Domain Services &amp;amp; 指标引擎)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#334155;&quot;&gt;资产主数据 (assets) · 行情服务 (market) · 财报与排雷引擎 (financials) · 自选筛选 (watchlist) · 组合复盘 (portfolio) · 量化回测 (quant) · 配置中心 (settings)&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#dcfce7;strokeColor=#16a34a;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Microsoft YaHei;" vertex="1" parent="api_box">
+          <mxGeometry x="30" y="152" width="940" height="82" as="geometry" />
+        </mxCell>
+
+        <mxCell id="orm" value="&lt;b style=&quot;font-size:13px;&quot;&gt;数据持久化 (SQLAlchemy 2.0 + Alembic)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;双 Schema ORM 映射 · Schema 迁移 · 批量读写&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#f1f5f9;strokeColor=#475569;fontColor=#0f172a;fontFamily=Microsoft YaHei;" vertex="1" parent="api_box">
+          <mxGeometry x="30" y="268" width="450" height="68" as="geometry" />
+        </mxCell>
+
+        <mxCell id="registry" value="&lt;b style=&quot;font-size:13px;&quot;&gt;插件注册表 (Plugin Registry)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;DataProvider · RealtimeProvider · BrokerSync · MetricRule · QuantStrategy&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#fff7ed;strokeColor=#ea580c;fontColor=#0f172a;fontFamily=Microsoft YaHei;" vertex="1" parent="api_box">
+          <mxGeometry x="520" y="268" width="450" height="68" as="geometry" />
+        </mxCell>
+
+        <mxCell id="pg" value="&lt;b style=&quot;font-size:14px;&quot;&gt;PostgreSQL (Docker)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#334155;&quot;&gt;market.* 客观金融数据（可重建） ｜ workspace.* 个人主观资产与配置（预留 user_id）&lt;/span&gt;" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=14;fillColor=#ecfeff;strokeColor=#0891b2;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="40" y="640" width="480" height="92" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sources" value="&lt;b style=&quot;font-size:14px;&quot;&gt;外部数据源与券商扩展&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;AKShare (V1 起步 · 缓存与退避限流) · 银河 MiniQMT (预留实时/只读对账)&lt;br&gt;港美股行情与财报数据源 · 巨潮/SEC 公告 PDF 解析 (预留)&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#f8fafc;strokeColor=#64748b;strokeWidth=1.5;dashed=1;fontColor=#0f172a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="560" y="644" width="480" height="88" as="geometry" />
+        </mxCell>
+
+        <mxCell id="legend" value="图例：实线箭头表示当前 V1 主调用链路；虚线边框表示外部系统边界或预留扩展接口；REST / MCP / 调度器共享同一套领域服务层。" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;fontColor=#64748b;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="40" y="752" width="1000" height="26" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_web_rest" value="HTTP / JSON (rewrites) &amp;amp; WS 预留" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#3b82f6;fontSize=11;fontColor=#1e40af;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=0.273;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="web" target="rest">
+          <mxGeometry x="-0.4" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="e_agent_mcp" value="MCP 协议" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#7c3aed;dashed=1;fontSize=11;fontColor=#5b21b6;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=0.453;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="agent" target="mcp">
+          <mxGeometry x="-0.4" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="e_rest_svc" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#475569;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.154;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="api_box" source="rest" target="services">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_sched_svc" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#475569;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="api_box" source="sched" target="services">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_mcp_svc" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#475569;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.846;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="api_box" source="mcp" target="services">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_svc_orm" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#475569;exitX=0.239;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="api_box" source="services" target="orm">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_svc_reg" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#475569;exitX=0.761;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="api_box" source="services" target="registry">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_orm_pg" value="SQL / JSONB" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#0891b2;fontSize=11;fontColor=#0e7490;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.531;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;" edge="1" parent="1" source="orm" target="pg">
+          <mxGeometry x="0.15" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="e_reg_src" value="Provider 接口拉取 / 回调" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#ea580c;fontSize=11;fontColor=#c2410c;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.469;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="registry" target="sources">
+          <mxGeometry x="0.15" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
