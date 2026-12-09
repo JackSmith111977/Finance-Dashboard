@@ -11,12 +11,14 @@ local/
 
 # ---- 本地数据库卷、导出数据与日志 ----
 pgdata/
+api/logs/
 *.csv
 *.xlsx
 *.parquet
 *.db
 *.sqlite
 *.log
+*.jsonl
 *.tmp
 
 # ---- Python 后端依赖与缓存 ----

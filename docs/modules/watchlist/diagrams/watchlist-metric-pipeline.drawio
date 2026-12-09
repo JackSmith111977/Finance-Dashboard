@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="drawio" version="26.0.0">
+  <diagram name="可插拔指标计算流水线" id="watchlist-metric-pipeline">
+    <mxGraphModel dx="1400" dy="680" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1340" pageHeight="580" math="0" shadow="0" adaptiveColors="auto">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="&lt;b&gt;FinBench — 可插拔指标计算流水线与前后端分工&lt;/b&gt;" style="text;html=1;align=left;verticalAlign=middle;fontSize=20;fontColor=#1e293b;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="36" y="16" width="760" height="36" as="geometry" />
+        </mxCell>
+
+        <mxCell id="subtitle" value="0 次 DB 迁移增删改指标 ｜ 单一后端真相源 ｜ 前端图表分工渲染" style="text;html=1;align=right;verticalAlign=middle;fontSize=12;fontColor=#64748b;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="800" y="20" width="504" height="28" as="geometry" />
+        </mxCell>
+
+        <mxCell id="col_sources" value="&lt;b style=&quot;font-size:13px;&quot;&gt;1. 客观事实与观测源&lt;/b&gt;" style="swimlane;startSize=32;rounded=1;arcSize=6;fillColor=#f0f9ff;strokeColor=#0284c7;strokeWidth=1.5;swimlaneFillColor=#f8fafc;fontColor=#0c4a6e;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="1">
+          <mxGeometry x="36" y="68" width="234" height="456" as="geometry" />
+        </mxCell>
+        <mxCell id="box_daily" value="&lt;b style=&quot;font-size:12px;&quot;&gt;market.daily_quotes + assets&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;未复权日线 OHLCV · adj_factor&lt;br&gt;PE-TTM / PB / PS / 股息率 / 市值&lt;br&gt;仅存原始事实（零派生指标列）&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#0284c7;strokeWidth=1.2;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=8;" vertex="1" parent="col_sources">
+          <mxGeometry x="16" y="54" width="202" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="box_meta" value="&lt;b style=&quot;font-size:12px;&quot;&gt;workspace.user_asset_meta&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;target_buy_price / sell_price&lt;br&gt;alert_rules JSONB（定点小数）&lt;br&gt;tags · 备忘&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#7c3aed;strokeWidth=1.2;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=8;" vertex="1" parent="col_sources">
+          <mxGeometry x="16" y="294" width="202" height="136" as="geometry" />
+        </mxCell>
+
+        <mxCell id="col_transform" value="&lt;b style=&quot;font-size:13px;&quot;&gt;2. 基础变换层&lt;/b&gt;" style="swimlane;startSize=32;rounded=1;arcSize=6;fillColor=#eff6ff;strokeColor=#2563eb;strokeWidth=1.5;swimlaneFillColor=#f8fafc;fontColor=#1e3a8a;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="1">
+          <mxGeometry x="320" y="68" width="234" height="332" as="geometry" />
+        </mxCell>
+        <mxCell id="box_adjuster" value="&lt;b style=&quot;font-size:12px;&quot;&gt;PriceAdjuster（复权变换）&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;等比后复权 hfq（区间收益/回撤）&lt;br&gt;等比前复权 qfq（全库最新日锚定）&lt;br&gt;Decimal 中间运算 · 四舍五入 4 位&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#2563eb;strokeWidth=1.2;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=8;" vertex="1" parent="col_transform">
+          <mxGeometry x="16" y="54" width="202" height="114" as="geometry" />
+        </mxCell>
+        <mxCell id="box_resampler" value="&lt;b style=&quot;font-size:12px;&quot;&gt;KLineResampler（多周期）&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;铁律：先完成复权，再按周期聚合&lt;br&gt;1D / 1W（ISO周）/ 1M（自然月）&lt;br&gt;输出供 /quotes 接口与 K 线渲染&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#2563eb;strokeWidth=1.2;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=8;" vertex="1" parent="col_transform">
+          <mxGeometry x="16" y="194" width="202" height="116" as="geometry" />
+        </mxCell>
+
+        <mxCell id="col_engine" value="&lt;b style=&quot;font-size:13px;&quot;&gt;3. 可插拔计算引擎（单一后端真相源）&lt;/b&gt;" style="swimlane;startSize=32;rounded=1;arcSize=6;fillColor=#f0fdf4;strokeColor=#16a34a;strokeWidth=1.5;swimlaneFillColor=#f8fafc;fontColor=#14532d;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="1">
+          <mxGeometry x="604" y="68" width="356" height="456" as="geometry" />
+        </mxCell>
+        <mxCell id="box_registry" value="&lt;div style=&quot;text-align:left;font-size:11px;line-height:1.5;&quot;&gt;&lt;b style=&quot;font-size:12px;color:#14532d;&quot;&gt;MetricRegistry（可随时增删改插件）&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;color:#475569;&quot;&gt;按激活指标取 max(required_days) 一次批量查库：&lt;/span&gt;&lt;br&gt;· &lt;b&gt;RETURN&lt;/b&gt;：ret_5d / 20d / 60d / ytd / 1y（自然日回溯）&lt;br&gt;· &lt;b&gt;VALUATION&lt;/b&gt;：3Y / 5Y / 10Y / ALL 分位 &amp;amp; 20/80 红绿灯&lt;br&gt;· &lt;b&gt;RISK&lt;/b&gt;：52 周区间位置（pos_52w）/ 1 年最大回撤&lt;br&gt;· &lt;b&gt;TARGET&lt;/b&gt;：buy_gap_pct / sell_gap_pct（未复权现价）&lt;br&gt;· &lt;b&gt;TECHNICAL&lt;/b&gt;：MA20 / MA60 / 乖离率（列表与选股用）&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#ffffff;strokeColor=#16a34a;strokeWidth=1.4;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=10;align=left;verticalAlign=top;" vertex="1" parent="col_engine">
+          <mxGeometry x="16" y="50" width="324" height="206" as="geometry" />
+        </mxCell>
+        <mxCell id="box_alerts" value="&lt;div style=&quot;text-align:left;font-size:11px;line-height:1.5;&quot;&gt;&lt;b style=&quot;font-size:12px;color:#4c1d95;&quot;&gt;AlertEvaluator（提醒统一求值器）&lt;/b&gt;&lt;br&gt;· target_buy / target_sell 命中自动纳入 triggered_alerts&lt;br&gt;· alert_rules 经 Decimal 比较原始列与 alertable 派生指标&lt;br&gt;· 下线指标平滑降级 UNKNOWN_METRIC（NULL 不报错）&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#ffffff;strokeColor=#7c3aed;strokeWidth=1.2;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=10;align=left;verticalAlign=top;" vertex="1" parent="col_engine">
+          <mxGeometry x="16" y="308" width="324" height="122" as="geometry" />
+        </mxCell>
+        <mxCell id="e_reg_alerts" value="指标值 + alertable" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#16a34a;fontSize=10;fontColor=#15803d;labelBackgroundColor=#f8fafc;fontFamily=Microsoft YaHei;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="col_engine" source="box_registry" target="box_alerts">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="col_consumers" value="&lt;b style=&quot;font-size:13px;&quot;&gt;4. 动态契约与消费端&lt;/b&gt;" style="swimlane;startSize=32;rounded=1;arcSize=6;fillColor=#f5f3ff;strokeColor=#7c3aed;strokeWidth=1.5;swimlaneFillColor=#faf8ff;fontColor=#4c1d95;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="1">
+          <mxGeometry x="1010" y="68" width="294" height="456" as="geometry" />
+        </mxCell>
+        <mxCell id="box_catalog" value="&lt;b style=&quot;font-size:12px;&quot;&gt;GET /api/v1/metrics/catalog&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;下发指标定义（ID · 单位 · 参数 · 可提醒）&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#64748b;strokeWidth=1.2;dashed=1;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=6;" vertex="1" parent="col_consumers">
+          <mxGeometry x="16" y="50" width="246" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="box_response" value="&lt;b style=&quot;font-size:12px;&quot;&gt;动态聚合响应契约&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;固定基础列 + metrics: dict&lt;br&gt;+ triggered_alerts（增删指标免改 Schema）&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#7c3aed;strokeWidth=1.4;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=6;" vertex="1" parent="col_consumers">
+          <mxGeometry x="16" y="150" width="246" height="82" as="geometry" />
+        </mxCell>
+        <mxCell id="box_clients" value="&lt;div style=&quot;text-align:left;font-size:11px;line-height:1.55;&quot;&gt;&lt;b style=&quot;font-size:12px;color:#4c1d95;&quot;&gt;消费端（前后端清晰分工）&lt;/b&gt;&lt;br&gt;· &lt;b&gt;自选表 / 选股器 / 提醒&lt;/b&gt;：读目录动态渲染&lt;br&gt;· &lt;b&gt;前端 K 线组件&lt;/b&gt;：分工算 BOLL / MACD / KDJ / RSI&lt;br&gt;· &lt;b&gt;FastMCP（预留）&lt;/b&gt;：直调同一领域引擎&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#ffffff;strokeColor=#7c3aed;strokeWidth=1.2;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=8;align=left;verticalAlign=top;" vertex="1" parent="col_consumers">
+          <mxGeometry x="16" y="286" width="246" height="144" as="geometry" />
+        </mxCell>
+        <mxCell id="e_resp_clients" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#7c3aed;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="col_consumers" source="box_response" target="box_clients">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_cat_clients" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.3;strokeColor=#64748b;dashed=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.25;entryDx=0;entryDy=0;" edge="1" parent="col_consumers" source="box_catalog" target="box_clients">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="278" y="84" />
+              <mxPoint x="278" y="322" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="e_daily_adj" value="原始序列" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#0284c7;fontSize=10;fontColor=#0369a1;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=1;exitY=0.4;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="box_daily" target="box_adjuster">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_adj_res" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#2563eb;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="col_transform" source="box_adjuster" target="box_resampler">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_adj_reg" value="复权序列" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#16a34a;fontSize=10;fontColor=#15803d;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.28;entryDx=0;entryDy=0;" edge="1" parent="1" source="box_adjuster" target="box_registry">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_daily_reg_raw" value="未复权现价 + 估值" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.2;strokeColor=#0284c7;dashed=1;fontSize=10;fontColor=#0369a1;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=1;exitY=0.82;exitDx=0;exitDy=0;entryX=0;entryY=0.62;entryDx=0;entryDy=0;" edge="1" parent="1" source="box_daily" target="box_registry">
+          <mxGeometry x="0.1" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="292" y="237" />
+              <mxPoint x="292" y="420" />
+              <mxPoint x="582" y="420" />
+              <mxPoint x="582" y="246" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_meta_alerts" value="目标价 &amp;amp; 规则" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#7c3aed;fontSize=10;fontColor=#5b21b6;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=1;exitY=0.55;exitDx=0;exitDy=0;entryX=0;entryY=0.52;entryDx=0;entryDy=0;" edge="1" parent="1" source="box_meta" target="box_alerts">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_reg_cat" value="元数据" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.3;strokeColor=#64748b;dashed=1;fontSize=10;fontColor=#475569;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=1;exitY=0.22;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="box_registry" target="box_catalog">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_reg_resp" value="metrics" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#16a34a;fontSize=10;fontColor=#15803d;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=1;exitY=0.72;exitDx=0;exitDy=0;entryX=0;entryY=0.35;entryDx=0;entryDy=0;" edge="1" parent="1" source="box_registry" target="box_response">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_alerts_resp" value="triggered" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#7c3aed;fontSize=10;fontColor=#5b21b6;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=1;exitY=0.45;exitDx=0;exitDy=0;entryX=0;entryY=0.78;entryDx=0;entryDy=0;" edge="1" parent="1" source="box_alerts" target="box_response">
+          <mxGeometry x="-0.2" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="984" y="431" />
+              <mxPoint x="984" y="282" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="legend" value="图例：实线为核心计算与输出链路；虚线为未复权/估值透传、指标目录元数据与渐进扩展边界。后端 MetricRegistry 统一列表/选股/提醒口径，前端 K 线组件负责交互技术指标计算。" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;fontColor=#64748b;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="36" y="538" width="1268" height="28" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

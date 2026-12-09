@@ -1,0 +1,168 @@
+# 自选观测 — API 接口契约（API Contract）
+
+> **更新日期**：2026-12-09 ｜ **状态**：已冻结
+> **所属模块**：[自选观测总览](README.md) ｜ **关联规范**：[data-model.md](data-model.md)、[calculations.md](calculations.md)、[data-sync.md](data-sync.md)
+
+---
+
+## 一、 全局 REST 契约与公共结构
+
+### 1. 基础规范
+- **路径与命名**：统一前缀 `/api/v1`，全链路请求/响应 JSON 字段严格使用 `snake_case`；经 FastAPI OpenAPI 自动同步前端 TS 类型（`openapi-typescript`）。
+- **无外层包装壳**：直接返回强类型 Pydantic 资源模型（不包 `{ code, msg, data }`），配合标准 HTTP 状态码（`200 / 201 / 202 / 204 / 400 / 404 / 409 / 422`）。
+- **链路追踪头**：所有响应均携带 `X-Trace-Id` 响应头，与 [engineering-rules.md](../../engineering-rules.md) 第五章后端 `.jsonl` 日志全链路串联。
+- **序列化口径**：
+  - `Decimal`（价格、市值、目标价、比率）统一序列化为**定点小数字符串**（如 `"1532.8800"`、`"0.0325"`），杜绝 JSON 浮点精度丢失。
+  - 日期使用 `YYYY-MM-DD`，时间戳使用 ISO-8601 UTC 字符串；路径参数 `asset_id`（如 `CN_STOCK:600519`）支持原样或 URL 编码传入。
+
+### 2. 统一错误响应（`ErrorResponse`，4xx / 5xx）
+
+`trace_id` 与响应头 `X-Trace-Id` 保持一致，供前端错误卡片直接展示并反查后端 `.jsonl` 日志：
+
+```json
+{
+  "error_code": "WATCHLIST_NAME_CONFLICT",
+  "message": "分组名已存在",
+  "trace_id": "req_9f2a4c8d1e7b",
+  "detail": { "name": "核心观察" }
+}
+```
+
+| 典型 `error_code` | HTTP 状态 | 触发场景 |
+|---|---|---|
+| `ASSET_NOT_FOUND` | `404` | 查询或操作的 `asset_id` 不存在 |
+| `WATCHLIST_NOT_FOUND` | `404` | 自选分组 ID 不存在或无权限 |
+| `WATCHLIST_NAME_CONFLICT` | `409` | 同用户下新建/重命名自选分组重名 |
+| `DEFAULT_WATCHLIST_PROTECTED` | `400` | 尝试直接删除默认自选分组 |
+| `INVALID_FILTER_OP` | `422` | 筛选/排序操作符或定点数值字符串非法 |
+| `BREAKER_DOMAIN_NOT_FOUND` | `404` | 重置熔断器时传入未注册的上游域名桶名 |
+| `TRADE_RECORD_NOT_FOUND` | `404` | 查询、编辑或删除的买卖记录 `trade_id` 不存在 |
+
+### 3. 统一数据新鲜度块（`FreshnessMeta`）
+
+所有行情、分时、标的详情与自选查询响应均携带 `freshness` 对象，驱动前端状态角标与异步轮询：
+
+| 字段 | 类型 | 枚举 / 说明 |
+|---|---|---|
+| `source_mode` | `str` | `EOD`（正式落库收盘）/ `INTRADAY_CACHE`（盘中 60s 内存快照）/ `STALE_FALLBACK`（全通道降级旧值） |
+| `as_of` | `date \| null` | 数据对应的最新交易日（冷启动零数据时可空） |
+| `as_of_time` | `datetime \| null` | 快照或分时最后采样时间（盘中角标展示用） |
+| `is_stale` | `bool` | 是否因上游失败/熔断触发了旧数据降级 |
+| `sync_status` | `str` | `READY`（就绪）/ `SYNCING`（后台按需同步中）/ `DEFERRED`（全通道熔断延迟队列） |
+| `retry_after_sec` | `int \| null` | `SYNCING` 或 `DEFERRED` 时建议前端下一次轮询/重试秒数 |
+
+```json
+"freshness": {
+  "source_mode": "EOD",
+  "as_of": "2026-12-08",
+  "as_of_time": null,
+  "is_stale": false,
+  "sync_status": "READY",
+  "retry_after_sec": null
+}
+```
+
+---
+
+## 二、 端点契约明细（6 组、21 个端点）
+
+### 1. 标的搜索与详情（`assets`）
+
+| 方法与路径 | 用途 | 核心参数与响应契约 |
+|---|---|---|
+| `GET /api/v1/assets/search` | 全局搜索框 / 添加自选模糊搜索 | Query：`q`（必填）、`asset_types`（逗号分隔，可选 `STOCK,ETF,INDEX`）、`include_inactive`（默认 `false`）、`limit`（默认 `20`，上限 `50`）。仅查本地 `market.assets` 匹配 `symbol / name / pinyin`；返回 `{ items: AssetSummary[], total }`，含是否已在默认/任意自选标记。 |
+| `GET /api/v1/assets/{asset_id}` | 标的详情页首屏聚合 | Query：`include_intraday`（默认 `true`）、`valuation_window`（`3Y\|5Y\|10Y\|ALL`，默认 `5Y`）。触发 Lazy Fetch（**短等 4~5s**，超时返回基础元数据 + `freshness.sync_status = "SYNCING"`）并按需补全行业/上市日/财报模板；响应含 `{ asset, latest_quote, watchlist_ids, meta, metrics, triggered_alerts, freshness }`。 |
+
+---
+
+### 2. 行情 K 线与分时（`market`）
+
+#### `GET /api/v1/market/assets/{asset_id}/kline`
+- **Query 参数**：
+  - `period`：`1D`（默认）/ `1W` / `1M`
+  - `adjust`：`qfq`（默认前复权）/ `hfq`（后复权）/ `none`（不复权）
+  - `start_date` / `end_date`：可选 `YYYY-MM-DD`；默认取全库最新交易日锚点计算 `qfq` 并**先复权再聚合**
+  - `include_valuation`：`bool`（默认 `false`；仅 `1D` 时附带日度 `pe_ttm`、`pb`、`ps_ttm`、`total_market_cap`）
+  - `include_intraday`：`bool`（默认 `true`；盘中自动将内存虚拟当日行拼为末根未完结柱）
+- **响应结构**：`{ asset_id, period, adjust, bars: KlineBar[], freshness }`；每根 `KlineBar` 含 `{ trade_date, open, high, low, close, prev_close, change_pct, volume, amount, turnover_rate, pe_ttm?, pb?, ps_ttm?, total_market_cap? }`。
+
+#### `GET /api/v1/market/assets/{asset_id}/intraday`
+- **Query 参数**：
+  - `range`：`1D`（默认当日分时）/ `5D`（5 日分时，仅当 `period=1` 时有效）
+  - `period`：`1`（默认）/ `5` / `15` / `30` / `60`（分钟周期）
+- **响应结构**：`{ asset_id, range, period, prev_close, bars: IntradayBar[], freshness }`；每根 `IntradayBar` 含 `{ bar_time, open, high, low, close, volume, amount, avg_price }`。其中 `avg_price` 为 `period=1` 时按当日累计 `amount / volume` 推导的 VWAP 均价黄线（指数置 `null`）。
+
+---
+
+### 3. 自选分组与观测元信息 CRUD（`watchlist`）
+
+| 方法与路径 | 请求载荷 / 参数 | 响应与约束 |
+|---|---|---|
+| `GET /api/v1/watchlists` | 无 | 返回 `{ items: WatchlistGroup[] }`，按 `sort_order ASC` 排列，含 `id, name, description, is_default, sort_order, item_count, created_at, updated_at`。 |
+| `POST /api/v1/watchlists` | `{ name, description? }` | `201 Created` 返回新建分组对象；同用户重名返回 `409 WATCHLIST_NAME_CONFLICT`。 |
+| `PATCH /api/v1/watchlists/{watchlist_id}` | `{ name?, description?, is_default? }` | `200 OK`；若 `is_default = true`，事务内自动取消原默认分组标记。 |
+| `DELETE /api/v1/watchlists/{watchlist_id}` | 无 | `204 No Content`；级联删除 `watchlist_items`，保留 `user_asset_meta`。尝试删除默认分组返 `400 DEFAULT_WATCHLIST_PROTECTED`。 |
+| `PUT /api/v1/watchlists/reorder` | `{ ordered_ids: int[] }` | `200 OK` 批量重写分组 `sort_order`。 |
+| `POST /api/v1/watchlists/{watchlist_id}/items` | `{ asset_ids: string[] }` | `200 OK` 返回 `{ added_count, skipped_count }`（幂等去重）；新加入标的后台异步触发行情/估值补齐。 |
+| `DELETE /api/v1/watchlists/{watchlist_id}/items/{asset_id}` | 无 | `204 No Content` 仅解除分组关联，保留 `user_asset_meta`。 |
+| `PUT /api/v1/watchlists/{watchlist_id}/items/reorder` | `{ ordered_asset_ids: string[] }` | `200 OK` 批量重写组内 `sort_order`。 |
+| `PATCH /api/v1/assets/{asset_id}/meta` | `{ tags?, note?, target_buy_price?, target_sell_price?, alert_rules? }` | `200 OK` 对 `workspace.user_asset_meta` 执行局部 `UPSERT`（未加入自选也可写）；显式传 `null` 清空对应目标价或备忘；校验目标价必须 `> 0`。 |
+
+---
+
+### 4. 可插拔指标目录与动态聚合查询（`metrics` + `watchlist`）
+
+#### `GET /api/v1/metrics/catalog`
+- 返回当前 `MetricRegistry` 注册的全部指标元数据目录 `{ items: MetricCatalogItem[] }`，驱动前端表格可选列、选股器条件与提醒规则表单动态渲染。
+- 单条结构：`{ id, name, category, value_type, params, applicable_types, alertable, default_visible, version }`。
+
+#### `POST /api/v1/watchlist/query`（统一自选列表 + 条件选股聚合查询）
+- **设计约定**：常规分组浏览、标签筛选、多条件选股与提醒命中筛选统一走此接口；筛选与排序均严格使用后端 `Decimal` 算子执行。
+- **Request Body**：
+  ```json
+  {
+    "watchlist_id": 1,
+    "asset_types": ["STOCK", "ETF"],
+    "tags": ["高股息"],
+    "only_triggered_alerts": false,
+    "metrics": ["ret_5d", "ret_20d", "ret_ytd", "pe_ttm_pct_5y", "buy_gap_pct"],
+    "filters": [
+      { "metric": "pe_ttm_pct_5y", "op": "<=", "value": "0.2000" }
+    ],
+    "sort_by": "buy_gap_pct",
+    "sort_order": "asc",
+    "include_intraday": true
+  }
+  ```
+  - `watchlist_id` 传 `null` 时查询该用户全部分组并集（去重）。
+  - `sort_by` 支持 `sort_order`（默认组内手工排序）、基础行情列（如 `close`、`change_pct`、`pe_ttm`）或任意指标 ID；排序时 **`NULL` 值统一置底**。
+  - `filters` 中引用无效/已下线指标时按未命中或 `422 INVALID_FILTER_OP` 校验处理（用户历史保存的 `alert_rules` 若遇下线指标则在结果中平滑标记 `status: "UNKNOWN_METRIC"`）。
+- **Response Body**：`{ items: WatchlistRow[], total, freshness }`，单条 `WatchlistRow`：
+  - `asset`：`{ asset_id, market, exchange, symbol, name, asset_type, currency, is_active }`
+  - `quote`：`{ trade_date, close, prev_close, change_pct, volume, amount, turnover_rate, pe_ttm, pb, ps_ttm, dividend_yield, total_market_cap }`
+  - `meta`：`{ tags, note, target_buy_price, target_sell_price, alert_rules }`
+  - `metrics`：`dict[metric_id, { value: DecimalStr | null, zone?: "UNDERVALUED" | "FAIR" | "OVERVALUED" | "HIGH_YIELD" | "LOW_YIELD" | null }]`
+  - `triggered_alerts`：`[{ source: "TARGET_BUY" | "TARGET_SELL" | "RULE", rule_id?, metric, label, threshold, actual, status: "TRIGGERED" | "UNKNOWN_METRIC" }]`
+
+---
+
+### 5. 手动同步与熔断运维（`sync`）
+
+| 方法与路径 | 用途 | 请求与响应契约 |
+|---|---|---|
+| `POST /api/v1/sync/trigger` | 手动触发异步同步 | Body：`{ scope: "ASSET\|WATCHLIST\|WATCHED_POOL\|ASSET_LIST", target_id?, force?: false }`。返回 `202 Accepted` `{ job_id, queued_count, skipped_cooldown_count }`；`force=true` 跳过标的级 `sync_states` 退避，仍受域名级硬熔断约束。 |
+| `GET /api/v1/sync/status` | 查询同步水位与熔断器状态 | 返回 `{ market_latest_trade_date, breakers: BreakerState[], recent_failures: SyncFailureItem[], running_jobs }`；`breakers` 含域名桶名（`sina` / `em_datacenter` / `tx` / `em_push2` / `csindex` / `legulegu`）、`state`（`CLOSED\|OPEN\|HALF_OPEN`）及 `cooldown_remaining_sec`。 |
+| `POST /api/v1/sync/breakers/{domain}/reset` | 手动重置指定域名熔断器 | 立即将指定域名桶恢复为 `CLOSED` 并清空连续失败计数，供 `/data-ops` 运维使用；未知域名返 `404 BREAKER_DOMAIN_NOT_FOUND`。 |
+
+---
+
+### 6. 个人买卖记录 CRUD（`trades`）
+
+> 对应数据库表 `workspace.trade_records`，跨自选分组共享，价格统一按原始未复权成交价定点字符串存储与返回。
+
+| 方法与路径 | 请求载荷 / 参数 | 响应与约束 |
+|---|---|---|
+| `GET /api/v1/assets/{asset_id}/trades` | Query：`start_date?`、`end_date?`、`side?`（`BUY\|SELL`） | 返回 `{ items: TradeRecord[], summary: { buy_count, sell_count, last_trade_date } }`，按 `trade_date DESC, id DESC` 排列；单条含 `{ id, asset_id, side, trade_date, price, quantity, fee, note, created_at }`。 |
+| `POST /api/v1/assets/{asset_id}/trades` | `{ side, trade_date, price, quantity?, fee?, note? }` | `201 Created` 返回新建 `TradeRecord`；校验 `price > 0`、`quantity > 0`（若传）、`fee >= 0`（若传）、`asset_id` 存在。 |
+| `PATCH /api/v1/trades/{trade_id}` | `{ side?, trade_date?, price?, quantity?, fee?, note? }` | `200 OK` 局部更新买卖记录并返回最新 `TradeRecord`；传 `null` 可清空可选的 `quantity / fee / note`；不存在返 `404 TRADE_RECORD_NOT_FOUND`。 |
+| `DELETE /api/v1/trades/{trade_id}` | 无 | `204 No Content` 删除指定买卖记录；不存在返 `404 TRADE_RECORD_NOT_FOUND`。 |

@@ -2,7 +2,7 @@
 
 面向个人投资与投研闭环的综合金融 Web 工作台，基于 **Next.js + Python FastAPI + PostgreSQL** 构建，并原生预留 **MCP（Model Context Protocol）** 与插件扩展接口。
 
-> **当前状态**：架构与工程规范已确立，正处于 **Slice 1（全栈底座、自选观测、基础行情 K 线与外观配置）** 设计与搭建阶段。
+> **当前状态**：全栈底座（`v0.1.0`）已搭建完成，自选观测模块的核心设计契约与全局日志规范已冻结，正处于 **Slice 1（自选观测与基础行情 K 线落地）** 阶段。
 
 ## 核心模块规划
 
@@ -33,8 +33,8 @@ finance-dashboard/
 ├── .gitattributes    # 跨平台 LF 换行约定
 ├── .githooks/        # 轻量 pre-commit 防泄露/增量检查与 commit-msg 校验
 ├── docs/             # 架构设计、工程规范与模块文档（含 draw.io 源文件与 PNG）
-├── web/              # Next.js 前端工程（即将初始化）
-└── api/              # FastAPI + MCP 后端工程（即将初始化）
+├── web/              # Next.js (App Router) 前端工程与多皮肤主题引擎
+└── api/              # Python FastAPI + MCP 模块化单体后端与 Alembic 迁移
 ```
 
 ## 快速开始
@@ -79,5 +79,6 @@ pnpm dev
 ## 公开文档与贡献指南
 
 - [总体架构设计（architecture.md）](docs/architecture.md)：系统分层图、页面信息架构、PostgreSQL 双 Schema 骨架、全局契约与插件/MCP 边界。
+- [自选观测模块设计（docs/modules/watchlist/）](docs/modules/watchlist/README.md)：自选模块数据模型（ER 图）、衍生计算与可插拔指标、AKShare 多源同步韧性与 REST API 契约。
 - [UI/UX 与皮肤视觉设计规范（ui-ux-design.md）](docs/ui-ux-design.md)：Design Tokens、动效规范、金融图表契约与多皮肤扩展架构。
-- [工程管理与开发规范（engineering-rules.md）](docs/engineering-rules.md)：Git 分支与提交规范、SemVer 版本管理、简体中文注释与 draw.io 绘图规范、代码质量红线。
+- [工程管理与开发规范（engineering-rules.md）](docs/engineering-rules.md)：Git 分支与提交规范、SemVer 版本管理、简体中文注释、draw.io 绘图与日志可观测性规范。

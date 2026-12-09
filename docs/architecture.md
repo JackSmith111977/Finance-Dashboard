@@ -1,8 +1,8 @@
 # 综合个人金融看板 — 总体架构设计（Thin Architecture）
 
-> **更新日期**：2026-12-07 ｜ **适用项目**：`apps/finance-dashboard/`
+> **更新日期**：2026-12-08 ｜ **适用项目**：`apps/finance-dashboard/`
 > **核心原则**：**薄总体 + 垂直切片（Just Enough Architecture + Vertical Slice）** —— 先冻结跨模块不变量、接口边界与骨架，再按业务模块逐个垂直打穿落地；**单一后端真相源**（FastAPI 唯一持有数据与业务逻辑，Next.js 专注前端渲染与轻量 BFF 代理）。
-> **架构图规范**：项目内所有架构图、模块关系图与流程设计图**统一采用 draw.io 绘制**（禁止使用 ASCII 绘图），`.drawio` 可编辑源文件与导出的高分辨率 `.png` 均存放在 `docs/diagrams/`，并在 Markdown 文档中直接嵌入 `.png` 图片。
+> **架构图规范**：项目内所有架构图、模块关系图与流程设计图**统一采用 draw.io 绘制**（禁止使用 ASCII 绘图），`.drawio` 可编辑源文件与导出的高分辨率 `.png` 分别存放在全局 `docs/diagrams/` 或模块 `docs/modules/<module>/diagrams/`，并在 Markdown 文档中直接嵌入 `.png` 图片。
 
 ---
 
@@ -68,11 +68,11 @@
    - `market.daily_quotes`：日线 OHLCV、成交额、复权因子（`adj_factor`）及日度估值（PE-TTM / PB / PS / 总市值 / 股息率）
    - `market.financial_statements`：财报原始底表（含 `report_date`、`announce_date`、`period_type`、核心标准列 + `raw_items` `JSONB` 存原始科目明细）
    - `market.financial_metrics`：衍生指标与排雷结果缓存（单季拆分 / TTM / 年报、杜邦因子、FCF、体检红绿灯，供列表与详情页毫秒级读取）
-   - `market.sync_logs`：各标的各数据类型最后同步时间、数据源与状态（支撑 Lazy Fetch 缓存过期判断与故障排查）
+   - `market.sync_states`：各标的/市场各数据类型同步水位、数据源、退避重试计数与失败状态（支撑 Lazy Fetch、开机补拉与熔断退避）
 
 2. **`workspace` Schema —— 个人主观资产与系统配置（重点备份）**
    - **多用户预留约定**：`workspace` 下所有表均预留 `user_id VARCHAR(64) NOT NULL DEFAULT 'default'` 字段。V1 采用无登录摩擦的单用户模式（默认 `'default'`），为未来扩展多用户或账号隔离保留结构兼容性。
-   - `workspace.watchlists` / `workspace.watchlist_items`：自选分组、关注标的、自定义标签及提醒规则（`JSONB`）
+   - `workspace.watchlists` / `workspace.watchlist_items` / `workspace.user_asset_meta`：自选分组、分组与标的纯关联排序，以及用户级标的标签、备忘、目标价与提醒规则（`JSONB`）单一事实源
    - `workspace.research_notes`：绑定 `asset_id` 的研究笔记（支持用户手写或 AI 经 MCP 写入）
    - `workspace.trades` / `workspace.portfolio_snapshots` / `workspace.review_journals`：交易流水、每日组合快照与阶段性复盘日志
    - `workspace.quant_strategies` / `workspace.backtest_runs`：策略参数配置与历史回测结果快照
@@ -107,8 +107,11 @@ apps/finance-dashboard/
 ├── .env.example
 ├── docker-compose.yml                # 运行 PostgreSQL（预留后续全量服务化扩展）
 ├── docs/
-│   ├── architecture.md               # 本总体架构文档（后续各模块设计同放此处）
-│   └── diagrams/                     # draw.io 架构图源文件 (.drawio) 与导出图片 (.png)
+│   ├── architecture.md               # 本总体架构文档
+│   ├── engineering-rules.md          # 工程与协作规范
+│   ├── ui-ux-design.md               # UI/UX 与多皮肤系统规范
+│   ├── diagrams/                     # 全局 draw.io 源文件 (.drawio) 与导出图片 (.png)
+│   └── modules/<module>/             # 各业务模块专属文档与图表目录（含 README / data-model / calculations / data-sync / api-contract / diagrams）
 ├── web/                              # Next.js (App Router) 前端工程
 │   └── src/
 │       ├── app/                      # 路由页面（/, watchlist, asset/[assetId], quant, portfolio, settings, data-ops）
@@ -121,7 +124,7 @@ apps/finance-dashboard/
     ├── alembic/                      # 数据库 Schema 迁移脚本
     └── app/
         ├── main.py                   # FastAPI 入口、生命周期（挂载 APScheduler & FastMCP）
-        ├── core/                     # 配置读取、DB 会话、异常体系、插件注册表 (registry.py)、限流器
+        ├── core/                     # 配置读取、DB 会话、异常体系、日志追踪 (logging.py)、域名限流熔断 (resilience.py)、插件注册表 (registry.py)
         ├── modules/                  # 业务领域模块（各自内聚 models / schemas / service / router）
         │   ├── assets/               # 标的主数据、交易日历、Lazy Fetch 协调
         │   ├── market/               # 日线行情、快照缓存、WS 推流通道
@@ -161,7 +164,7 @@ V1 采用代码内模块注册（不提前造复杂动态沙箱或远程插件�
 
 ## 八、 垂直切片演进路线（迭代规划）
 
-1. **Slice 1（当前下一步）**：**全栈底座 + 自选观测 + 基础行情 K 线 + 外观配置** —— 细化 `market.assets`、`market.daily_quotes`、`market.sync_logs` 与 `workspace.watchlists` / `workspace.watchlist_items` / `workspace.app_settings` 表结构与 API，打通 Next.js + FastAPI + PostgreSQL + Alembic + `AKShareProvider` + 盘后同步/Lazy Fetch + ECharts/K线 + 全局主题/字体/涨跌色实时切换闭环。
+1. **Slice 1（当前推进中）**：**全栈底座（v0.1.0 已完成）+ 自选观测 + 基础行情 K 线与分时** —— 冻结 `market.{assets, daily_quotes, sync_states}` 与 `workspace.{watchlists, watchlist_items, user_asset_meta}` 结构与契约（`market.trading_calendars`、`workspace.app_settings` 与分钟持久化表待专题探讨后纳入），打通 FastAPI + PostgreSQL + Alembic + `AKShareProvider`（新浪/东财数据中心/腾讯多通道）+ 可插拔指标引擎 + ECharts/K 线闭环。
 2. **Slice 2**：**财报分析模块** —— 在稳固的标的详情页壳子上，落地 `financial_statements`、`financial_metrics` 与单季/TTM 引擎，实现 30 秒财务体检卡、趋势/杜邦/现金流/利润桑基图、同行对比与原始三表。
 3. **Slice 3**：**投资复盘、驾驶舱与 MCP 接入** —— 落地交易流水、研究笔记、K 线买卖点回放、驾驶舱总览，并开放首版 `FastMCP` 投研工具。
 4. **Slice 4**：**量化实验室与实时/券商源扩展** —— 落地向量化策略回测与再平衡测算，按需接入银河 MiniQMT 等实时推送与只读持仓同步插件。

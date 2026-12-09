@@ -1,6 +1,6 @@
 # 综合个人金融看板 — 工程管理与开发规范
 
-> **更新日期**：2026-12-07 ｜ **适用范围**：`apps/finance-dashboard/`（独立开源应用仓库）
+> **更新日期**：2026-12-08 ｜ **适用范围**：`apps/finance-dashboard/`（独立开源应用仓库）
 > 本文档确立本项目的 Git 协作、版本管理、注释与文档以及代码质量规范，所有后续模块开发与开源贡献均遵循本规范执行。
 
 ---
@@ -105,8 +105,8 @@
 
 ### 5. 设计文档与图表规范
 - **第一性原理与精炼原则**：所有设计文档必须从第一性原理出发，**仅保留直接服务于开发与决策的必要信息**；优先采用表格、字段契约、接口签名等**高密度结构化表达**，语言简练克制，省略调研过程、来源追溯与冗余铺垫。
-- `docs/` 下文档文件统一使用**全小写 ASCII + `-` 连接**命名（如 `architecture.md`、`engineering-rules.md`、`module-financials.md`）。
-- **架构图铁律**：项目内所有系统架构图、数据库 ER 图与模块流程图**统一采用 draw.io 绘制**（严禁使用 ASCII 绘图）；`.drawio` 可编辑源文件与导出高分 `.png`（建议 `--scale 2 --border 20 --embed-diagram`）存放在 `docs/diagrams/` 并直接嵌入 Markdown 文档。
+- `docs/` 下全局文档统一使用**全小写 ASCII + `-` 连接**命名（如 `architecture.md`、`engineering-rules.md`、`ui-ux-design.md`）；业务模块文档按模块建目录存放于 `docs/modules/<module>/`（含 `README.md` 索引与按关注点拆分的子文档如 `data-model.md`、`calculations.md`、`data-sync.md`、`api-contract.md`、`ui-spec.md`）。
+- **架构图铁律**：项目内所有系统架构图、数据库 ER 图与模块流程图**统一采用 draw.io 绘制**（严禁使用 ASCII 绘图）；`.drawio` 可编辑源文件与导出高分 `.png`（建议 `--scale 2 --border 20 --embed-diagram`）按作用域分别存放在全局 `docs/diagrams/` 或模块 `docs/modules/<module>/diagrams/` 并直接嵌入 Markdown 文档。
 
 ---
 
@@ -130,6 +130,7 @@
   1. 金融指标与排雷逻辑严禁下沉到前端计算，统一由后端 API 下发。
   2. ECharts、Lightweight Charts、KLineChart 等浏览器端图表组件统一封装在 `components/charts/`，显式声明 `'use client'` 并接入 `useChartTheme()` 联动配置中心。
   3. 所有价格、金额与百分比通过统一格式化工具渲染，数字展示统一附加 `tabular-nums` 等宽数字样式。
+  4. **组件与模块体量红线**：单个 `.tsx` 组件文件建议 `<= 250` 行、硬上限 `400` 行；单个逻辑 Hook / 工具 `.ts` 文件上限 `300` 行（纯静态 Mock 种子数据除外）。超限时必须按「页面/容器编排壳 + 独立展示子组件 + 状态/数学 Hook 与纯函数」拆入特性子目录，严禁堆砌千行单文件。
 
 ### 4. 自动化检查与 Git Hooks
 仓库通过 `.githooks/`（激活配置 `git config core.hooksPath .githooks`）执行轻量本地卡点：
@@ -138,3 +139,46 @@
   2. **增量检查**：工具就绪时，自动对暂存区 `.py` 文件运行 `ruff check` 与 `ruff format --check`，对 `web/` 下暂存区 `.ts/.tsx/.js/.jsx` 文件运行增量 ESLint 检查。
 - **提交信息检查（`commit-msg`）**：校验首行是否符合 Conventional Commits 格式。
 - **合入 `main` / 打 Tag 前全量验证**：运行 `pytest`、`pyright`、`tsc --noEmit`、`pnpm lint` 与 `next build`。
+
+---
+
+## 五、 日志与可观测性规范
+
+### 1. 选型与核心红线
+
+- **后端实现选型**：采用 Python 标准库 `logging` + `contextvars` + 轻量自定义 `JSONFormatter`（零新增第三方日志依赖，统一接管 `uvicorn` / `APScheduler` 日志）。
+- **双格式输出**：终端 `stdout` 输出精炼单行便于人眼扫读；文件落盘统一 **JSON Lines（`.jsonl`）**，便于脚本检索与 `/data-ops` 面板消费。
+- **全链路 `trace_id` 串联**：HTTP 请求、定时同步任务与未来 MCP 调用入口均生成唯一 `trace_id`，经 `contextvars` 穿透 Service / Provider / 熔断器全链路，并通过 HTTP 响应头 `X-Trace-Id` 透传前端。
+- **打点边界铁律**：只打“入口出入、外部调用与状态跃迁”，**严禁在逐行行情或指标计算循环中刷 `INFO`**。
+- **脱敏红线**：严禁打印数据库密码、Token、代理凭据，以及未来持仓模块的绝对金额与真实账号（仅允许记录脱敏标识或数量）。
+
+### 2. 日志分级语义（严格 4 级）
+
+| 级别 | 严格语义 | 典型触发场景 |
+|---|---|---|
+| `DEBUG` | 细粒度排错（默认关闭，`LOG_LEVEL=DEBUG` 开启） | 单个指标耗时、内存缓存命中、`/health` 探活 |
+| `INFO` | 正常关键业务事件与状态跃迁 | 服务启停、HTTP 访问汇总、同步任务起止统计、熔断恢复 `CLOSED`、写操作审计 |
+| `WARNING` | **预期内的限流、降级与自愈**（系统未崩溃，需关注） | `TRANSIENT` 触发 L1 微重试、`RATE_LIMITED` 触发熔断 `OPEN`、L1 切备源、L2 旧数据降级、除权因子自动修复、`UNKNOWN_METRIC` 降级、慢接口（`> 1000ms`） |
+| `ERROR` | **非预期失败或上游契约破坏**（需人工排查） | 未捕获 `500`、PostgreSQL 异常、`DataParsingError` 上游改版、全通道失败且无旧值兜底 |
+
+### 3. 统一 JSONL 信封与必打点事件目录
+
+- **JSONL 基础信封**：每条记录固定包含 `ts`（ISO-8601 UTC）、`level`、`event`（`snake_case` 事件码）、`trace_id`、`logger`、`msg`，扩展维度统一收口于 `fields`。
+- **5 个黄金观测面事件**：
+
+| 观测面 | 固定 `event` 码 | 级别 | 核心 `fields` 字段 |
+|---|---|---|---|
+| **HTTP 入口** | `http.request` / `http.slow_request` | `INFO` / `WARNING` | `method, path, status_code, elapsed_ms`（`> 1000ms` 升 `WARNING`；`/health` 降 `DEBUG`） |
+| **数据源调用** | `provider.call` / `provider.retry` / `provider.fallback` | `INFO` / `WARNING` | `provider, domain, data_type, asset_id, rows, elapsed_ms, attempt, error_class, fallback_to` |
+| **域名熔断器** | `breaker.transition` | `WARNING` / `INFO` | `domain, from_state, to_state, cooldown_sec, reason`（仅状态跃迁时打点） |
+| **同步任务与修复** | `sync.job.start` / `sync.job.done` / `sync.adj_factor.repaired` | `INFO` / `WARNING` | `scope, total, ok, failed, skipped, elapsed_ms` / `asset_id, old_factor, new_factor` |
+| **写操作审计** | `audit.write` | `INFO` | `actor`（`web` / `mcp` / `scheduler`）, `user_id, action, target` |
+
+- **前端轻量配合（`web/`）**：API 请求封装层统一捕获响应头 `X-Trace-Id`，失败提示展示 `error_code` + `trace_id`；开发环境输出带模块前缀的控制台日志，不引入重型第三方埋点 SDK。
+
+### 4. 本地落盘与轮转策略
+
+- **存放路径**：`apps/finance-dashboard/api/logs/`（已纳入 `.gitignore`，永不提交 Git）。
+- **双文件分流轮转**：
+  - `api/logs/app.jsonl`：`INFO+` 全量结构化日志，按天轮转，保留 **14 天**。
+  - `api/logs/error.jsonl`：`WARNING+` 限流、降级与异常汇总，按天轮转，保留 **30 天**。

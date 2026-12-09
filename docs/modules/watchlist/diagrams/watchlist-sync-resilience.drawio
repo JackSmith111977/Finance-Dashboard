@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="drawio" version="26.0.0">
+  <diagram name="数据同步与韧性控制架构" id="watchlist-sync-resilience">
+    <mxGraphModel dx="1460" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1400" pageHeight="620" math="0" shadow="0" adaptiveColors="auto">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="&lt;b&gt;FinBench — 数据同步调度、域名级熔断与三级回退架构&lt;/b&gt;" style="text;html=1;align=left;verticalAlign=middle;fontSize=20;fontColor=#1e293b;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="36" y="16" width="800" height="36" as="geometry" />
+        </mxCell>
+
+        <mxCell id="subtitle" value="按上游域名隔离限流 ｜ 异常四分类精准分流 ｜ 盘中缓存与落库分治" style="text;html=1;align=right;verticalAlign=middle;fontSize=12;fontColor=#64748b;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="860" y="20" width="504" height="28" as="geometry" />
+        </mxCell>
+
+        <mxCell id="col_triggers" value="&lt;b style=&quot;font-size:13px;&quot;&gt;1. 四类同步触发入口&lt;/b&gt;" style="swimlane;startSize=32;rounded=1;arcSize=6;fillColor=#f0f9ff;strokeColor=#0284c7;strokeWidth=1.5;swimlaneFillColor=#f8fafc;fontColor=#0c4a6e;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="1">
+          <mxGeometry x="36" y="68" width="230" height="496" as="geometry" />
+        </mxCell>
+        <mxCell id="t_catalog" value="&lt;b style=&quot;font-size:12px;&quot;&gt;目录日刷&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;首次冷启 / 每日 16:00&lt;br&gt;拉轻量 code+name，本地推拼音&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#0284c7;strokeWidth=1.2;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=8;" vertex="1" parent="col_triggers">
+          <mxGeometry x="15" y="50" width="200" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="t_sched" value="&lt;b style=&quot;font-size:12px;&quot;&gt;关注池定时 + 开机补拉&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;每日 16:05 盘后串行增量&lt;br&gt;服务启动 +5s 异步漏拉补偿&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#0284c7;strokeWidth=1.2;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=8;" vertex="1" parent="col_triggers">
+          <mxGeometry x="15" y="156" width="200" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="t_lazy" value="&lt;b style=&quot;font-size:12px;&quot;&gt;Lazy Fetch 按需触发&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;陌生标的短等 4~5s 同步直出&lt;br&gt;超时转后台并前端 2s 轮询&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#0284c7;strokeWidth=1.2;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=8;" vertex="1" parent="col_triggers">
+          <mxGeometry x="15" y="270" width="200" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="t_intraday" value="&lt;b style=&quot;font-size:12px;&quot;&gt;手动同步 &amp;amp; 盘中按需&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#475569;&quot;&gt;单标/分组手动刷新（可 skip 退避）&lt;br&gt;当前自选组快照 · 分时 Tab 加载&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#0284c7;strokeWidth=1.2;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=8;" vertex="1" parent="col_triggers">
+          <mxGeometry x="15" y="384" width="200" height="92" as="geometry" />
+        </mxCell>
+
+        <mxCell id="col_orchestrator" value="&lt;b style=&quot;font-size:13px;&quot;&gt;2. 编排、域名熔断与重试控制&lt;/b&gt;" style="swimlane;startSize=32;rounded=1;arcSize=6;fillColor=#eff6ff;strokeColor=#2563eb;strokeWidth=1.5;swimlaneFillColor=#f8fafc;fontColor=#1e3a8a;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="1">
+          <mxGeometry x="328" y="68" width="320" height="496" as="geometry" />
+        </mxCell>
+        <mxCell id="o_orch" value="&lt;div style=&quot;text-align:left;font-size:11px;line-height:1.5;&quot;&gt;&lt;b style=&quot;font-size:12px;color:#1e3a8a;&quot;&gt;SyncOrchestrator（核心编排）&lt;/b&gt;&lt;br&gt;· Singleflight 单飞锁合并并发请求&lt;br&gt;· sh000001 探测最新交易日（节假日跳过）&lt;br&gt;· 回看 3 天检测 hfq-factor 变动自动补因子&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#ffffff;strokeColor=#2563eb;strokeWidth=1.3;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=10;align=left;verticalAlign=top;" vertex="1" parent="col_orchestrator">
+          <mxGeometry x="16" y="50" width="292" height="118" as="geometry" />
+        </mxCell>
+        <mxCell id="o_breaker" value="&lt;div style=&quot;text-align:left;font-size:11px;line-height:1.5;&quot;&gt;&lt;b style=&quot;font-size:12px;color:#1e3a8a;&quot;&gt;域名级三态熔断桶（Circuit Breaker）&lt;/b&gt;&lt;br&gt;· 桶并发上限 1 + 0.8~1.5s 随机抖动&lt;br&gt;· CLOSED ↔ OPEN ↔ HALF_OPEN（1 次试探）&lt;br&gt;· 桶隔离：sina / em_datacenter / tx / em_push2&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#ffffff;strokeColor=#2563eb;strokeWidth=1.3;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=10;align=left;verticalAlign=top;" vertex="1" parent="col_orchestrator">
+          <mxGeometry x="16" y="200" width="292" height="122" as="geometry" />
+        </mxCell>
+        <mxCell id="o_retry" value="&lt;div style=&quot;text-align:left;font-size:11px;line-height:1.5;&quot;&gt;&lt;b style=&quot;font-size:12px;color:#b45309;&quot;&gt;ErrorClassifier &amp;amp; 双层重试退避&lt;/b&gt;&lt;br&gt;· TRANSIENT：L1 微重试最多 2 次（1.5s→3s）&lt;br&gt;· RATE_LIMITED：禁重试，直切备源并熔断域名桶&lt;br&gt;· sync_states 跨周期退避：5m → 15m → 1h → 6h&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#ffffff;strokeColor=#d97706;strokeWidth=1.3;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=10;align=left;verticalAlign=top;" vertex="1" parent="col_orchestrator">
+          <mxGeometry x="16" y="354" width="292" height="122" as="geometry" />
+        </mxCell>
+        <mxCell id="e_orch_brk" value="按目标路由" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#2563eb;fontSize=10;fontColor=#1d4ed8;labelBackgroundColor=#f8fafc;fontFamily=Microsoft YaHei;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="col_orchestrator" source="o_orch" target="o_breaker">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_brk_ret" value="异常反馈" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.4;strokeColor=#d97706;dashed=1;fontSize=10;fontColor=#b45309;labelBackgroundColor=#f8fafc;fontFamily=Microsoft YaHei;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="col_orchestrator" source="o_breaker" target="o_retry">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="col_fallback" value="&lt;b style=&quot;font-size:13px;&quot;&gt;3. 三级回退与多源通道&lt;/b&gt;" style="swimlane;startSize=32;rounded=1;arcSize=6;fillColor=#f0fdf4;strokeColor=#16a34a;strokeWidth=1.5;swimlaneFillColor=#f8fafc;fontColor=#14532d;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="1">
+          <mxGeometry x="712" y="68" width="312" height="496" as="geometry" />
+        </mxCell>
+        <mxCell id="f_l1" value="&lt;div style=&quot;text-align:left;font-size:11px;line-height:1.5;&quot;&gt;&lt;b style=&quot;font-size:12px;color:#14532d;&quot;&gt;L1 跨通道热回退（严禁东财算术复权）&lt;/b&gt;&lt;br&gt;· &lt;b&gt;A 股日线&lt;/b&gt;：sina → tx → em_push2&lt;br&gt;　（备源仅补未复权 + 成交量 ×100）&lt;br&gt;· &lt;b&gt;ETF/指数&lt;/b&gt;：sina → tx / em_push2&lt;br&gt;· &lt;b&gt;个股估值&lt;/b&gt;：em_datacenter（2018 起逐日）&lt;br&gt;· &lt;b&gt;分时 1m&lt;/b&gt;：sina（9日）→ em_push2（5日）&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#ffffff;strokeColor=#16a34a;strokeWidth=1.4;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=10;align=left;verticalAlign=top;" vertex="1" parent="col_fallback">
+          <mxGeometry x="16" y="50" width="284" height="190" as="geometry" />
+        </mxCell>
+        <mxCell id="f_l2" value="&lt;div style=&quot;text-align:left;font-size:11px;line-height:1.5;&quot;&gt;&lt;b style=&quot;font-size:12px;color:#0f766e;&quot;&gt;L2 本地旧数据降级（Stale-While-Error）&lt;/b&gt;&lt;br&gt;· 全通道熔断/失败时直读库内既有历史&lt;br&gt;· 响应带 is_stale=true（页面永不 500 白屏）&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#ffffff;strokeColor=#0d9488;strokeWidth=1.2;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=10;align=left;verticalAlign=top;" vertex="1" parent="col_fallback">
+          <mxGeometry x="16" y="264" width="284" height="98" as="geometry" />
+        </mxCell>
+        <mxCell id="f_l3" value="&lt;div style=&quot;text-align:left;font-size:11px;line-height:1.5;&quot;&gt;&lt;b style=&quot;font-size:12px;color:#475569;&quot;&gt;L3 冷启动延迟队列&lt;/b&gt;&lt;br&gt;· 库内零记录且全熔断 → sync_status=DEFERRED&lt;br&gt;· 登记延迟队列，域名恢复 CLOSED 后补拉&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#ffffff;strokeColor=#64748b;strokeWidth=1.2;dashed=1;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=10;align=left;verticalAlign=top;" vertex="1" parent="col_fallback">
+          <mxGeometry x="16" y="384" width="284" height="92" as="geometry" />
+        </mxCell>
+
+        <mxCell id="col_storage" value="&lt;b style=&quot;font-size:13px;&quot;&gt;4. 落库与盘中内存分治&lt;/b&gt;" style="swimlane;startSize=32;rounded=1;arcSize=6;fillColor=#f5f3ff;strokeColor=#7c3aed;strokeWidth=1.5;swimlaneFillColor=#faf8ff;fontColor=#4c1d95;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="1">
+          <mxGeometry x="1092" y="68" width="272" height="496" as="geometry" />
+        </mxCell>
+        <mxCell id="s_pg" value="&lt;div style=&quot;text-align:left;font-size:11px;line-height:1.5;&quot;&gt;&lt;b style=&quot;font-size:12px;color:#4c1d95;&quot;&gt;PostgreSQL 持久化（盘后/全量）&lt;/b&gt;&lt;br&gt;· &lt;b&gt;market.assets&lt;/b&gt;（目录 + 按需补全）&lt;br&gt;· &lt;b&gt;market.daily_quotes&lt;/b&gt;（按列幂等 UPSERT）&lt;br&gt;　统一 Decimal · 股/份 · 小数比例&lt;br&gt;· &lt;b&gt;market.sync_states&lt;/b&gt;（水位与退避记录）&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#ffffff;strokeColor=#7c3aed;strokeWidth=1.4;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=10;align=left;verticalAlign=top;" vertex="1" parent="col_storage">
+          <mxGeometry x="16" y="50" width="240" height="190" as="geometry" />
+        </mxCell>
+        <mxCell id="s_cache" value="&lt;div style=&quot;text-align:left;font-size:11px;line-height:1.5;&quot;&gt;&lt;b style=&quot;font-size:12px;color:#4c1d95;&quot;&gt;后端内存 TTL 缓存（盘中零写库）&lt;/b&gt;&lt;br&gt;· &lt;b&gt;自选快照（60s）&lt;/b&gt;：内存拼装虚拟当日行&lt;br&gt;　喂入 MetricRegistry 与提醒求值&lt;br&gt;· &lt;b&gt;当日/5日分时&lt;/b&gt;：盘中 60s；盘后缓存至&lt;br&gt;　次日 09:25，按日累加推算 VWAP 黄线&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#ffffff;strokeColor=#7c3aed;strokeWidth=1.2;dashed=1;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=10;align=left;verticalAlign=top;" vertex="1" parent="col_storage">
+          <mxGeometry x="16" y="282" width="240" height="194" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_cat_orch" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.3;strokeColor=#0284c7;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.25;entryDx=0;entryDy=0;" edge="1" parent="1" source="t_catalog" target="o_orch">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_sched_orch" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#0284c7;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.52;entryDx=0;entryDy=0;" edge="1" parent="1" source="t_sched" target="o_orch">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_lazy_orch" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#0284c7;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.8;entryDx=0;entryDy=0;" edge="1" parent="1" source="t_lazy" target="o_orch">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_intra_brk" value="盘中 / 手动" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.3;strokeColor=#0284c7;dashed=1;fontSize=10;fontColor=#0369a1;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.72;entryDx=0;entryDy=0;" edge="1" parent="1" source="t_intraday" target="o_breaker">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_brk_l1" value="主/备通道请求" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#16a34a;fontSize=10;fontColor=#15803d;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=1;exitY=0.35;exitDx=0;exitDy=0;entryX=0;entryY=0.62;entryDx=0;entryDy=0;" edge="1" parent="1" source="o_breaker" target="f_l1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_ret_l2" value="全失败" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.3;strokeColor=#0d9488;dashed=1;fontSize=10;fontColor=#0f766e;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=1;exitY=0.35;exitDx=0;exitDy=0;entryX=0;entryY=0.55;entryDx=0;entryDy=0;" edge="1" parent="1" source="o_retry" target="f_l2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_ret_l3" value="冷启动无旧值" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.3;strokeColor=#64748b;dashed=1;fontSize=10;fontColor=#475569;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=1;exitY=0.72;exitDx=0;exitDy=0;entryX=0;entryY=0.55;entryDx=0;entryDy=0;" edge="1" parent="1" source="o_retry" target="f_l3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_l1_pg" value="归一化落库" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#7c3aed;fontSize=10;fontColor=#5b21b6;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=1;exitY=0.35;exitDx=0;exitDy=0;entryX=0;entryY=0.35;entryDx=0;entryDy=0;" edge="1" parent="1" source="f_l1" target="s_pg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_l1_cache" value="盘中旁路" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.3;strokeColor=#7c3aed;dashed=1;fontSize=10;fontColor=#5b21b6;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=1;exitY=0.82;exitDx=0;exitDy=0;entryX=0;entryY=0.45;entryDx=0;entryDy=0;" edge="1" parent="1" source="f_l1" target="s_cache">
+          <mxGeometry x="0.35" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1068" y="274" />
+              <mxPoint x="1068" y="437" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_l2_pg" value="读旧数据" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.3;strokeColor=#0d9488;dashed=1;fontSize=10;fontColor=#0f766e;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;exitX=1;exitY=0.35;exitDx=0;exitDy=0;entryX=0;entryY=0.82;entryDx=0;entryDy=0;" edge="1" parent="1" source="f_l2" target="s_pg">
+          <mxGeometry x="0.35" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1044" y="366" />
+              <mxPoint x="1044" y="274" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="legend" value="图例：实线为主同步 / 归一化落库链路；虚线为熔断反馈、盘中内存旁路与 L2/L3 异常降级路径。盘中快照仅喂入内存虚拟当日行，盘后 16:05 统一落库。" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;fontColor=#64748b;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="36" y="578" width="1328" height="28" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
