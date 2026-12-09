@@ -1,0 +1,364 @@
+"use client";
+
+import { ArrowLeft, BellRing, FileSpreadsheet, Layers, NotebookPen } from "lucide-react";
+import Link from "next/link";
+import { useState } from "react";
+
+import type { SegmentedOption } from "@/components/ui/segmented-control";
+import { cn } from "@/lib/utils";
+
+import { formatAssetPrice, formatPercentile, formatSignedPct, getDeltaTextClass } from "../format";
+import {
+  buildWatchlistRow,
+  DEMO_METRIC_CATALOG,
+  findAssetSeed,
+  type TradeRecord,
+} from "../mock-data";
+import { useWatchlistDemoStore } from "../use-watchlist-demo-store";
+import { AssetDetailHeader, type DetailTab, getReportTemplateLabel } from "./asset-detail-header";
+import { AssetMetaDrawer } from "./asset-meta-drawer";
+import { DraggableTagStrip } from "./asset-tag-strip";
+import { InteractiveMarketChart } from "./interactive-market-chart";
+import { AssetTradeRecordsCard } from "./trades/asset-trade-records-card";
+import { TradeRecordModal } from "./trades/trade-record-modal";
+import { ValuationBandChart } from "./valuation-band-chart";
+
+interface TradeModalState {
+  open: boolean;
+  editing: TradeRecord | null;
+  presetDate?: string | null;
+  presetPrice?: string | null;
+}
+
+interface AssetDetailWorkspaceProps {
+  assetId: string;
+}
+
+/**
+ * 标的详细页 Demo（页面 2：个股 / ETF / 指数统一详情视图，含 K 线 B/S 标注与个人买卖记录管理）。
+ */
+export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
+  const {
+    groups,
+    userAssetMeta,
+    tradeRecords,
+    setAssetGroups,
+    updateAssetMeta,
+    addTradeRecord,
+    updateTradeRecord,
+    deleteTradeRecord,
+  } = useWatchlistDemoStore();
+
+  const [activeTab, setActiveTab] = useState<DetailTab>("market");
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [tradeModal, setTradeModal] = useState<TradeModalState>({
+    open: false,
+    editing: null,
+  });
+
+  const seed = findAssetSeed(assetId);
+  if (!seed) {
+    return (
+      <div className="surface-card space-y-4 p-8 text-center">
+        <h1 className="text-lg font-semibold">未找到标的：{assetId}</h1>
+        <p className="text-xs text-[var(--text-muted)]">
+          请确认标的代码或使用左上角全局搜索查找支持标的。
+        </p>
+        <div>
+          <Link
+            href="/watchlist"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--hairline)] bg-[var(--surface-muted)] px-4 py-1.5 text-xs font-medium hover:text-[var(--text-primary)]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            返回自选观测
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const row = buildWatchlistRow(seed, userAssetMeta[assetId]);
+  const { asset, quote, meta, metrics, triggered_alerts } = row;
+  const assetTrades = tradeRecords[assetId] ?? [];
+  const memberGroupIds = groups.filter((g) => g.asset_ids.includes(assetId)).map((g) => g.id);
+
+  const isStock = asset.asset_type === "STOCK";
+  const isEtf = asset.asset_type === "ETF";
+  const isIndex = asset.asset_type === "INDEX";
+
+  const tabOptions: SegmentedOption<DetailTab>[] = [
+    { value: "market", label: "行情与估值" },
+    ...(isStock ? [{ value: "financials" as const, label: "财报分析", badge: "Slice 2" }] : []),
+    { value: "operations", label: isEtf ? "分红与跟踪" : "经营与分红", badge: "Slice 2" },
+    { value: "notes", label: "研究与复盘", badge: "Slice 3" },
+  ];
+  const resolvedTab: DetailTab = activeTab === "financials" && !isStock ? "market" : activeTab;
+
+  const perfMetricIds = [
+    "ret_5d",
+    "ret_20d",
+    "ret_60d",
+    "ret_ytd",
+    "ret_1y",
+    "pos_52w",
+    "mdd_1y",
+    "ma20_bias",
+  ];
+  const perfItems = perfMetricIds
+    .map((id) => {
+      const def = DEMO_METRIC_CATALOG.find((m) => m.id === id);
+      if (!def) return null;
+      return { def, item: metrics[id] };
+    })
+    .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+  const openNewTradeModal = (presetDate?: string | null, presetPrice?: string | null) => {
+    setTradeModal({
+      open: true,
+      editing: null,
+      presetDate: presetDate ?? null,
+      presetPrice: presetPrice ?? null,
+    });
+  };
+
+  const renderMarketSection = (
+    <div className="space-y-4">
+      <InteractiveMarketChart
+        seed={seed}
+        targetBuyPrice={meta.target_buy_price}
+        targetSellPrice={meta.target_sell_price}
+        trades={assetTrades}
+        onQuickAddTrade={(presetDate, presetPrice) => openNewTradeModal(presetDate, presetPrice)}
+        onEditTrade={(record) => setTradeModal({ open: true, editing: record })}
+        onDeleteTrade={(tradeId) => deleteTradeRecord(assetId, tradeId)}
+      />
+
+      {!isIndex ? (
+        <AssetTradeRecordsCard
+          assetType={asset.asset_type}
+          records={assetTrades}
+          onAdd={() => openNewTradeModal()}
+          onEdit={(record) => setTradeModal({ open: true, editing: record })}
+          onDelete={(tradeId) => deleteTradeRecord(assetId, tradeId)}
+        />
+      ) : null}
+
+      <div className="grid gap-4 lg:grid-cols-12">
+        <div className="lg:col-span-7">
+          {!isEtf && seed.peBaseRange ? (
+            <ValuationBandChart seed={seed} />
+          ) : (
+            <div className="surface-card flex h-full flex-col justify-between p-5">
+              <div>
+                <h2 className="text-[15px] font-semibold">资产类型适配说明（ETF）</h2>
+                <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  场内 ETF 基金不直接计算单体市盈率（PE-TTM）与市净率（PB），系统已按{" "}
+                  <code className="font-mono-code">asset_type = ETF</code> 自动隐藏个股估值分位卡。
+                </p>
+              </div>
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-dashed border-[var(--hairline)] pt-4 text-xs">
+                <span className="text-[var(--text-muted)]">关联估值锚：</span>
+                <Link
+                  href="/asset/CN_INDEX%3A000300"
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--hairline)] bg-[var(--surface-muted)] px-3 py-1 font-medium hover:text-[var(--text-primary)]"
+                >
+                  查看沪深300（000300）指数估值与股息率 →
+                </Link>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="surface-card flex flex-col justify-between p-5 lg:col-span-5">
+          <div>
+            <div className="flex items-center justify-between">
+              <h2 className="text-[15px] font-semibold">区间表现与观测锚点</h2>
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                className="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline"
+              >
+                编辑设定
+              </button>
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-2">
+              {perfItems.map(({ def, item }) => {
+                const val = item?.value ?? null;
+                const formatted =
+                  def.id === "pos_52w" ? formatPercentile(val, 1) : formatSignedPct(val);
+                return (
+                  <div
+                    key={def.id}
+                    className="rounded-lg border border-[var(--hairline)] bg-[var(--surface-muted)]/70 px-3 py-2"
+                  >
+                    <div className="text-[11px] text-[var(--text-muted)]">{def.name}</div>
+                    <div
+                      className={cn(
+                        "num-tabular mt-0.5 text-sm font-semibold",
+                        def.id === "pos_52w"
+                          ? "text-[var(--text-primary)]"
+                          : getDeltaTextClass(val),
+                      )}
+                    >
+                      {formatted}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="mt-4 space-y-2.5 border-t border-[var(--hairline)] pt-3.5 text-xs">
+              <div className="flex flex-col gap-2">
+                <div className="min-w-0">
+                  {meta.tags.length > 0 ? (
+                    <DraggableTagStrip tags={meta.tags} className="max-w-full" />
+                  ) : (
+                    <span className="text-[var(--text-muted)]">暂无标签</span>
+                  )}
+                </div>
+
+                <div className="num-tabular flex items-center gap-3 text-[11px]">
+                  <span>
+                    买价锚：
+                    <strong className="text-emerald-600 dark:text-emerald-400">
+                      {meta.target_buy_price
+                        ? formatAssetPrice(meta.target_buy_price, asset.asset_type)
+                        : "--"}
+                    </strong>
+                  </span>
+                  <span>
+                    卖价锚：
+                    <strong className="text-amber-600 dark:text-amber-400">
+                      {meta.target_sell_price
+                        ? formatAssetPrice(meta.target_sell_price, asset.asset_type)
+                        : "--"}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+
+              <p className="rounded-lg border border-dashed border-[var(--hairline)] px-3 py-2 text-[var(--text-secondary)]">
+                {meta.note ?? "暂未填写关注备忘（点击右上角“观测设定”即可跨分组保存）。"}
+              </p>
+
+              {triggered_alerts.length > 0 ? (
+                <div className="space-y-1">
+                  {triggered_alerts.map((alert, idx) => (
+                    <div
+                      key={`${alert.metric}_${idx}`}
+                      className="flex items-center justify-between rounded-lg bg-amber-500/12 px-3 py-1.5 text-[11px] text-amber-700 dark:text-amber-300"
+                    >
+                      <span className="inline-flex items-center gap-1.5 font-medium">
+                        <BellRing className="h-3 w-3" />
+                        {alert.label}
+                      </span>
+                      <span className="num-tabular">
+                        现值 {alert.actual} / 阈值 {alert.threshold}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderPlaceholderCard = (
+    title: string,
+    sliceBadge: string,
+    desc: string,
+    icon: React.ReactNode,
+  ) => (
+    <div className="surface-card flex items-start gap-3 p-5">
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--hairline)] bg-[var(--surface-muted)] text-[var(--text-secondary)]">
+        {icon}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <h3 className="text-sm font-semibold">{title}</h3>
+          <span className="rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+            {sliceBadge}
+          </span>
+        </div>
+        <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">{desc}</p>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="space-y-4">
+      <AssetDetailHeader
+        asset={asset}
+        quote={quote}
+        peZone={metrics.pe_ttm_pct_5y?.zone}
+        groups={groups}
+        memberGroupIds={memberGroupIds}
+        tradeCount={assetTrades.length}
+        tabOptions={tabOptions}
+        resolvedTab={resolvedTab}
+        onChangeTab={setActiveTab}
+        onSaveGroups={(ids) => setAssetGroups(assetId, ids)}
+        onOpenMetaDrawer={() => setDrawerOpen(true)}
+        onOpenAddTrade={() => openNewTradeModal()}
+      />
+
+      {resolvedTab === "market" ? renderMarketSection : null}
+      {resolvedTab === "financials"
+        ? renderPlaceholderCard(
+            `财报分析（适配：${getReportTemplateLabel(asset.report_template)}）`,
+            "Slice 2 规划",
+            "将在下一切片落地：30 秒财务体检红绿灯、单季/TTM/年报营收利润趋势、杜邦 ROE 拆解、自由现金流与利润桑基图、同业横向对比及原始三表。",
+            <FileSpreadsheet className="h-4 w-4" />,
+          )
+        : null}
+      {resolvedTab === "operations"
+        ? renderPlaceholderCard(
+            isEtf ? "ETF 分红与成分跟踪" : "主营构成与历史分红（含 TTM 股息率派生）",
+            "Slice 2 规划",
+            isEtf
+              ? "将接入场内 ETF 累计分红节点、跟踪指数偏离度、规模份额变动与十大重仓成分。"
+              : "将接入主营业务产品/地区构成、历年分红送配方案，并反哺自选表的历史每日 TTM 股息率字段。",
+            <Layers className="h-4 w-4" />,
+          )
+        : null}
+      {resolvedTab === "notes"
+        ? renderPlaceholderCard(
+            "长篇投研笔记与买卖点复盘",
+            "Slice 3 规划",
+            "将支持撰写结构化投资逻辑并记录 MCP AI 研报摘要，同时把组合持仓与交易流水叠加回放到 K 线买卖点上。",
+            <NotebookPen className="h-4 w-4" />,
+          )
+        : null}
+
+      <AssetMetaDrawer
+        open={drawerOpen}
+        asset={asset}
+        quote={quote}
+        meta={meta}
+        onClose={() => setDrawerOpen(false)}
+        onSave={updateAssetMeta}
+      />
+
+      {tradeModal.open ? (
+        <TradeRecordModal
+          key={tradeModal.editing?.id ?? `${tradeModal.presetDate ?? "new"}`}
+          asset={asset}
+          defaultDate={quote.trade_date}
+          defaultPrice={String(Number(quote.close))}
+          editingRecord={tradeModal.editing}
+          presetDate={tradeModal.presetDate}
+          presetPrice={tradeModal.presetPrice}
+          onClose={() => setTradeModal({ open: false, editing: null })}
+          onSave={(input, editingId) => {
+            if (editingId) updateTradeRecord(assetId, editingId, input);
+            else addTradeRecord(assetId, input);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}

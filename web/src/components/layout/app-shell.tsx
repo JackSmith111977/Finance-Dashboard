@@ -4,22 +4,23 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
   BookOpenCheck,
+  ChevronLeft,
+  ChevronRight,
   Database,
   FlaskConical,
   LayoutDashboard,
   ListFilter,
   Moon,
   Palette,
-  PanelLeftClose,
-  PanelLeftOpen,
   Search,
   Settings,
   Sun,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { GlobalSearchModal } from "@/features/watchlist/components/global-search-modal";
 import { fetchHealth } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 import { usePreferencesStore } from "@/stores/use-preferences-store";
@@ -43,16 +44,22 @@ interface AppShellProps {
 
 /**
  * 金融工作台全局外壳：
- * 固定视口高度（h-screen），左侧导航与顶栏不随子页面滚动，支持 Ctrl+B 或按钮平滑隐藏导航栏。
+ * - 无传统通栏页头，顶部仅悬浮毛玻璃胶囊/圆形控件（搜标的胶囊随页面下滚平滑收缩为左上角圆形）
+ * - 左侧固定高度导航栏，纵向正中边缘提供箭头切换折叠，支持 Ctrl+B 快捷键
  */
 export function AppShell({ children }: AppShellProps) {
   const pathname = usePathname();
+  const mainRef = useRef<HTMLElement | null>(null);
+
   const skinId = usePreferencesStore((state) => state.skinId);
   const customSkins = usePreferencesStore((state) => state.customSkins);
   const theme = usePreferencesStore((state) => state.theme);
   const sidebarCollapsed = usePreferencesStore((state) => state.sidebarCollapsed);
   const setTheme = usePreferencesStore((state) => state.setTheme);
   const toggleSidebar = usePreferencesStore((state) => state.toggleSidebar);
+
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
 
   const activeSkin = findSkinById(skinId, customSkins);
 
@@ -62,9 +69,21 @@ export function AppShell({ children }: AppShellProps) {
     refetchInterval: 60_000,
   });
 
+  // 路由切换时重置滚动区至顶部，由 onScroll 自然恢复搜索长胶囊形态
+  useEffect(() => {
+    mainRef.current?.scrollTo({ top: 0 });
+  }, [pathname]);
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "b") {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const key = event.key.toLowerCase();
+      if (key === "k") {
+        event.preventDefault();
+        setSearchOpen((prev) => !prev);
+        return;
+      }
+      if (key !== "b") {
         return;
       }
       const target = event.target as HTMLElement | null;
@@ -89,7 +108,7 @@ export function AppShell({ children }: AppShellProps) {
   };
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[var(--bg)] text-[var(--text-primary)]">
+    <div className="relative flex h-screen overflow-hidden bg-[var(--bg)] text-[var(--text-primary)]">
       <aside
         aria-hidden={sidebarCollapsed}
         style={{
@@ -121,7 +140,11 @@ export function AppShell({ children }: AppShellProps) {
             <nav className="space-y-1">
               {PRIMARY_NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
-                const active = pathname === item.href;
+                const active =
+                  item.href === "/"
+                    ? pathname === "/"
+                    : pathname === item.href ||
+                      (item.href === "/watchlist" && pathname.startsWith("/asset/"));
                 return (
                   <Link
                     key={item.href}
@@ -204,67 +227,98 @@ export function AppShell({ children }: AppShellProps) {
         </div>
       </aside>
 
-      <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-[var(--hairline)] bg-[var(--glass)] px-6 backdrop-blur-md">
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            <button
-              type="button"
-              onClick={toggleSidebar}
-              aria-expanded={!sidebarCollapsed}
-              title={sidebarCollapsed ? "显示导航栏 (Ctrl+B)" : "隐藏导航栏 (Ctrl+B)"}
-              style={{
-                borderRadius: "var(--radius-control)",
-                transitionDuration: "var(--duration-fast)",
-                transitionTimingFunction: "var(--ease-out-expo)",
-              }}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center border border-[var(--hairline)] bg-[var(--surface)] text-[var(--text-secondary)] shadow-[var(--shadow-s)] transition-colors hover:text-[var(--text-primary)]"
-            >
-              {sidebarCollapsed ? (
-                <PanelLeftOpen className="h-4 w-4" />
-              ) : (
-                <PanelLeftClose className="h-4 w-4" />
-              )}
-            </button>
+      {/* 导航栏纵向居中箭头折叠按钮 */}
+      <button
+        type="button"
+        onClick={toggleSidebar}
+        aria-expanded={!sidebarCollapsed}
+        title={sidebarCollapsed ? "展开导航栏 (Ctrl+B)" : "折叠导航栏 (Ctrl+B)"}
+        style={{
+          transitionDuration: "var(--duration-normal)",
+          transitionTimingFunction: "var(--ease-out-expo)",
+          boxShadow: "var(--shadow-s)",
+        }}
+        className={cn(
+          "absolute top-1/2 z-40 flex h-10 w-5 -translate-y-1/2 items-center justify-center rounded-r-full border border-l-0 border-[var(--hairline)] bg-[var(--surface)] text-[var(--text-muted)] transition-[left,color,background-color] hover:bg-[var(--surface-muted)] hover:text-[var(--text-primary)]",
+          sidebarCollapsed ? "left-0" : "left-60",
+        )}
+      >
+        {sidebarCollapsed ? (
+          <ChevronRight className="h-3.5 w-3.5" />
+        ) : (
+          <ChevronLeft className="h-3.5 w-3.5" />
+        )}
+      </button>
 
-            <div className="relative w-full max-w-md">
-              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
-              <input
-                type="text"
-                readOnly
-                placeholder="全局搜标的：代码 / 简称（Slice 1 后续接入 Lazy Fetch）"
-                style={{ borderRadius: "var(--radius-pill)" }}
-                className="w-full cursor-not-allowed border border-[var(--hairline)] bg-[var(--surface-muted)] py-1.5 pr-14 pl-9 text-[13px] text-[var(--text-muted)] outline-none"
-              />
-              <span className="font-mono-code pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 rounded-full border border-[var(--hairline)] bg-[var(--surface)] px-2 py-0.5 text-[10px] text-[var(--text-muted)]">
-                Ctrl K
-              </span>
-            </div>
+      {/* 右侧视口区：无传统页头，悬浮胶囊搜索（下滚缩圆）+ 悬浮主题圆钮 */}
+      <div className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+        {/* 左上角悬浮搜标的胶囊：顶部展开为长胶囊，页面下滚平滑收缩为圆形 */}
+        <button
+          type="button"
+          onClick={() => setSearchOpen(true)}
+          title="全局搜标的 (Ctrl+K)"
+          style={{
+            borderRadius: "var(--radius-pill)",
+            transitionDuration: "var(--duration-panel)",
+            transitionTimingFunction: "var(--ease-out-expo)",
+            boxShadow: "var(--shadow-floating)",
+          }}
+          className={cn(
+            "absolute top-4 left-6 z-30 flex h-10 items-center overflow-hidden border border-[var(--hairline)] bg-[var(--glass)] text-[var(--text-muted)] backdrop-blur-md transition-[width,padding,border-color,color] hover:border-[var(--border)] hover:text-[var(--text-primary)]",
+            isScrolled ? "w-10 justify-center px-0" : "w-[280px] justify-start px-3.5 sm:w-[348px]",
+          )}
+        >
+          <Search className="h-4 w-4 shrink-0" />
+          <div
+            style={{
+              transitionDuration: "var(--duration-panel)",
+              transitionTimingFunction: "var(--ease-out-expo)",
+            }}
+            className={cn(
+              "flex min-w-0 items-center justify-between overflow-hidden whitespace-nowrap transition-[max-width,opacity,margin]",
+              isScrolled
+                ? "pointer-events-none ml-0 max-w-0 opacity-0"
+                : "ml-2.5 max-w-[300px] flex-1 opacity-100",
+            )}
+          >
+            <span className="truncate text-[13px]">搜标的：代码 / 简称 / 拼音</span>
+            <span className="font-mono-code ml-2 shrink-0 rounded-full border border-[var(--hairline)] bg-[var(--surface)] px-2 py-0.5 text-[10px] text-[var(--text-muted)]">
+              Ctrl K
+            </span>
           </div>
+        </button>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={toggleQuickTheme}
-              title="快速切换浅色/深色模式"
-              style={{
-                borderRadius: "var(--radius-control)",
-                transitionDuration: "var(--duration-fast)",
-                transitionTimingFunction: "var(--ease-out-expo)",
-              }}
-              className="inline-flex items-center gap-1.5 border border-[var(--hairline)] bg-[var(--surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] shadow-[var(--shadow-s)] transition-colors hover:text-[var(--text-primary)]"
-            >
-              {theme === "dark" ? (
-                <Sun className="h-3.5 w-3.5" />
-              ) : (
-                <Moon className="h-3.5 w-3.5" />
-              )}
-              <span>{theme === "dark" ? "浅色" : "深色"}</span>
-            </button>
-          </div>
-        </header>
+        {/* 右上角浅色 / 深色切换圆形按钮 */}
+        <button
+          type="button"
+          onClick={toggleQuickTheme}
+          title={theme === "dark" ? "切换浅色模式" : "切换深色模式"}
+          aria-label={theme === "dark" ? "切换浅色模式" : "切换深色模式"}
+          style={{
+            transitionDuration: "var(--duration-fast)",
+            transitionTimingFunction: "var(--ease-out-expo)",
+            boxShadow: "var(--shadow-floating)",
+          }}
+          className="absolute top-4 right-6 z-30 flex h-10 w-10 items-center justify-center rounded-full border border-[var(--hairline)] bg-[var(--glass)] text-[var(--text-secondary)] backdrop-blur-md transition-colors hover:border-[var(--border)] hover:text-[var(--text-primary)]"
+        >
+          {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+        </button>
 
-        <main className="min-h-0 flex-1 overflow-y-auto p-6">{children}</main>
+        <main
+          ref={mainRef}
+          onScroll={(event) => {
+            const nextScrolled = event.currentTarget.scrollTop > 28;
+            if (nextScrolled !== isScrolled) {
+              setIsScrolled(nextScrolled);
+            }
+          }}
+          className="min-h-0 flex-1 overflow-y-auto px-6 pt-[72px] pb-6"
+        >
+          {children}
+        </main>
       </div>
+
+      <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
     </div>
   );
 }
