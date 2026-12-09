@@ -22,3 +22,12 @@
 - [watchlist-er.png](diagrams/watchlist-er.png)（[源文件](diagrams/watchlist-er.drawio)）：数据库双 Schema 7 表 ER 关系图
 - [watchlist-metric-pipeline.png](diagrams/watchlist-metric-pipeline.png)（[源文件](diagrams/watchlist-metric-pipeline.drawio)）：可插拔指标计算流水线与前后端分工
 - [watchlist-sync-resilience.png](diagrams/watchlist-sync-resilience.png)（[源文件](diagrams/watchlist-sync-resilience.drawio)）：数据同步调度、域名级熔断与三级回退架构
+
+---
+
+## 待办清单（下次优先处理）
+
+- [ ] **买卖记录价格与日期约束（前后端统一未复权口径）**：
+  - 禁止未来日期；选中交易日期时自动展示当日未复权 `[low, high]` 参考区间并提供快捷填入（开盘/收盘/均价）。
+  - 待定校验模式：**方案 1（软校验二次确认 + 极端偏离硬拦截）** 或 **方案 2（有行情日严格锁死 `low <= price <= high`）**。
+  - 确定后同步更新前端 `TradeRecordModal` 校验与后端 `POST / PATCH` 买卖记录接口契约（`422 PRICE_OUT_OF_DAILY_RANGE`）。
