@@ -10,7 +10,13 @@ from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import log_event, setup_logging
 from app.core.middleware import TraceIdAndLoggingMiddleware
+from app.modules.assets.router import router as assets_router
 from app.modules.health.router import router as health_router
+from app.modules.market.router import router as market_router
+from app.modules.metrics.router import router as metrics_router
+from app.modules.sync.router import router as sync_router
+from app.modules.trades.router import router as trades_router
+from app.modules.watchlist.router import router as watchlist_router
 
 logger = logging.getLogger("app.lifecycle")
 
@@ -48,6 +54,12 @@ def create_app() -> FastAPI:
     application.add_middleware(TraceIdAndLoggingMiddleware)
     register_exception_handlers(application)
     application.include_router(health_router, prefix="/api/v1")
+    application.include_router(assets_router, prefix="/api/v1")
+    application.include_router(market_router, prefix="/api/v1")
+    application.include_router(metrics_router, prefix="/api/v1")
+    application.include_router(watchlist_router, prefix="/api/v1")
+    application.include_router(sync_router, prefix="/api/v1")
+    application.include_router(trades_router, prefix="/api/v1")
     return application
 
 

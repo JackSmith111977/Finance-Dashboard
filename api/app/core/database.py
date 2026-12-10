@@ -1,8 +1,9 @@
 """PostgreSQL 数据库连接、ORM 基类与健康检查模块。"""
 
 from collections.abc import Generator
-from typing import Literal
+from typing import Annotated, Literal
 
+from fastapi import Depends
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -38,6 +39,9 @@ def get_db() -> Generator[Session, None, None]:
         yield db
     finally:
         db.close()
+
+
+DbSession = Annotated[Session, Depends(get_db)]
 
 
 def check_database_health() -> tuple[Literal["ok", "unreachable"], list[str]]:

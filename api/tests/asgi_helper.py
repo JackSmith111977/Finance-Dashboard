@@ -36,22 +36,32 @@ def asgi_request(
     *,
     headers: dict[str, str] | None = None,
     body: bytes = b"",
+    json_body: Any = None,
     raise_app_exceptions: bool = False,
 ) -> AsgiResponse:
-    """同步步进纯内存 ASGI 协程（不创建任何事件循环或 Socket）。"""
+    """同步步进纯内存 ASGI 协程（支持 query string 与 JSON 请求体）。"""
+    header_map: dict[str, str] = {key.lower(): val for key, val in (headers or {}).items()}
+    if json_body is not None:
+        body = json.dumps(json_body, ensure_ascii=False, default=str).encode("utf-8")
+        header_map.setdefault("content-type", "application/json")
+
     raw_headers: list[tuple[bytes, bytes]] = [
-        (key.lower().encode("latin-1"), val.encode("latin-1"))
-        for key, val in (headers or {}).items()
+        (key.encode("latin-1"), val.encode("latin-1")) for key, val in header_map.items()
     ]
+    if "?" in path:
+        clean_path, query_part = path.split("?", 1)
+    else:
+        clean_path, query_part = path, ""
+
     scope: Scope = {
         "type": "http",
         "asgi": {"version": "3.0", "spec_version": "2.3"},
         "http_version": "1.1",
         "method": method.upper(),
         "scheme": "http",
-        "path": path,
-        "raw_path": path.encode("ascii"),
-        "query_string": b"",
+        "path": clean_path,
+        "raw_path": clean_path.encode("ascii"),
+        "query_string": query_part.encode("utf-8"),
         "headers": raw_headers,
         "client": ("127.0.0.1", 0),
         "server": ("testserver", 80),

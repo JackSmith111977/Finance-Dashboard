@@ -1,0 +1,64 @@
+"""标的搜索与详情聚合 API 路由。"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from fastapi import APIRouter, Query
+
+from app.core.database import DbSession
+from app.modules.assets.schemas import AssetDetailResponse, AssetSearchResponse
+from app.modules.assets.service import get_asset_detail, search_assets
+
+router = APIRouter(prefix="/assets", tags=["assets"])
+
+
+@router.get(
+    "/search",
+    response_model=AssetSearchResponse,
+    summary="模糊搜索本地标的清单（支持证券代码、简称、拼音）",
+)
+async def api_search_assets(
+    db: DbSession,
+    q: str = Query(..., min_length=1, max_length=64, description="搜索关键字"),
+    asset_types: str | None = Query(
+        default=None,
+        description="逗号分隔资产类型过滤，如 STOCK,ETF,INDEX",
+    ),
+    include_inactive: bool = Query(default=False, description="是否包含退市/停牌标的"),
+    limit: int = Query(default=20, ge=1, le=50, description="返回数量上限（默认 20，最大 50）"),
+) -> AssetSearchResponse:
+    """检索本地主数据表并返回模糊匹配清单及自选状态。"""
+    parsed_types = (
+        [t.strip().upper() for t in asset_types.split(",") if t.strip()] if asset_types else None
+    )
+    return search_assets(
+        db,
+        q=q,
+        asset_types=parsed_types,
+        include_inactive=include_inactive,
+        limit=limit,
+    )
+
+
+@router.get(
+    "/{asset_id}",
+    response_model=AssetDetailResponse,
+    summary="获取单个标的首屏详情、行情指标、观测元信息与命中预警",
+)
+async def api_get_asset_detail(
+    asset_id: str,
+    db: DbSession,
+    include_intraday: bool = Query(default=True, description="是否附带盘中新鲜度判断"),
+    valuation_window: Literal["3Y", "5Y", "10Y", "ALL"] = Query(
+        default="5Y",
+        description="估值分位默认回望窗口",
+    ),
+) -> AssetDetailResponse:
+    """聚合并返回单个标的详情视图；无本地行情时返回 SYNCING 新鲜度状态。"""
+    _ = include_intraday
+    return get_asset_detail(
+        db,
+        asset_id=asset_id,
+        valuation_window=valuation_window,
+    )

@@ -89,6 +89,7 @@ class MetricDefinition:
             "name": self.name,
             "category": self.category,
             "value_type": self.value_type,
+            "params": dict(self.params),
             "applicable_types": list(self.applicable_types),
             "required_days": self.required_days,
             "alertable": self.alertable,

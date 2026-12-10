@@ -1,0 +1,3533 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Finance Dashboard API",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/v1/health": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "查询后端服务、PostgreSQL 连通性与双 Schema 初始化状态",
+        "description": "返回服务健康检查结果，用于前端探活与运维观测。",
+        "operationId": "get_health_api_v1_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assets/search": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "模糊搜索本地标的清单（支持证券代码、简称、拼音）",
+        "description": "检索本地主数据表并返回模糊匹配清单及自选状态。",
+        "operationId": "api_search_assets_api_v1_assets_search_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "搜索关键字",
+              "title": "Q"
+            },
+            "description": "搜索关键字"
+          },
+          {
+            "name": "asset_types",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "逗号分隔资产类型过滤，如 STOCK,ETF,INDEX",
+              "title": "Asset Types"
+            },
+            "description": "逗号分隔资产类型过滤，如 STOCK,ETF,INDEX"
+          },
+          {
+            "name": "include_inactive",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "是否包含退市/停牌标的",
+              "default": false,
+              "title": "Include Inactive"
+            },
+            "description": "是否包含退市/停牌标的"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "返回数量上限（默认 20，最大 50）",
+              "default": 20,
+              "title": "Limit"
+            },
+            "description": "返回数量上限（默认 20，最大 50）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetSearchResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assets/{asset_id}": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "获取单个标的首屏详情、行情指标、观测元信息与命中预警",
+        "description": "聚合并返回单个标的详情视图；无本地行情时返回 SYNCING 新鲜度状态。",
+        "operationId": "api_get_asset_detail_api_v1_assets__asset_id__get",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Asset Id"
+            }
+          },
+          {
+            "name": "include_intraday",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "是否附带盘中新鲜度判断",
+              "default": true,
+              "title": "Include Intraday"
+            },
+            "description": "是否附带盘中新鲜度判断"
+          },
+          {
+            "name": "valuation_window",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "3Y",
+                "5Y",
+                "10Y",
+                "ALL"
+              ],
+              "type": "string",
+              "description": "估值分位默认回望窗口",
+              "default": "5Y",
+              "title": "Valuation Window"
+            },
+            "description": "估值分位默认回望窗口"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetDetailResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/market/overview": {
+      "get": {
+        "tags": [
+          "market"
+        ],
+        "summary": "获取大盘总成交额、涨平跌家数及核心指数分时快照",
+        "description": "聚合并返回大盘统计及指定核心指数最新快照。",
+        "operationId": "api_get_market_overview_api_v1_market_overview_get",
+        "parameters": [
+          {
+            "name": "asset_ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "逗号分隔指数 asset_id 列表（最多 5 个）",
+              "title": "Asset Ids"
+            },
+            "description": "逗号分隔指数 asset_id 列表（最多 5 个）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketOverviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/market/assets/{asset_id}/kline": {
+      "get": {
+        "tags": [
+          "market"
+        ],
+        "summary": "获取单标的多周期（1D/1W/1M）等比复权 K 线",
+        "description": "返回基于全局最新锚点计算的复权及周期重采样 K 线。",
+        "operationId": "api_get_asset_kline_api_v1_market_assets__asset_id__kline_get",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Asset Id"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "1D",
+                "1W",
+                "1M"
+              ],
+              "type": "string",
+              "description": "K 线周期",
+              "default": "1D",
+              "title": "Period"
+            },
+            "description": "K 线周期"
+          },
+          {
+            "name": "adjust",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "qfq",
+                "hfq",
+                "none"
+              ],
+              "type": "string",
+              "description": "复权口径",
+              "default": "qfq",
+              "title": "Adjust"
+            },
+            "description": "复权口径"
+          },
+          {
+            "name": "start_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "起始日期（YYYY-MM-DD）",
+              "title": "Start Date"
+            },
+            "description": "起始日期（YYYY-MM-DD）"
+          },
+          {
+            "name": "end_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "结束日期（YYYY-MM-DD）",
+              "title": "End Date"
+            },
+            "description": "结束日期（YYYY-MM-DD）"
+          },
+          {
+            "name": "include_valuation",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "是否附带估值（仅 1D 生效）",
+              "default": false,
+              "title": "Include Valuation"
+            },
+            "description": "是否附带估值（仅 1D 生效）"
+          },
+          {
+            "name": "include_intraday",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "是否拼装盘中未完结柱",
+              "default": true,
+              "title": "Include Intraday"
+            },
+            "description": "是否拼装盘中未完结柱"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetKlineResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/market/assets/{asset_id}/intraday": {
+      "get": {
+        "tags": [
+          "market"
+        ],
+        "summary": "获取单标的 1D/5D 分钟级分时与 VWAP 均价线",
+        "description": "从分时内存缓存读取或聚合法定分钟周期分时序列。",
+        "operationId": "api_get_asset_intraday_api_v1_market_assets__asset_id__intraday_get",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Asset Id"
+            }
+          },
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "1D",
+                "5D"
+              ],
+              "type": "string",
+              "description": "分时区间",
+              "default": "1D",
+              "title": "Range"
+            },
+            "description": "分时区间"
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "分钟聚合周期（1/5/15/30/60）",
+              "default": 1,
+              "title": "Period"
+            },
+            "description": "分钟聚合周期（1/5/15/30/60）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetIntradayResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metrics/catalog": {
+      "get": {
+        "tags": [
+          "metrics"
+        ],
+        "summary": "获取当前 MetricRegistry 注册的全部可用指标元数据目录",
+        "description": "动态暴露内置及外部扩展指标插件元数据供前端渲染。",
+        "operationId": "api_get_metrics_catalog_api_v1_metrics_catalog_get",
+        "parameters": [
+          {
+            "name": "asset_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "STOCK",
+                    "ETF",
+                    "INDEX"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "可选按资产类型过滤适用指标",
+              "title": "Asset Type"
+            },
+            "description": "可选按资产类型过滤适用指标"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricCatalogResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/watchlists": {
+      "get": {
+        "tags": [
+          "watchlist"
+        ],
+        "summary": "获取当前用户全部自选分组列表（按 sort_order 升序）",
+        "description": "返回自选分组清单及组内标的数。",
+        "operationId": "api_list_watchlists_api_v1_watchlists_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistListResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "watchlist"
+        ],
+        "summary": "新建自选分组（同用户下禁止重名）",
+        "description": "新建用户自选分组。",
+        "operationId": "api_create_watchlist_api_v1_watchlists_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchlistCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistGroupDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/watchlists/reorder": {
+      "put": {
+        "tags": [
+          "watchlist"
+        ],
+        "summary": "批量重排自选分组顺序",
+        "description": "按提交分组 ID 列表重写 sort_order。",
+        "operationId": "api_reorder_watchlists_api_v1_watchlists_reorder_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchlistReorderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "type": "object",
+                  "title": "Response Api Reorder Watchlists Api V1 Watchlists Reorder Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/watchlists/{watchlist_id}": {
+      "patch": {
+        "tags": [
+          "watchlist"
+        ],
+        "summary": "局部更新自选分组名称、备注或切换默认分组",
+        "description": "局部更新自选分组并在切换默认分组时保障单默认约束。",
+        "operationId": "api_update_watchlist_api_v1_watchlists__watchlist_id__patch",
+        "parameters": [
+          {
+            "name": "watchlist_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Watchlist Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchlistUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistGroupDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "watchlist"
+        ],
+        "summary": "删除指定非默认自选分组（保留用户观测元信息）",
+        "description": "删除非默认分组及其组内关联。",
+        "operationId": "api_delete_watchlist_api_v1_watchlists__watchlist_id__delete",
+        "parameters": [
+          {
+            "name": "watchlist_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Watchlist Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/watchlists/{watchlist_id}/items": {
+      "post": {
+        "tags": [
+          "watchlist"
+        ],
+        "summary": "幂等批量向自选分组添加标的",
+        "description": "向分组追加尚未加入的标的，自动跳过已存在项。",
+        "operationId": "api_add_watchlist_items_api_v1_watchlists__watchlist_id__items_post",
+        "parameters": [
+          {
+            "name": "watchlist_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Watchlist Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchlistItemsAddRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistItemsAddResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/watchlists/{watchlist_id}/items/reorder": {
+      "put": {
+        "tags": [
+          "watchlist"
+        ],
+        "summary": "组内标的顺序重排",
+        "description": "按提交标的列表重写组内 sort_order。",
+        "operationId": "api_reorder_watchlist_items_api_v1_watchlists__watchlist_id__items_reorder_put",
+        "parameters": [
+          {
+            "name": "watchlist_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Watchlist Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchlistItemsReorderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Api Reorder Watchlist Items Api V1 Watchlists  Watchlist Id  Items Reorder Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/watchlists/{watchlist_id}/items/{asset_id}": {
+      "delete": {
+        "tags": [
+          "watchlist"
+        ],
+        "summary": "从自选分组移出标的（保留标签、备注与买卖记录）",
+        "description": "仅移除分组-标的关联。",
+        "operationId": "api_remove_watchlist_item_api_v1_watchlists__watchlist_id__items__asset_id__delete",
+        "parameters": [
+          {
+            "name": "watchlist_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Watchlist Id"
+            }
+          },
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Asset Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assets/{asset_id}/meta": {
+      "patch": {
+        "tags": [
+          "watchlist"
+        ],
+        "summary": "局部 UPSERT 标的标签、备忘、目标价及预警规则",
+        "description": "局部修改观测元信息，显式传 null 可清空目标价或备忘。",
+        "operationId": "api_upsert_user_asset_meta_api_v1_assets__asset_id__meta_patch",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Asset Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserAssetMetaUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAssetMetaDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/watchlist/query": {
+      "post": {
+        "tags": [
+          "watchlist"
+        ],
+        "summary": "统一自选分组列表、标签筛选、指标计算、选股过滤与排序",
+        "description": "执行统一自选聚合查询并返回带新鲜度与命中预警的数据行。",
+        "operationId": "api_query_watchlist_api_v1_watchlist_query_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchlistQueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistQueryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync/trigger": {
+      "post": {
+        "tags": [
+          "sync"
+        ],
+        "summary": "手动触发资产清单或自选池异步同步",
+        "description": "触发异步同步并遵循 L2 退避跳过（force=true 可跳过标的级退避）。",
+        "operationId": "api_trigger_sync_api_v1_sync_trigger_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncTriggerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncTriggerResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync/status": {
+      "get": {
+        "tags": [
+          "sync"
+        ],
+        "summary": "查询数据同步最新交易日水位、运行任务及 6 域名熔断状态",
+        "description": "返回同步面板所需全部水位与熔断信息。",
+        "operationId": "api_get_sync_status_api_v1_sync_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync/breakers/{domain}/reset": {
+      "post": {
+        "tags": [
+          "sync"
+        ],
+        "summary": "手动重置指定外部数据源域名熔断器",
+        "description": "将指定域名桶恢复为 CLOSED；未知域名返回 404 BREAKER_DOMAIN_NOT_FOUND。",
+        "operationId": "api_reset_breaker_api_v1_sync_breakers__domain__reset_post",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Domain"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BreakerStateDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assets/{asset_id}/trades": {
+      "get": {
+        "tags": [
+          "trades"
+        ],
+        "summary": "查询单只标的跨分组共享的个人买卖操作记录",
+        "description": "按日期倒序返回买卖记录清单及统计摘要。",
+        "operationId": "api_list_asset_trades_api_v1_assets__asset_id__trades_get",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Asset Id"
+            }
+          },
+          {
+            "name": "start_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "起始交易日期",
+              "title": "Start Date"
+            },
+            "description": "起始交易日期"
+          },
+          {
+            "name": "end_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "截止交易日期",
+              "title": "End Date"
+            },
+            "description": "截止交易日期"
+          },
+          {
+            "name": "side",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "BUY",
+                    "SELL"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "买卖方向过滤",
+              "title": "Side"
+            },
+            "description": "买卖方向过滤"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TradeRecordListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "trades"
+        ],
+        "summary": "新增单笔买卖记录（含未来日期及未复权三层价格校验）",
+        "description": "校验日期及当日未复权价格区间并持久化买入/卖出记录。",
+        "operationId": "api_create_asset_trade_api_v1_assets__asset_id__trades_post",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Asset Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TradeRecordCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TradeRecordDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/trades/{trade_id}": {
+      "patch": {
+        "tags": [
+          "trades"
+        ],
+        "summary": "局部编辑指定买卖记录（传 null 清空可选字段）",
+        "description": "局部编辑记录并重跑未来日期及未复权价格区间校验。",
+        "operationId": "api_update_trade_record_api_v1_trades__trade_id__patch",
+        "parameters": [
+          {
+            "name": "trade_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Trade Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TradeRecordUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TradeRecordDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "trades"
+        ],
+        "summary": "删除指定买卖记录",
+        "description": "删除记录；若不存在返回 404 TRADE_RECORD_NOT_FOUND。",
+        "operationId": "api_delete_trade_record_api_v1_trades__trade_id__delete",
+        "parameters": [
+          {
+            "name": "trade_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Trade Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AssetDetailMeta": {
+        "properties": {
+          "industry_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Industry Code"
+          },
+          "industry_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Industry Name"
+          },
+          "list_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "List Date"
+          },
+          "report_template": {
+            "type": "string",
+            "title": "Report Template",
+            "default": "NONE"
+          },
+          "user_meta": {
+            "$ref": "#/components/schemas/UserAssetMetaDTO"
+          }
+        },
+        "type": "object",
+        "title": "AssetDetailMeta",
+        "description": "标的静态基本面与用户观测元数据聚合视图。"
+      },
+      "AssetDetailResponse": {
+        "properties": {
+          "asset": {
+            "$ref": "#/components/schemas/AssetSummaryDTO"
+          },
+          "latest_quote": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyQuoteDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "watchlist_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Watchlist Ids"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/AssetDetailMeta"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MetricValueDTO"
+            },
+            "type": "object",
+            "title": "Metrics"
+          },
+          "triggered_alerts": {
+            "items": {
+              "$ref": "#/components/schemas/TriggeredAlertItemDTO"
+            },
+            "type": "array",
+            "title": "Triggered Alerts"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessMeta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asset",
+          "meta",
+          "freshness"
+        ],
+        "title": "AssetDetailResponse",
+        "description": "标的详情页首屏全量聚合响应结构。"
+      },
+      "AssetIntradayResponse": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id"
+          },
+          "range": {
+            "type": "string",
+            "title": "Range"
+          },
+          "period": {
+            "type": "integer",
+            "title": "Period"
+          },
+          "prev_close": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Close"
+          },
+          "bars": {
+            "items": {
+              "$ref": "#/components/schemas/IntradayBarItem"
+            },
+            "type": "array",
+            "title": "Bars"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessMeta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asset_id",
+          "range",
+          "period",
+          "freshness"
+        ],
+        "title": "AssetIntradayResponse",
+        "description": "分时走势响应结构（含 VWAP 均价黄线）。"
+      },
+      "AssetKlineResponse": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id"
+          },
+          "period": {
+            "type": "string",
+            "title": "Period"
+          },
+          "adjust": {
+            "type": "string",
+            "title": "Adjust"
+          },
+          "bars": {
+            "items": {
+              "$ref": "#/components/schemas/KlineBarItem"
+            },
+            "type": "array",
+            "title": "Bars"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessMeta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asset_id",
+          "period",
+          "adjust",
+          "freshness"
+        ],
+        "title": "AssetKlineResponse",
+        "description": "个股/ETF/指数多周期复权 K 线响应结构。"
+      },
+      "AssetSearchItem": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id"
+          },
+          "market": {
+            "type": "string",
+            "title": "Market"
+          },
+          "exchange": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exchange"
+          },
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "asset_type": {
+            "type": "string",
+            "title": "Asset Type"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency",
+            "default": "CNY"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active",
+            "default": true
+          },
+          "in_default_watchlist": {
+            "type": "boolean",
+            "title": "In Default Watchlist",
+            "default": false
+          },
+          "in_any_watchlist": {
+            "type": "boolean",
+            "title": "In Any Watchlist",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "asset_id",
+          "market",
+          "symbol",
+          "name",
+          "asset_type"
+        ],
+        "title": "AssetSearchItem",
+        "description": "全局搜索结果单条标的（含当前用户自选纳入标记）。"
+      },
+      "AssetSearchResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AssetSearchItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total"
+        ],
+        "title": "AssetSearchResponse",
+        "description": "标的搜索接口响应结构。"
+      },
+      "AssetSummaryDTO": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id"
+          },
+          "market": {
+            "type": "string",
+            "title": "Market"
+          },
+          "exchange": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exchange"
+          },
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "asset_type": {
+            "type": "string",
+            "title": "Asset Type"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency",
+            "default": "CNY"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "asset_id",
+          "market",
+          "symbol",
+          "name",
+          "asset_type"
+        ],
+        "title": "AssetSummaryDTO",
+        "description": "全站通用标的基础摘要模型。"
+      },
+      "BreakerStateDTO": {
+        "properties": {
+          "domain": {
+            "type": "string",
+            "title": "Domain"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "CLOSED",
+              "OPEN",
+              "HALF_OPEN"
+            ],
+            "title": "State"
+          },
+          "consecutive_failures": {
+            "type": "integer",
+            "title": "Consecutive Failures"
+          },
+          "cooldown_remaining_sec": {
+            "type": "integer",
+            "title": "Cooldown Remaining Sec"
+          }
+        },
+        "type": "object",
+        "required": [
+          "domain",
+          "state",
+          "consecutive_failures",
+          "cooldown_remaining_sec"
+        ],
+        "title": "BreakerStateDTO",
+        "description": "单域名熔断器当前运行状态。"
+      },
+      "DailyQuoteDTO": {
+        "properties": {
+          "trade_date": {
+            "type": "string",
+            "title": "Trade Date"
+          },
+          "close": {
+            "type": "string",
+            "format": "decimal",
+            "title": "Close"
+          },
+          "prev_close": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Close"
+          },
+          "change_pct": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Pct"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "turnover_rate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turnover Rate"
+          },
+          "pe_ttm": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pe Ttm"
+          },
+          "pb": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pb"
+          },
+          "ps_ttm": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ps Ttm"
+          },
+          "dividend_yield": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dividend Yield"
+          },
+          "total_market_cap": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Market Cap"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trade_date",
+          "close"
+        ],
+        "title": "DailyQuoteDTO",
+        "description": "最新日线行情与估值快照模型。"
+      },
+      "FreshnessMeta": {
+        "properties": {
+          "source_mode": {
+            "type": "string",
+            "enum": [
+              "EOD",
+              "INTRADAY_CACHE",
+              "STALE_FALLBACK"
+            ],
+            "title": "Source Mode",
+            "description": "数据来源口径：EOD 收盘落库 / INTRADAY_CACHE 盘中缓存 / STALE_FALLBACK 降级旧值"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of",
+            "description": "数据对应最新交易日（零数据时可空）"
+          },
+          "as_of_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of Time",
+            "description": "盘中快照或分时最新采样时间（UTC）"
+          },
+          "is_stale": {
+            "type": "boolean",
+            "title": "Is Stale",
+            "description": "是否因上游失败或熔断触发了旧数据降级",
+            "default": false
+          },
+          "sync_status": {
+            "type": "string",
+            "enum": [
+              "READY",
+              "SYNCING",
+              "DEFERRED"
+            ],
+            "title": "Sync Status",
+            "description": "同步状态：READY 就绪 / SYNCING 后台同步中 / DEFERRED 全通道熔断延迟",
+            "default": "READY"
+          },
+          "retry_after_sec": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Sec",
+            "description": "当 sync_status 为 SYNCING 或 DEFERRED 时建议前端下次轮询秒数"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_mode"
+        ],
+        "title": "FreshnessMeta",
+        "description": "行情与聚合查询响应统一数据新鲜度元信息。"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HealthResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded"
+            ],
+            "title": "Status",
+            "description": "整体服务健康状态：数据库可达且双 Schema 就绪为 ok，否则为 degraded"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version",
+            "description": "后端应用当前语义化版本号"
+          },
+          "database": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "unreachable"
+            ],
+            "title": "Database",
+            "description": "PostgreSQL 数据库连接状态"
+          },
+          "schemas": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Schemas",
+            "description": "数据库中已初始化的核心业务 Schema 列表（期望包含 market 与 workspace）"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Timestamp",
+            "description": "健康检查响应生成时间（UTC）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "version",
+          "database",
+          "timestamp"
+        ],
+        "title": "HealthResponse",
+        "description": "系统健康检查响应模型。"
+      },
+      "IntradayBarItem": {
+        "properties": {
+          "bar_time": {
+            "type": "string",
+            "title": "Bar Time"
+          },
+          "open": {
+            "type": "string",
+            "format": "decimal",
+            "title": "Open"
+          },
+          "high": {
+            "type": "string",
+            "format": "decimal",
+            "title": "High"
+          },
+          "low": {
+            "type": "string",
+            "format": "decimal",
+            "title": "Low"
+          },
+          "close": {
+            "type": "string",
+            "format": "decimal",
+            "title": "Close"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "avg_price": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Price"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bar_time",
+          "open",
+          "high",
+          "low",
+          "close"
+        ],
+        "title": "IntradayBarItem",
+        "description": "分时走势单根分钟柱。"
+      },
+      "KlineBarItem": {
+        "properties": {
+          "trade_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Trade Date"
+          },
+          "open": {
+            "type": "string",
+            "format": "decimal",
+            "title": "Open"
+          },
+          "high": {
+            "type": "string",
+            "format": "decimal",
+            "title": "High"
+          },
+          "low": {
+            "type": "string",
+            "format": "decimal",
+            "title": "Low"
+          },
+          "close": {
+            "type": "string",
+            "format": "decimal",
+            "title": "Close"
+          },
+          "prev_close": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Close"
+          },
+          "change_pct": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Pct"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "turnover_rate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turnover Rate"
+          },
+          "pe_ttm": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pe Ttm"
+          },
+          "pb": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pb"
+          },
+          "ps_ttm": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ps Ttm"
+          },
+          "total_market_cap": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Market Cap"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trade_date",
+          "open",
+          "high",
+          "low",
+          "close"
+        ],
+        "title": "KlineBarItem",
+        "description": "多周期复权 K 线单根柱体。"
+      },
+      "MarketBreadthDTO": {
+        "properties": {
+          "up_count": {
+            "type": "integer",
+            "title": "Up Count",
+            "default": 0
+          },
+          "flat_count": {
+            "type": "integer",
+            "title": "Flat Count",
+            "default": 0
+          },
+          "down_count": {
+            "type": "integer",
+            "title": "Down Count",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "MarketBreadthDTO",
+        "description": "市场涨平跌家数统计。"
+      },
+      "MarketOverviewIndexItem": {
+        "properties": {
+          "asset": {
+            "$ref": "#/components/schemas/AssetSummaryDTO"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyQuoteDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sparkline": {
+            "items": {
+              "type": "string",
+              "format": "decimal"
+            },
+            "type": "array",
+            "title": "Sparkline"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asset"
+        ],
+        "title": "MarketOverviewIndexItem",
+        "description": "大盘概览单只核心指数行情与分时缩略序列。"
+      },
+      "MarketOverviewResponse": {
+        "properties": {
+          "total_amount": {
+            "type": "string",
+            "format": "decimal",
+            "title": "Total Amount"
+          },
+          "breadth": {
+            "$ref": "#/components/schemas/MarketBreadthDTO"
+          },
+          "indices": {
+            "items": {
+              "$ref": "#/components/schemas/MarketOverviewIndexItem"
+            },
+            "type": "array",
+            "title": "Indices"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessMeta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total_amount",
+          "breadth",
+          "freshness"
+        ],
+        "title": "MarketOverviewResponse",
+        "description": "大盘概览接口响应结构。"
+      },
+      "MetricCatalogItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "value_type": {
+            "type": "string",
+            "title": "Value Type"
+          },
+          "params": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Params"
+          },
+          "applicable_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Applicable Types"
+          },
+          "required_days": {
+            "type": "integer",
+            "title": "Required Days"
+          },
+          "alertable": {
+            "type": "boolean",
+            "title": "Alertable"
+          },
+          "default_visible": {
+            "type": "boolean",
+            "title": "Default Visible"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "category",
+          "value_type",
+          "required_days",
+          "alertable",
+          "default_visible",
+          "version"
+        ],
+        "title": "MetricCatalogItem",
+        "description": "单个可插拔指标元数据描述条目。"
+      },
+      "MetricCatalogResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MetricCatalogItem"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "title": "MetricCatalogResponse",
+        "description": "指标目录查询响应结构。"
+      },
+      "MetricValueDTO": {
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone"
+          }
+        },
+        "type": "object",
+        "title": "MetricValueDTO",
+        "description": "单项指标计算结果视图模型。"
+      },
+      "SyncFailureItemDTO": {
+        "properties": {
+          "target_key": {
+            "type": "string",
+            "title": "Target Key"
+          },
+          "data_type": {
+            "type": "string",
+            "title": "Data Type"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "retry_count": {
+            "type": "integer",
+            "title": "Retry Count"
+          },
+          "last_attempt_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Attempt At"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_key",
+          "data_type",
+          "provider",
+          "retry_count"
+        ],
+        "title": "SyncFailureItemDTO",
+        "description": "最近一次同步失败的任务状态摘要。"
+      },
+      "SyncRunningJobDTO": {
+        "properties": {
+          "target_key": {
+            "type": "string",
+            "title": "Target Key"
+          },
+          "data_type": {
+            "type": "string",
+            "title": "Data Type"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "last_attempt_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Attempt At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_key",
+          "data_type",
+          "provider"
+        ],
+        "title": "SyncRunningJobDTO",
+        "description": "运行中同步任务状态条目。"
+      },
+      "SyncStatusResponse": {
+        "properties": {
+          "market_latest_trade_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Latest Trade Date"
+          },
+          "breakers": {
+            "items": {
+              "$ref": "#/components/schemas/BreakerStateDTO"
+            },
+            "type": "array",
+            "title": "Breakers"
+          },
+          "recent_failures": {
+            "items": {
+              "$ref": "#/components/schemas/SyncFailureItemDTO"
+            },
+            "type": "array",
+            "title": "Recent Failures"
+          },
+          "running_jobs": {
+            "items": {
+              "$ref": "#/components/schemas/SyncRunningJobDTO"
+            },
+            "type": "array",
+            "title": "Running Jobs"
+          }
+        },
+        "type": "object",
+        "title": "SyncStatusResponse",
+        "description": "数据同步总览与熔断状态面板响应。"
+      },
+      "SyncTriggerRequest": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "ASSET",
+              "WATCHLIST",
+              "WATCHED_POOL",
+              "ASSET_LIST"
+            ],
+            "title": "Scope"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Id"
+          },
+          "force": {
+            "type": "boolean",
+            "title": "Force",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "scope"
+        ],
+        "title": "SyncTriggerRequest",
+        "description": "手动触发异步同步任务请求载荷。"
+      },
+      "SyncTriggerResponse": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          },
+          "queued_count": {
+            "type": "integer",
+            "title": "Queued Count"
+          },
+          "skipped_cooldown_count": {
+            "type": "integer",
+            "title": "Skipped Cooldown Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id",
+          "queued_count",
+          "skipped_cooldown_count"
+        ],
+        "title": "SyncTriggerResponse",
+        "description": "同步任务入队响应结构（202 Accepted）。"
+      },
+      "TagItemDTO": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "color": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Color",
+            "default": "#3b82f6"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label"
+        ],
+        "title": "TagItemDTO",
+        "description": "自定义颜色标签结构。"
+      },
+      "TradeRecordCreateRequest": {
+        "properties": {
+          "side": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ],
+            "title": "Side"
+          },
+          "trade_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Trade Date"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Price"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "fee": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "confirm_out_of_range": {
+            "type": "boolean",
+            "title": "Confirm Out Of Range",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "side",
+          "trade_date",
+          "price"
+        ],
+        "title": "TradeRecordCreateRequest",
+        "description": "新增买卖记录请求载荷。"
+      },
+      "TradeRecordDTO": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ],
+            "title": "Side"
+          },
+          "trade_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Trade Date"
+          },
+          "price": {
+            "type": "string",
+            "format": "decimal",
+            "title": "Price"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "fee": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "asset_id",
+          "side",
+          "trade_date",
+          "price",
+          "created_at"
+        ],
+        "title": "TradeRecordDTO",
+        "description": "单笔买卖操作记录输出模型。"
+      },
+      "TradeRecordListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TradeRecordDTO"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/TradeRecordSummaryDTO"
+          }
+        },
+        "type": "object",
+        "required": [
+          "summary"
+        ],
+        "title": "TradeRecordListResponse",
+        "description": "标的买卖记录列表响应。"
+      },
+      "TradeRecordSummaryDTO": {
+        "properties": {
+          "buy_count": {
+            "type": "integer",
+            "title": "Buy Count",
+            "default": 0
+          },
+          "sell_count": {
+            "type": "integer",
+            "title": "Sell Count",
+            "default": 0
+          },
+          "last_trade_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Trade Date"
+          }
+        },
+        "type": "object",
+        "title": "TradeRecordSummaryDTO",
+        "description": "标的买卖记录统计摘要。"
+      },
+      "TradeRecordUpdateRequest": {
+        "properties": {
+          "side": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "BUY",
+                  "SELL"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side"
+          },
+          "trade_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trade Date"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "fee": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "confirm_out_of_range": {
+            "type": "boolean",
+            "title": "Confirm Out Of Range",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "TradeRecordUpdateRequest",
+        "description": "局部编辑买卖记录请求载荷（显式传 null 可清空可选字段）。"
+      },
+      "TriggeredAlertItemDTO": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "TARGET_BUY",
+              "TARGET_SELL",
+              "RULE"
+            ],
+            "title": "Source"
+          },
+          "rule_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Id"
+          },
+          "metric": {
+            "type": "string",
+            "title": "Metric"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "threshold": {
+            "type": "string",
+            "format": "decimal",
+            "title": "Threshold"
+          },
+          "actual": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "TRIGGERED",
+              "UNKNOWN_METRIC"
+            ],
+            "title": "Status",
+            "default": "TRIGGERED"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "metric",
+          "label",
+          "threshold"
+        ],
+        "title": "TriggeredAlertItemDTO",
+        "description": "触发态预警统一响应模型（兼容已知规则与已下线指标平滑降级）。"
+      },
+      "UserAssetMetaDTO": {
+        "properties": {
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/TagItemDTO"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "target_buy_price": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Buy Price"
+          },
+          "target_sell_price": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Sell Price"
+          },
+          "alert_rules": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Alert Rules"
+          }
+        },
+        "type": "object",
+        "title": "UserAssetMetaDTO",
+        "description": "用户观测元数据只读视图模型。"
+      },
+      "UserAssetMetaUpdateRequest": {
+        "properties": {
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TagItemDTO"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "target_buy_price": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Buy Price"
+          },
+          "target_sell_price": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Sell Price"
+          },
+          "alert_rules": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alert Rules"
+          }
+        },
+        "type": "object",
+        "title": "UserAssetMetaUpdateRequest",
+        "description": "局部更新单只标的标签、备忘、目标价及预警规则（显式传 null 即清空）。"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "WatchlistCreateRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "WatchlistCreateRequest",
+        "description": "新建自选分组请求载荷。"
+      },
+      "WatchlistFilterRule": {
+        "properties": {
+          "metric": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Metric"
+          },
+          "op": {
+            "type": "string",
+            "maxLength": 16,
+            "minLength": 1,
+            "title": "Op"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "metric",
+          "op",
+          "value"
+        ],
+        "title": "WatchlistFilterRule",
+        "description": "动态选股或指标筛选条件。"
+      },
+      "WatchlistGroupDTO": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "is_default": {
+            "type": "boolean",
+            "title": "Is Default",
+            "default": false
+          },
+          "sort_order": {
+            "type": "integer",
+            "title": "Sort Order",
+            "default": 0
+          },
+          "item_count": {
+            "type": "integer",
+            "title": "Item Count",
+            "default": 0
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "WatchlistGroupDTO",
+        "description": "自选分组基础信息与成员数量。"
+      },
+      "WatchlistItemsAddRequest": {
+        "properties": {
+          "asset_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Asset Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asset_ids"
+        ],
+        "title": "WatchlistItemsAddRequest",
+        "description": "向指定分组批量添加标的请求。"
+      },
+      "WatchlistItemsAddResponse": {
+        "properties": {
+          "added_count": {
+            "type": "integer",
+            "title": "Added Count"
+          },
+          "skipped_count": {
+            "type": "integer",
+            "title": "Skipped Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "added_count",
+          "skipped_count"
+        ],
+        "title": "WatchlistItemsAddResponse",
+        "description": "幂等添加自选标的响应。"
+      },
+      "WatchlistItemsReorderRequest": {
+        "properties": {
+          "ordered_asset_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ordered Asset Ids"
+          }
+        },
+        "type": "object",
+        "title": "WatchlistItemsReorderRequest",
+        "description": "组内标的拖拽重排请求。"
+      },
+      "WatchlistListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WatchlistGroupDTO"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "title": "WatchlistListResponse",
+        "description": "自选分组列表响应。"
+      },
+      "WatchlistQueryRequest": {
+        "properties": {
+          "watchlist_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watchlist Id"
+          },
+          "asset_types": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Types"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
+          "only_triggered_alerts": {
+            "type": "boolean",
+            "title": "Only Triggered Alerts",
+            "default": false
+          },
+          "metrics": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Metrics"
+          },
+          "filters": {
+            "items": {
+              "$ref": "#/components/schemas/WatchlistFilterRule"
+            },
+            "type": "array",
+            "title": "Filters"
+          },
+          "sort_by": {
+            "type": "string",
+            "title": "Sort By",
+            "default": "sort_order"
+          },
+          "sort_order": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "title": "Sort Order",
+            "default": "asc"
+          },
+          "include_intraday": {
+            "type": "boolean",
+            "title": "Include Intraday",
+            "default": true
+          }
+        },
+        "type": "object",
+        "title": "WatchlistQueryRequest",
+        "description": "统一自选浏览、指标聚合、筛选与排序请求载荷。"
+      },
+      "WatchlistQueryResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WatchlistQueryRow"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessMeta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "freshness"
+        ],
+        "title": "WatchlistQueryResponse",
+        "description": "统一自选列表 + 选股查询响应结构。"
+      },
+      "WatchlistQueryRow": {
+        "properties": {
+          "asset": {
+            "$ref": "#/components/schemas/AssetSummaryDTO"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyQuoteDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/UserAssetMetaDTO"
+          },
+          "sparkline": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "decimal"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sparkline"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MetricValueDTO"
+            },
+            "type": "object",
+            "title": "Metrics"
+          },
+          "triggered_alerts": {
+            "items": {
+              "$ref": "#/components/schemas/TriggeredAlertItemDTO"
+            },
+            "type": "array",
+            "title": "Triggered Alerts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asset"
+        ],
+        "title": "WatchlistQueryRow",
+        "description": "自选聚合列表单行数据。"
+      },
+      "WatchlistReorderRequest": {
+        "properties": {
+          "ordered_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Ordered Ids"
+          }
+        },
+        "type": "object",
+        "title": "WatchlistReorderRequest",
+        "description": "批量重排自选分组顺序请求。"
+      },
+      "WatchlistUpdateRequest": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "is_default": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Default"
+          }
+        },
+        "type": "object",
+        "title": "WatchlistUpdateRequest",
+        "description": "局部更新自选分组请求载荷。"
+      }
+    }
+  }
+}

@@ -4,91 +4,2123 @@
  */
 
 export interface paths {
-  "/api/v1/health": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询后端服务、PostgreSQL 连通性与双 Schema 初始化状态
+         * @description 返回服务健康检查结果，用于前端探活与运维观测。
+         */
+        get: operations["get_health_api_v1_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * 查询后端服务、PostgreSQL 连通性与双 Schema 初始化状态
-     * @description 返回服务健康检查结果，用于前端探活与运维观测。
-     */
-    get: operations["get_health_api_v1_health_get"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
+    "/api/v1/assets/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 模糊搜索本地标的清单（支持证券代码、简称、拼音）
+         * @description 检索本地主数据表并返回模糊匹配清单及自选状态。
+         */
+        get: operations["api_search_assets_api_v1_assets_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assets/{asset_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取单个标的首屏详情、行情指标、观测元信息与命中预警
+         * @description 聚合并返回单个标的详情视图；无本地行情时返回 SYNCING 新鲜度状态。
+         */
+        get: operations["api_get_asset_detail_api_v1_assets__asset_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/market/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取大盘总成交额、涨平跌家数及核心指数分时快照
+         * @description 聚合并返回大盘统计及指定核心指数最新快照。
+         */
+        get: operations["api_get_market_overview_api_v1_market_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/market/assets/{asset_id}/kline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取单标的多周期（1D/1W/1M）等比复权 K 线
+         * @description 返回基于全局最新锚点计算的复权及周期重采样 K 线。
+         */
+        get: operations["api_get_asset_kline_api_v1_market_assets__asset_id__kline_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/market/assets/{asset_id}/intraday": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取单标的 1D/5D 分钟级分时与 VWAP 均价线
+         * @description 从分时内存缓存读取或聚合法定分钟周期分时序列。
+         */
+        get: operations["api_get_asset_intraday_api_v1_market_assets__asset_id__intraday_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/metrics/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取当前 MetricRegistry 注册的全部可用指标元数据目录
+         * @description 动态暴露内置及外部扩展指标插件元数据供前端渲染。
+         */
+        get: operations["api_get_metrics_catalog_api_v1_metrics_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watchlists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取当前用户全部自选分组列表（按 sort_order 升序）
+         * @description 返回自选分组清单及组内标的数。
+         */
+        get: operations["api_list_watchlists_api_v1_watchlists_get"];
+        put?: never;
+        /**
+         * 新建自选分组（同用户下禁止重名）
+         * @description 新建用户自选分组。
+         */
+        post: operations["api_create_watchlist_api_v1_watchlists_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watchlists/reorder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 批量重排自选分组顺序
+         * @description 按提交分组 ID 列表重写 sort_order。
+         */
+        put: operations["api_reorder_watchlists_api_v1_watchlists_reorder_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watchlists/{watchlist_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 删除指定非默认自选分组（保留用户观测元信息）
+         * @description 删除非默认分组及其组内关联。
+         */
+        delete: operations["api_delete_watchlist_api_v1_watchlists__watchlist_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * 局部更新自选分组名称、备注或切换默认分组
+         * @description 局部更新自选分组并在切换默认分组时保障单默认约束。
+         */
+        patch: operations["api_update_watchlist_api_v1_watchlists__watchlist_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/watchlists/{watchlist_id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 幂等批量向自选分组添加标的
+         * @description 向分组追加尚未加入的标的，自动跳过已存在项。
+         */
+        post: operations["api_add_watchlist_items_api_v1_watchlists__watchlist_id__items_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watchlists/{watchlist_id}/items/reorder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 组内标的顺序重排
+         * @description 按提交标的列表重写组内 sort_order。
+         */
+        put: operations["api_reorder_watchlist_items_api_v1_watchlists__watchlist_id__items_reorder_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watchlists/{watchlist_id}/items/{asset_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 从自选分组移出标的（保留标签、备注与买卖记录）
+         * @description 仅移除分组-标的关联。
+         */
+        delete: operations["api_remove_watchlist_item_api_v1_watchlists__watchlist_id__items__asset_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assets/{asset_id}/meta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * 局部 UPSERT 标的标签、备忘、目标价及预警规则
+         * @description 局部修改观测元信息，显式传 null 可清空目标价或备忘。
+         */
+        patch: operations["api_upsert_user_asset_meta_api_v1_assets__asset_id__meta_patch"];
+        trace?: never;
+    };
+    "/api/v1/watchlist/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 统一自选分组列表、标签筛选、指标计算、选股过滤与排序
+         * @description 执行统一自选聚合查询并返回带新鲜度与命中预警的数据行。
+         */
+        post: operations["api_query_watchlist_api_v1_watchlist_query_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync/trigger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 手动触发资产清单或自选池异步同步
+         * @description 触发异步同步并遵循 L2 退避跳过（force=true 可跳过标的级退避）。
+         */
+        post: operations["api_trigger_sync_api_v1_sync_trigger_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询数据同步最新交易日水位、运行任务及 6 域名熔断状态
+         * @description 返回同步面板所需全部水位与熔断信息。
+         */
+        get: operations["api_get_sync_status_api_v1_sync_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync/breakers/{domain}/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 手动重置指定外部数据源域名熔断器
+         * @description 将指定域名桶恢复为 CLOSED；未知域名返回 404 BREAKER_DOMAIN_NOT_FOUND。
+         */
+        post: operations["api_reset_breaker_api_v1_sync_breakers__domain__reset_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assets/{asset_id}/trades": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询单只标的跨分组共享的个人买卖操作记录
+         * @description 按日期倒序返回买卖记录清单及统计摘要。
+         */
+        get: operations["api_list_asset_trades_api_v1_assets__asset_id__trades_get"];
+        put?: never;
+        /**
+         * 新增单笔买卖记录（含未来日期及未复权三层价格校验）
+         * @description 校验日期及当日未复权价格区间并持久化买入/卖出记录。
+         */
+        post: operations["api_create_asset_trade_api_v1_assets__asset_id__trades_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trades/{trade_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 删除指定买卖记录
+         * @description 删除记录；若不存在返回 404 TRADE_RECORD_NOT_FOUND。
+         */
+        delete: operations["api_delete_trade_record_api_v1_trades__trade_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * 局部编辑指定买卖记录（传 null 清空可选字段）
+         * @description 局部编辑记录并重跑未来日期及未复权价格区间校验。
+         */
+        patch: operations["api_update_trade_record_api_v1_trades__trade_id__patch"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
-  schemas: {
-    /**
-     * HealthResponse
-     * @description 系统健康检查响应模型。
-     */
-    HealthResponse: {
-      /**
-       * Status
-       * @description 整体服务健康状态：数据库可达且双 Schema 就绪为 ok，否则为 degraded
-       * @enum {string}
-       */
-      status: "ok" | "degraded";
-      /**
-       * Version
-       * @description 后端应用当前语义化版本号
-       */
-      version: string;
-      /**
-       * Database
-       * @description PostgreSQL 数据库连接状态
-       * @enum {string}
-       */
-      database: "ok" | "unreachable";
-      /**
-       * Schemas
-       * @description 数据库中已初始化的核心业务 Schema 列表（期望包含 market 与 workspace）
-       */
-      schemas?: string[];
-      /**
-       * Timestamp
-       * Format: date-time
-       * @description 健康检查响应生成时间（UTC）
-       */
-      timestamp: string;
+    schemas: {
+        /**
+         * AssetDetailMeta
+         * @description 标的静态基本面与用户观测元数据聚合视图。
+         */
+        AssetDetailMeta: {
+            /** Industry Code */
+            industry_code?: string | null;
+            /** Industry Name */
+            industry_name?: string | null;
+            /** List Date */
+            list_date?: string | null;
+            /**
+             * Report Template
+             * @default NONE
+             */
+            report_template: string;
+            user_meta?: components["schemas"]["UserAssetMetaDTO"];
+        };
+        /**
+         * AssetDetailResponse
+         * @description 标的详情页首屏全量聚合响应结构。
+         */
+        AssetDetailResponse: {
+            asset: components["schemas"]["AssetSummaryDTO"];
+            latest_quote?: components["schemas"]["DailyQuoteDTO"] | null;
+            /** Watchlist Ids */
+            watchlist_ids?: number[];
+            meta: components["schemas"]["AssetDetailMeta"];
+            /** Metrics */
+            metrics?: {
+                [key: string]: components["schemas"]["MetricValueDTO"];
+            };
+            /** Triggered Alerts */
+            triggered_alerts?: components["schemas"]["TriggeredAlertItemDTO"][];
+            freshness: components["schemas"]["FreshnessMeta"];
+        };
+        /**
+         * AssetIntradayResponse
+         * @description 分时走势响应结构（含 VWAP 均价黄线）。
+         */
+        AssetIntradayResponse: {
+            /** Asset Id */
+            asset_id: string;
+            /** Range */
+            range: string;
+            /** Period */
+            period: number;
+            /** Prev Close */
+            prev_close?: string | null;
+            /** Bars */
+            bars?: components["schemas"]["IntradayBarItem"][];
+            freshness: components["schemas"]["FreshnessMeta"];
+        };
+        /**
+         * AssetKlineResponse
+         * @description 个股/ETF/指数多周期复权 K 线响应结构。
+         */
+        AssetKlineResponse: {
+            /** Asset Id */
+            asset_id: string;
+            /** Period */
+            period: string;
+            /** Adjust */
+            adjust: string;
+            /** Bars */
+            bars?: components["schemas"]["KlineBarItem"][];
+            freshness: components["schemas"]["FreshnessMeta"];
+        };
+        /**
+         * AssetSearchItem
+         * @description 全局搜索结果单条标的（含当前用户自选纳入标记）。
+         */
+        AssetSearchItem: {
+            /** Asset Id */
+            asset_id: string;
+            /** Market */
+            market: string;
+            /** Exchange */
+            exchange?: string | null;
+            /** Symbol */
+            symbol: string;
+            /** Name */
+            name: string;
+            /** Asset Type */
+            asset_type: string;
+            /**
+             * Currency
+             * @default CNY
+             */
+            currency: string;
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+            /**
+             * In Default Watchlist
+             * @default false
+             */
+            in_default_watchlist: boolean;
+            /**
+             * In Any Watchlist
+             * @default false
+             */
+            in_any_watchlist: boolean;
+        };
+        /**
+         * AssetSearchResponse
+         * @description 标的搜索接口响应结构。
+         */
+        AssetSearchResponse: {
+            /** Items */
+            items?: components["schemas"]["AssetSearchItem"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * AssetSummaryDTO
+         * @description 全站通用标的基础摘要模型。
+         */
+        AssetSummaryDTO: {
+            /** Asset Id */
+            asset_id: string;
+            /** Market */
+            market: string;
+            /** Exchange */
+            exchange?: string | null;
+            /** Symbol */
+            symbol: string;
+            /** Name */
+            name: string;
+            /** Asset Type */
+            asset_type: string;
+            /**
+             * Currency
+             * @default CNY
+             */
+            currency: string;
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+        };
+        /**
+         * BreakerStateDTO
+         * @description 单域名熔断器当前运行状态。
+         */
+        BreakerStateDTO: {
+            /** Domain */
+            domain: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "CLOSED" | "OPEN" | "HALF_OPEN";
+            /** Consecutive Failures */
+            consecutive_failures: number;
+            /** Cooldown Remaining Sec */
+            cooldown_remaining_sec: number;
+        };
+        /**
+         * DailyQuoteDTO
+         * @description 最新日线行情与估值快照模型。
+         */
+        DailyQuoteDTO: {
+            /** Trade Date */
+            trade_date: string;
+            /**
+             * Close
+             * Format: decimal
+             */
+            close: string;
+            /** Prev Close */
+            prev_close?: string | null;
+            /** Change Pct */
+            change_pct?: string | null;
+            /** Volume */
+            volume?: string | null;
+            /** Amount */
+            amount?: string | null;
+            /** Turnover Rate */
+            turnover_rate?: string | null;
+            /** Pe Ttm */
+            pe_ttm?: string | null;
+            /** Pb */
+            pb?: string | null;
+            /** Ps Ttm */
+            ps_ttm?: string | null;
+            /** Dividend Yield */
+            dividend_yield?: string | null;
+            /** Total Market Cap */
+            total_market_cap?: string | null;
+        };
+        /**
+         * FreshnessMeta
+         * @description 行情与聚合查询响应统一数据新鲜度元信息。
+         */
+        FreshnessMeta: {
+            /**
+             * Source Mode
+             * @description 数据来源口径：EOD 收盘落库 / INTRADAY_CACHE 盘中缓存 / STALE_FALLBACK 降级旧值
+             * @enum {string}
+             */
+            source_mode: "EOD" | "INTRADAY_CACHE" | "STALE_FALLBACK";
+            /**
+             * As Of
+             * @description 数据对应最新交易日（零数据时可空）
+             */
+            as_of?: string | null;
+            /**
+             * As Of Time
+             * @description 盘中快照或分时最新采样时间（UTC）
+             */
+            as_of_time?: string | null;
+            /**
+             * Is Stale
+             * @description 是否因上游失败或熔断触发了旧数据降级
+             * @default false
+             */
+            is_stale: boolean;
+            /**
+             * Sync Status
+             * @description 同步状态：READY 就绪 / SYNCING 后台同步中 / DEFERRED 全通道熔断延迟
+             * @default READY
+             * @enum {string}
+             */
+            sync_status: "READY" | "SYNCING" | "DEFERRED";
+            /**
+             * Retry After Sec
+             * @description 当 sync_status 为 SYNCING 或 DEFERRED 时建议前端下次轮询秒数
+             */
+            retry_after_sec?: number | null;
+        };
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * HealthResponse
+         * @description 系统健康检查响应模型。
+         */
+        HealthResponse: {
+            /**
+             * Status
+             * @description 整体服务健康状态：数据库可达且双 Schema 就绪为 ok，否则为 degraded
+             * @enum {string}
+             */
+            status: "ok" | "degraded";
+            /**
+             * Version
+             * @description 后端应用当前语义化版本号
+             */
+            version: string;
+            /**
+             * Database
+             * @description PostgreSQL 数据库连接状态
+             * @enum {string}
+             */
+            database: "ok" | "unreachable";
+            /**
+             * Schemas
+             * @description 数据库中已初始化的核心业务 Schema 列表（期望包含 market 与 workspace）
+             */
+            schemas?: string[];
+            /**
+             * Timestamp
+             * Format: date-time
+             * @description 健康检查响应生成时间（UTC）
+             */
+            timestamp: string;
+        };
+        /**
+         * IntradayBarItem
+         * @description 分时走势单根分钟柱。
+         */
+        IntradayBarItem: {
+            /** Bar Time */
+            bar_time: string;
+            /**
+             * Open
+             * Format: decimal
+             */
+            open: string;
+            /**
+             * High
+             * Format: decimal
+             */
+            high: string;
+            /**
+             * Low
+             * Format: decimal
+             */
+            low: string;
+            /**
+             * Close
+             * Format: decimal
+             */
+            close: string;
+            /** Volume */
+            volume?: string | null;
+            /** Amount */
+            amount?: string | null;
+            /** Avg Price */
+            avg_price?: string | null;
+        };
+        /**
+         * KlineBarItem
+         * @description 多周期复权 K 线单根柱体。
+         */
+        KlineBarItem: {
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
+            /**
+             * Open
+             * Format: decimal
+             */
+            open: string;
+            /**
+             * High
+             * Format: decimal
+             */
+            high: string;
+            /**
+             * Low
+             * Format: decimal
+             */
+            low: string;
+            /**
+             * Close
+             * Format: decimal
+             */
+            close: string;
+            /** Prev Close */
+            prev_close?: string | null;
+            /** Change Pct */
+            change_pct?: string | null;
+            /** Volume */
+            volume?: string | null;
+            /** Amount */
+            amount?: string | null;
+            /** Turnover Rate */
+            turnover_rate?: string | null;
+            /** Pe Ttm */
+            pe_ttm?: string | null;
+            /** Pb */
+            pb?: string | null;
+            /** Ps Ttm */
+            ps_ttm?: string | null;
+            /** Total Market Cap */
+            total_market_cap?: string | null;
+        };
+        /**
+         * MarketBreadthDTO
+         * @description 市场涨平跌家数统计。
+         */
+        MarketBreadthDTO: {
+            /**
+             * Up Count
+             * @default 0
+             */
+            up_count: number;
+            /**
+             * Flat Count
+             * @default 0
+             */
+            flat_count: number;
+            /**
+             * Down Count
+             * @default 0
+             */
+            down_count: number;
+        };
+        /**
+         * MarketOverviewIndexItem
+         * @description 大盘概览单只核心指数行情与分时缩略序列。
+         */
+        MarketOverviewIndexItem: {
+            asset: components["schemas"]["AssetSummaryDTO"];
+            quote?: components["schemas"]["DailyQuoteDTO"] | null;
+            /** Sparkline */
+            sparkline?: string[];
+        };
+        /**
+         * MarketOverviewResponse
+         * @description 大盘概览接口响应结构。
+         */
+        MarketOverviewResponse: {
+            /**
+             * Total Amount
+             * Format: decimal
+             */
+            total_amount: string;
+            breadth: components["schemas"]["MarketBreadthDTO"];
+            /** Indices */
+            indices?: components["schemas"]["MarketOverviewIndexItem"][];
+            freshness: components["schemas"]["FreshnessMeta"];
+        };
+        /**
+         * MetricCatalogItem
+         * @description 单个可插拔指标元数据描述条目。
+         */
+        MetricCatalogItem: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Category */
+            category: string;
+            /** Value Type */
+            value_type: string;
+            /** Params */
+            params?: {
+                [key: string]: string | number;
+            };
+            /** Applicable Types */
+            applicable_types?: string[];
+            /** Required Days */
+            required_days: number;
+            /** Alertable */
+            alertable: boolean;
+            /** Default Visible */
+            default_visible: boolean;
+            /** Version */
+            version: string;
+        };
+        /**
+         * MetricCatalogResponse
+         * @description 指标目录查询响应结构。
+         */
+        MetricCatalogResponse: {
+            /** Items */
+            items?: components["schemas"]["MetricCatalogItem"][];
+        };
+        /**
+         * MetricValueDTO
+         * @description 单项指标计算结果视图模型。
+         */
+        MetricValueDTO: {
+            /** Value */
+            value?: string | null;
+            /** Zone */
+            zone?: string | null;
+        };
+        /**
+         * SyncFailureItemDTO
+         * @description 最近一次同步失败的任务状态摘要。
+         */
+        SyncFailureItemDTO: {
+            /** Target Key */
+            target_key: string;
+            /** Data Type */
+            data_type: string;
+            /** Provider */
+            provider: string;
+            /** Retry Count */
+            retry_count: number;
+            /** Last Attempt At */
+            last_attempt_at?: string | null;
+            /** Error Message */
+            error_message?: string | null;
+        };
+        /**
+         * SyncRunningJobDTO
+         * @description 运行中同步任务状态条目。
+         */
+        SyncRunningJobDTO: {
+            /** Target Key */
+            target_key: string;
+            /** Data Type */
+            data_type: string;
+            /** Provider */
+            provider: string;
+            /** Last Attempt At */
+            last_attempt_at?: string | null;
+        };
+        /**
+         * SyncStatusResponse
+         * @description 数据同步总览与熔断状态面板响应。
+         */
+        SyncStatusResponse: {
+            /** Market Latest Trade Date */
+            market_latest_trade_date?: string | null;
+            /** Breakers */
+            breakers?: components["schemas"]["BreakerStateDTO"][];
+            /** Recent Failures */
+            recent_failures?: components["schemas"]["SyncFailureItemDTO"][];
+            /** Running Jobs */
+            running_jobs?: components["schemas"]["SyncRunningJobDTO"][];
+        };
+        /**
+         * SyncTriggerRequest
+         * @description 手动触发异步同步任务请求载荷。
+         */
+        SyncTriggerRequest: {
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "ASSET" | "WATCHLIST" | "WATCHED_POOL" | "ASSET_LIST";
+            /** Target Id */
+            target_id?: string | null;
+            /**
+             * Force
+             * @default false
+             */
+            force: boolean;
+        };
+        /**
+         * SyncTriggerResponse
+         * @description 同步任务入队响应结构（202 Accepted）。
+         */
+        SyncTriggerResponse: {
+            /** Job Id */
+            job_id: string;
+            /** Queued Count */
+            queued_count: number;
+            /** Skipped Cooldown Count */
+            skipped_cooldown_count: number;
+        };
+        /**
+         * TagItemDTO
+         * @description 自定义颜色标签结构。
+         */
+        TagItemDTO: {
+            /** Label */
+            label: string;
+            /**
+             * Color
+             * @default #3b82f6
+             */
+            color: string;
+        };
+        /**
+         * TradeRecordCreateRequest
+         * @description 新增买卖记录请求载荷。
+         */
+        TradeRecordCreateRequest: {
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "BUY" | "SELL";
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
+            /** Price */
+            price: number | string;
+            /** Quantity */
+            quantity?: number | string | null;
+            /** Fee */
+            fee?: number | string | null;
+            /** Note */
+            note?: string | null;
+            /**
+             * Confirm Out Of Range
+             * @default false
+             */
+            confirm_out_of_range: boolean;
+        };
+        /**
+         * TradeRecordDTO
+         * @description 单笔买卖操作记录输出模型。
+         */
+        TradeRecordDTO: {
+            /** Id */
+            id: number;
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "BUY" | "SELL";
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
+            /**
+             * Price
+             * Format: decimal
+             */
+            price: string;
+            /** Quantity */
+            quantity?: string | null;
+            /** Fee */
+            fee?: string | null;
+            /** Note */
+            note?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * TradeRecordListResponse
+         * @description 标的买卖记录列表响应。
+         */
+        TradeRecordListResponse: {
+            /** Items */
+            items?: components["schemas"]["TradeRecordDTO"][];
+            summary: components["schemas"]["TradeRecordSummaryDTO"];
+        };
+        /**
+         * TradeRecordSummaryDTO
+         * @description 标的买卖记录统计摘要。
+         */
+        TradeRecordSummaryDTO: {
+            /**
+             * Buy Count
+             * @default 0
+             */
+            buy_count: number;
+            /**
+             * Sell Count
+             * @default 0
+             */
+            sell_count: number;
+            /** Last Trade Date */
+            last_trade_date?: string | null;
+        };
+        /**
+         * TradeRecordUpdateRequest
+         * @description 局部编辑买卖记录请求载荷（显式传 null 可清空可选字段）。
+         */
+        TradeRecordUpdateRequest: {
+            /** Side */
+            side?: ("BUY" | "SELL") | null;
+            /** Trade Date */
+            trade_date?: string | null;
+            /** Price */
+            price?: number | string | null;
+            /** Quantity */
+            quantity?: number | string | null;
+            /** Fee */
+            fee?: number | string | null;
+            /** Note */
+            note?: string | null;
+            /**
+             * Confirm Out Of Range
+             * @default false
+             */
+            confirm_out_of_range: boolean;
+        };
+        /**
+         * TriggeredAlertItemDTO
+         * @description 触发态预警统一响应模型（兼容已知规则与已下线指标平滑降级）。
+         */
+        TriggeredAlertItemDTO: {
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "TARGET_BUY" | "TARGET_SELL" | "RULE";
+            /** Rule Id */
+            rule_id?: number | null;
+            /** Metric */
+            metric: string;
+            /** Label */
+            label: string;
+            /**
+             * Threshold
+             * Format: decimal
+             */
+            threshold: string;
+            /** Actual */
+            actual?: string | null;
+            /**
+             * Status
+             * @default TRIGGERED
+             * @enum {string}
+             */
+            status: "TRIGGERED" | "UNKNOWN_METRIC";
+        };
+        /**
+         * UserAssetMetaDTO
+         * @description 用户观测元数据只读视图模型。
+         */
+        UserAssetMetaDTO: {
+            /** Tags */
+            tags?: components["schemas"]["TagItemDTO"][];
+            /** Note */
+            note?: string | null;
+            /** Target Buy Price */
+            target_buy_price?: string | null;
+            /** Target Sell Price */
+            target_sell_price?: string | null;
+            /** Alert Rules */
+            alert_rules?: {
+                [key: string]: unknown;
+            }[];
+        };
+        /**
+         * UserAssetMetaUpdateRequest
+         * @description 局部更新单只标的标签、备忘、目标价及预警规则（显式传 null 即清空）。
+         */
+        UserAssetMetaUpdateRequest: {
+            /** Tags */
+            tags?: components["schemas"]["TagItemDTO"][] | null;
+            /** Note */
+            note?: string | null;
+            /** Target Buy Price */
+            target_buy_price?: number | string | null;
+            /** Target Sell Price */
+            target_sell_price?: number | string | null;
+            /** Alert Rules */
+            alert_rules?: {
+                [key: string]: unknown;
+            }[] | null;
+        };
+        /** ValidationError */
+        ValidationError: {
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
+            /** Input */
+            input?: unknown;
+            /** Context */
+            ctx?: Record<string, never>;
+        };
+        /**
+         * WatchlistCreateRequest
+         * @description 新建自选分组请求载荷。
+         */
+        WatchlistCreateRequest: {
+            /** Name */
+            name: string;
+            /** Description */
+            description?: string | null;
+        };
+        /**
+         * WatchlistFilterRule
+         * @description 动态选股或指标筛选条件。
+         */
+        WatchlistFilterRule: {
+            /** Metric */
+            metric: string;
+            /** Op */
+            op: string;
+            /** Value */
+            value: number | string;
+        };
+        /**
+         * WatchlistGroupDTO
+         * @description 自选分组基础信息与成员数量。
+         */
+        WatchlistGroupDTO: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Description */
+            description?: string | null;
+            /**
+             * Is Default
+             * @default false
+             */
+            is_default: boolean;
+            /**
+             * Sort Order
+             * @default 0
+             */
+            sort_order: number;
+            /**
+             * Item Count
+             * @default 0
+             */
+            item_count: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * WatchlistItemsAddRequest
+         * @description 向指定分组批量添加标的请求。
+         */
+        WatchlistItemsAddRequest: {
+            /** Asset Ids */
+            asset_ids: string[];
+        };
+        /**
+         * WatchlistItemsAddResponse
+         * @description 幂等添加自选标的响应。
+         */
+        WatchlistItemsAddResponse: {
+            /** Added Count */
+            added_count: number;
+            /** Skipped Count */
+            skipped_count: number;
+        };
+        /**
+         * WatchlistItemsReorderRequest
+         * @description 组内标的拖拽重排请求。
+         */
+        WatchlistItemsReorderRequest: {
+            /** Ordered Asset Ids */
+            ordered_asset_ids?: string[];
+        };
+        /**
+         * WatchlistListResponse
+         * @description 自选分组列表响应。
+         */
+        WatchlistListResponse: {
+            /** Items */
+            items?: components["schemas"]["WatchlistGroupDTO"][];
+        };
+        /**
+         * WatchlistQueryRequest
+         * @description 统一自选浏览、指标聚合、筛选与排序请求载荷。
+         */
+        WatchlistQueryRequest: {
+            /** Watchlist Id */
+            watchlist_id?: number | null;
+            /** Asset Types */
+            asset_types?: string[] | null;
+            /** Tags */
+            tags?: string[] | null;
+            /**
+             * Only Triggered Alerts
+             * @default false
+             */
+            only_triggered_alerts: boolean;
+            /** Metrics */
+            metrics?: string[];
+            /** Filters */
+            filters?: components["schemas"]["WatchlistFilterRule"][];
+            /**
+             * Sort By
+             * @default sort_order
+             */
+            sort_by: string;
+            /**
+             * Sort Order
+             * @default asc
+             * @enum {string}
+             */
+            sort_order: "asc" | "desc";
+            /**
+             * Include Intraday
+             * @default true
+             */
+            include_intraday: boolean;
+        };
+        /**
+         * WatchlistQueryResponse
+         * @description 统一自选列表 + 选股查询响应结构。
+         */
+        WatchlistQueryResponse: {
+            /** Items */
+            items?: components["schemas"]["WatchlistQueryRow"][];
+            /** Total */
+            total: number;
+            freshness: components["schemas"]["FreshnessMeta"];
+        };
+        /**
+         * WatchlistQueryRow
+         * @description 自选聚合列表单行数据。
+         */
+        WatchlistQueryRow: {
+            asset: components["schemas"]["AssetSummaryDTO"];
+            quote?: components["schemas"]["DailyQuoteDTO"] | null;
+            meta?: components["schemas"]["UserAssetMetaDTO"];
+            /** Sparkline */
+            sparkline?: string[] | null;
+            /** Metrics */
+            metrics?: {
+                [key: string]: components["schemas"]["MetricValueDTO"];
+            };
+            /** Triggered Alerts */
+            triggered_alerts?: components["schemas"]["TriggeredAlertItemDTO"][];
+        };
+        /**
+         * WatchlistReorderRequest
+         * @description 批量重排自选分组顺序请求。
+         */
+        WatchlistReorderRequest: {
+            /** Ordered Ids */
+            ordered_ids?: number[];
+        };
+        /**
+         * WatchlistUpdateRequest
+         * @description 局部更新自选分组请求载荷。
+         */
+        WatchlistUpdateRequest: {
+            /** Name */
+            name?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Is Default */
+            is_default?: boolean | null;
+        };
     };
-  };
-  responses: never;
-  parameters: never;
-  requestBodies: never;
-  headers: never;
-  pathItems: never;
+    responses: never;
+    parameters: never;
+    requestBodies: never;
+    headers: never;
+    pathItems: never;
 }
 export type $defs = Record<string, never>;
 export interface operations {
-  get_health_api_v1_health_get: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown;
+    get_health_api_v1_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
         };
-        content: {
-          "application/json": components["schemas"]["HealthResponse"];
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthResponse"];
+                };
+            };
         };
-      };
     };
-  };
+    api_search_assets_api_v1_assets_search_get: {
+        parameters: {
+            query: {
+                /** @description 搜索关键字 */
+                q: string;
+                /** @description 逗号分隔资产类型过滤，如 STOCK,ETF,INDEX */
+                asset_types?: string | null;
+                /** @description 是否包含退市/停牌标的 */
+                include_inactive?: boolean;
+                /** @description 返回数量上限（默认 20，最大 50） */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetSearchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_get_asset_detail_api_v1_assets__asset_id__get: {
+        parameters: {
+            query?: {
+                /** @description 是否附带盘中新鲜度判断 */
+                include_intraday?: boolean;
+                /** @description 估值分位默认回望窗口 */
+                valuation_window?: "3Y" | "5Y" | "10Y" | "ALL";
+            };
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_get_market_overview_api_v1_market_overview_get: {
+        parameters: {
+            query?: {
+                /** @description 逗号分隔指数 asset_id 列表（最多 5 个） */
+                asset_ids?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketOverviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_get_asset_kline_api_v1_market_assets__asset_id__kline_get: {
+        parameters: {
+            query?: {
+                /** @description K 线周期 */
+                period?: "1D" | "1W" | "1M";
+                /** @description 复权口径 */
+                adjust?: "qfq" | "hfq" | "none";
+                /** @description 起始日期（YYYY-MM-DD） */
+                start_date?: string | null;
+                /** @description 结束日期（YYYY-MM-DD） */
+                end_date?: string | null;
+                /** @description 是否附带估值（仅 1D 生效） */
+                include_valuation?: boolean;
+                /** @description 是否拼装盘中未完结柱 */
+                include_intraday?: boolean;
+            };
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetKlineResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_get_asset_intraday_api_v1_market_assets__asset_id__intraday_get: {
+        parameters: {
+            query?: {
+                /** @description 分时区间 */
+                range?: "1D" | "5D";
+                /** @description 分钟聚合周期（1/5/15/30/60） */
+                period?: number;
+            };
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetIntradayResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_get_metrics_catalog_api_v1_metrics_catalog_get: {
+        parameters: {
+            query?: {
+                /** @description 可选按资产类型过滤适用指标 */
+                asset_type?: ("STOCK" | "ETF" | "INDEX") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetricCatalogResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_list_watchlists_api_v1_watchlists_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistListResponse"];
+                };
+            };
+        };
+    };
+    api_create_watchlist_api_v1_watchlists_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchlistCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistGroupDTO"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_reorder_watchlists_api_v1_watchlists_reorder_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchlistReorderRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_delete_watchlist_api_v1_watchlists__watchlist_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                watchlist_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_update_watchlist_api_v1_watchlists__watchlist_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                watchlist_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchlistUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistGroupDTO"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_add_watchlist_items_api_v1_watchlists__watchlist_id__items_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                watchlist_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchlistItemsAddRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistItemsAddResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_reorder_watchlist_items_api_v1_watchlists__watchlist_id__items_reorder_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                watchlist_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchlistItemsReorderRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_remove_watchlist_item_api_v1_watchlists__watchlist_id__items__asset_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                watchlist_id: number;
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_upsert_user_asset_meta_api_v1_assets__asset_id__meta_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserAssetMetaUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserAssetMetaDTO"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_query_watchlist_api_v1_watchlist_query_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchlistQueryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistQueryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_trigger_sync_api_v1_sync_trigger_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncTriggerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncTriggerResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_get_sync_status_api_v1_sync_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncStatusResponse"];
+                };
+            };
+        };
+    };
+    api_reset_breaker_api_v1_sync_breakers__domain__reset_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                domain: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BreakerStateDTO"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_list_asset_trades_api_v1_assets__asset_id__trades_get: {
+        parameters: {
+            query?: {
+                /** @description 起始交易日期 */
+                start_date?: string | null;
+                /** @description 截止交易日期 */
+                end_date?: string | null;
+                /** @description 买卖方向过滤 */
+                side?: ("BUY" | "SELL") | null;
+            };
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TradeRecordListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_create_asset_trade_api_v1_assets__asset_id__trades_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TradeRecordCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TradeRecordDTO"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_delete_trade_record_api_v1_trades__trade_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trade_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_update_trade_record_api_v1_trades__trade_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trade_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TradeRecordUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TradeRecordDTO"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
 }
