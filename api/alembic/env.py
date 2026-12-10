@@ -14,7 +14,7 @@ from app.core.database import Base
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # NOTE: 统一从 Pydantic Settings 读取数据库 URL，避免在 alembic.ini 中硬编码凭证
 config.set_main_option("sqlalchemy.url", settings.database_url)

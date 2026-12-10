@@ -1,0 +1,341 @@
+"""AKShare 多通道行情数据清洗、交易所识别、因子归并与分时均价计算。"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from datetime import date, datetime
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import Any, Literal
+
+from app.modules.market.kline_engine import DailyQuoteRecord
+
+PRICE_QUANT = Decimal("0.0001")
+ADJ_QUANT = Decimal("0.000001")
+PCT_QUANT = Decimal("0.000001")
+HUNDRED = Decimal("100")
+ONE = Decimal("1.000000")
+ZERO = Decimal("0")
+SENTINEL_1900 = date(1900, 1, 1)
+
+
+def to_decimal(value: Any) -> Decimal | None:
+    """将上游混杂类型安全转换为 Decimal，过滤 NaN、None 与占位符。"""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, Decimal):
+        return None if value.is_nan() or value.is_infinite() else value
+    if isinstance(value, float):
+        if math.isnan(value) or math.isinf(value):
+            return None
+        return Decimal(str(value))
+    if isinstance(value, int):
+        return Decimal(value)
+
+    text = str(value).strip()
+    if not text or text in {"-", "--", "nan", "NaN", "None", "null", "NULL"}:
+        return None
+    if text.endswith("%"):
+        text = text[:-1].strip()
+    try:
+        dec = Decimal(text)
+    except InvalidOperation:
+        return None
+    if dec.is_nan() or dec.is_infinite():
+        return None
+    return dec
+
+
+def parse_trade_date(value: Any) -> date | None:
+    """将 date、datetime 或 YYYY-MM-DD 字符串解析为标准 date。"""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = str(value).strip()
+    if not text:
+        return None
+    head = text[:10]
+    try:
+        return date.fromisoformat(head)
+    except ValueError:
+        return None
+
+
+def derive_cn_exchange(
+    symbol: str,
+    asset_type: Literal["STOCK", "ETF", "INDEX"] = "STOCK",
+) -> tuple[str, str]:
+    """根据代码规范推导新浪前缀代码（如 sh600519）与交易所标识（SSE/SZSE/BSE）。"""
+    raw = symbol.strip().lower()
+    if "." in raw:
+        left, right = raw.split(".", 1)
+        upper_ex = right.upper()
+        if upper_ex in {"SSE", "SH"}:
+            return (f"sh{left}", "SSE")
+        if upper_ex in {"SZSE", "SZ"}:
+            return (f"sz{left}", "SZSE")
+        if upper_ex in {"BSE", "BJ"}:
+            return (f"bj{left}", "BSE")
+
+    for prefix, exchange in (("sh", "SSE"), ("sz", "SZSE"), ("bj", "BSE")):
+        if raw.startswith(prefix) and raw[len(prefix) :].isdigit():
+            return (raw, exchange)
+
+    code = raw.zfill(6) if raw.isdigit() else raw
+    if asset_type == "ETF":
+        if code.startswith("5"):
+            return (f"sh{code}", "SSE")
+        return (f"sz{code}", "SZSE")
+
+    if asset_type == "INDEX":
+        if code.startswith("399"):
+            return (f"sz{code}", "SZSE")
+        return (f"sh{code}", "SSE")
+
+    if code.startswith("6"):
+        return (f"sh{code}", "SSE")
+    if code.startswith(("4", "8", "920")):
+        return (f"bj{code}", "BSE")
+    return (f"sz{code}", "SZSE")
+
+
+def to_asset_id(symbol: str, asset_type: Literal["STOCK", "ETF", "INDEX"] = "STOCK") -> str:
+    """将原始证券代码规范化为 `CODE.EXCHANGE` 主键格式。"""
+    sina_symbol, exchange = derive_cn_exchange(symbol, asset_type)
+    bare_code = sina_symbol[2:] if sina_symbol[:2] in {"sh", "sz", "bj"} else sina_symbol
+    return f"{bare_code}.{exchange}"
+
+
+def _pick_first(row: Mapping[str, Any], keys: Sequence[str]) -> Any:
+    for key in keys:
+        if key in row and row[key] is not None:
+            return row[key]
+    return None
+
+
+def normalize_sina_hfq_factors(rows: Sequence[Mapping[str, Any]]) -> list[tuple[date, Decimal]]:
+    """清洗 Sina 后复权因子序列：过滤 1900-01-01 哨兵行并保证单调不降前向填充。"""
+    parsed: dict[date, Decimal] = {}
+    for row in rows:
+        dt = parse_trade_date(_pick_first(row, ("date", "trade_date", "日期")))
+        if dt is None or dt == SENTINEL_1900:
+            continue
+        factor = to_decimal(_pick_first(row, ("hfq_factor", "factor", "adj_factor", "后复权因子")))
+        if factor is None or factor <= ZERO:
+            continue
+        parsed[dt] = factor.quantize(ADJ_QUANT, rounding=ROUND_HALF_UP)
+
+    ordered: list[tuple[date, Decimal]] = []
+    last_factor: Decimal | None = None
+    for dt in sorted(parsed.keys()):
+        factor = parsed[dt]
+        if last_factor is not None and factor < last_factor:
+            factor = last_factor
+        last_factor = factor
+        ordered.append((dt, factor))
+    return ordered
+
+
+def align_adj_factors(
+    trade_dates: Sequence[date],
+    factor_points: Sequence[tuple[date, Decimal]],
+    *,
+    initial_factor: Decimal = ONE,
+) -> dict[date, Decimal]:
+    """将阶梯型后复权因子按交易日历前向填充对齐到每日行情。"""
+    sorted_dates = sorted(set(trade_dates))
+    sorted_factors = sorted(factor_points, key=lambda item: item[0])
+    aligned: dict[date, Decimal] = {}
+
+    current_factor = initial_factor
+    idx = 0
+    for dt in sorted_dates:
+        while idx < len(sorted_factors) and sorted_factors[idx][0] <= dt:
+            current_factor = sorted_factors[idx][1]
+            idx += 1
+        aligned[dt] = current_factor
+    return aligned
+
+
+def compute_etf_adj_factors(
+    unadjusted_bars: Sequence[Mapping[str, Any]],
+    dividend_rows: Sequence[Mapping[str, Any]],
+) -> dict[date, Decimal]:
+    """基于未复权 ETF 收盘价与分红事件表反推连续累积复权因子。"""
+    ordered_bars: list[tuple[date, Decimal]] = []
+    for row in unadjusted_bars:
+        dt = parse_trade_date(_pick_first(row, ("date", "trade_date", "日期")))
+        close_px = to_decimal(_pick_first(row, ("close", "收盘")))
+        if dt is not None and close_px is not None and close_px > ZERO:
+            ordered_bars.append((dt, close_px))
+    ordered_bars.sort(key=lambda item: item[0])
+
+    if not ordered_bars:
+        return {}
+
+    div_map: dict[date, Decimal] = {}
+    for row in dividend_rows:
+        dt = parse_trade_date(_pick_first(row, ("ex_date", "date", "除息日", "分红日期", "日期")))
+        div = to_decimal(_pick_first(row, ("dividend", "分红", "每份分红", "累计分红")))
+        if dt is not None and div is not None and div > ZERO:
+            div_map[dt] = div_map.get(dt, ZERO) + div
+
+    result: dict[date, Decimal] = {}
+    cum_factor = ONE
+    prev_close: Decimal | None = None
+    for dt, close_px in ordered_bars:
+        div = div_map.get(dt)
+        if div is not None and prev_close is not None and prev_close > div:
+            cum_factor = (cum_factor * (prev_close / (prev_close - div))).quantize(
+                ADJ_QUANT, rounding=ROUND_HALF_UP
+            )
+        result[dt] = cum_factor
+        prev_close = close_px
+    return result
+
+
+def normalize_daily_quote_row(
+    row: Mapping[str, Any],
+    *,
+    source: Literal["sina", "tx", "em", "index_sina"],
+    default_adj_factor: Decimal = ONE,
+) -> DailyQuoteRecord:
+    """将不同上游通道单行行情清洗为标准 DailyQuoteRecord（单位统一、比例小数化）。"""
+    dt = parse_trade_date(_pick_first(row, ("trade_date", "date", "日期")))
+    if dt is None:
+        raise ValueError(f"缺少有效的交易日期字段：{row}")
+
+    close_px = to_decimal(_pick_first(row, ("close", "收盘")))
+    if close_px is None:
+        raise ValueError(f"缺少有效的收盘价字段：{row}")
+
+    open_px = to_decimal(_pick_first(row, ("open", "开盘")))
+    high_px = to_decimal(_pick_first(row, ("high", "最高")))
+    low_px = to_decimal(_pick_first(row, ("low", "最低")))
+    pre_close_px = to_decimal(_pick_first(row, ("pre_close", "昨收")))
+
+    raw_volume = to_decimal(_pick_first(row, ("volume", "成交量")))
+    volume = (
+        (raw_volume * HUNDRED).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+        if raw_volume is not None and source == "em"
+        else raw_volume
+    )
+    amount = to_decimal(_pick_first(row, ("amount", "成交额")))
+
+    raw_turnover = to_decimal(_pick_first(row, ("turnover_rate", "turnover", "换手率")))
+    turnover_rate = (
+        (raw_turnover / HUNDRED).quantize(PCT_QUANT, rounding=ROUND_HALF_UP)
+        if raw_turnover is not None and source in {"em", "index_sina", "tx"}
+        else raw_turnover
+    )
+
+    raw_pct = to_decimal(_pick_first(row, ("pct_change", "pct_chg", "涨跌幅")))
+    pct_change = (
+        (raw_pct / HUNDRED).quantize(PCT_QUANT, rounding=ROUND_HALF_UP)
+        if raw_pct is not None
+        else None
+    )
+
+    raw_div = to_decimal(_pick_first(row, ("dividend_yield", "dv_ttm", "股息率")))
+    dividend_yield = (
+        (raw_div / HUNDRED).quantize(PCT_QUANT, rounding=ROUND_HALF_UP)
+        if raw_div is not None
+        else None
+    )
+
+    adj_val = to_decimal(_pick_first(row, ("adj_factor",)))
+    adj_factor = (
+        adj_val.quantize(ADJ_QUANT, rounding=ROUND_HALF_UP)
+        if adj_val is not None and adj_val > ZERO
+        else default_adj_factor
+    )
+
+    return DailyQuoteRecord(
+        trade_date=dt,
+        open=open_px.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP) if open_px else None,
+        high=high_px.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP) if high_px else None,
+        low=low_px.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP) if low_px else None,
+        close=close_px.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP),
+        pre_close=(
+            pre_close_px.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP) if pre_close_px else None
+        ),
+        volume=volume,
+        amount=amount,
+        turnover_rate=turnover_rate,
+        pct_change=pct_change,
+        adj_factor=adj_factor,
+        pe_ttm=to_decimal(_pick_first(row, ("pe_ttm", "市盈率TTM"))),
+        pb=to_decimal(_pick_first(row, ("pb", "市净率"))),
+        ps_ttm=to_decimal(_pick_first(row, ("ps_ttm", "市销率TTM"))),
+        dividend_yield=dividend_yield,
+        total_mv=to_decimal(_pick_first(row, ("total_mv", "总市值"))),
+    )
+
+
+def compute_intraday_vwap(
+    bars: Sequence[Mapping[str, Any]],
+    *,
+    asset_type: str,
+    pre_close: Decimal | None = None,
+) -> list[dict[str, Any]]:
+    """计算分钟级分时点位与实时成交量加权均价（指数保持 avg_price=None）。"""
+    cleaned: list[tuple[str, Mapping[str, Any]]] = []
+    for row in bars:
+        ts_val = _pick_first(row, ("timestamp", "day", "时间", "time"))
+        if ts_val is None:
+            continue
+        ts_str = ts_val.isoformat() if isinstance(ts_val, datetime) else str(ts_val).strip()
+        if not ts_str:
+            continue
+        cleaned.append((ts_str, row))
+
+    cleaned.sort(key=lambda item: item[0])
+
+    is_index = asset_type.upper() == "INDEX"
+    cum_amount = ZERO
+    cum_volume = ZERO
+    output: list[dict[str, Any]] = []
+
+    for ts_str, row in cleaned:
+        price = to_decimal(_pick_first(row, ("price", "close", "收盘", "最新价")))
+        if price is None:
+            continue
+        price = price.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+        volume = to_decimal(_pick_first(row, ("volume", "成交量")))
+        amount = to_decimal(_pick_first(row, ("amount", "成交额")))
+        upstream_avg = to_decimal(_pick_first(row, ("avg_price", "均价")))
+
+        avg_price: Decimal | None = None
+        if not is_index:
+            if amount is not None and volume is not None and volume > ZERO:
+                cum_amount += amount
+                cum_volume += volume
+            elif volume is not None and volume > ZERO:
+                cum_amount += price * volume
+                cum_volume += volume
+            if cum_volume > ZERO:
+                avg_price = (cum_amount / cum_volume).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+            elif upstream_avg is not None:
+                avg_price = upstream_avg.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+
+        pct_change = (
+            ((price - pre_close) / pre_close).quantize(PCT_QUANT, rounding=ROUND_HALF_UP)
+            if pre_close is not None and pre_close > ZERO
+            else None
+        )
+
+        output.append(
+            {
+                "timestamp": ts_str,
+                "price": price,
+                "avg_price": avg_price,
+                "volume": volume,
+                "amount": amount,
+                "pct_change": pct_change,
+            }
+        )
+
+    return output

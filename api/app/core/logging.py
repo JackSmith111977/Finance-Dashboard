@@ -139,6 +139,10 @@ def setup_logging(
     app_logger = logging.getLogger("app")
     app_logger.setLevel(resolved_level)
     app_logger.propagate = False
+    app_logger.disabled = False
+    for name, existing_logger in logging.root.manager.loggerDict.items():
+        if name.startswith("app.") and isinstance(existing_logger, logging.Logger):
+            existing_logger.disabled = False
 
     # 幂等清理旧托管 Handler，避免热重载或测试重复挂载导致日志多倍打印
     for existing in list(app_logger.handlers):
