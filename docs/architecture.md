@@ -1,6 +1,6 @@
 # 综合个人金融看板 — 总体架构设计（Thin Architecture）
 
-> **更新日期**：2026-12-08 ｜ **适用项目**：`apps/finance-dashboard/`
+> **更新日期**：2026-12-10 ｜ **适用项目**：`apps/finance-dashboard/`
 > **核心原则**：**薄总体 + 垂直切片（Just Enough Architecture + Vertical Slice）** —— 先冻结跨模块不变量、接口边界与骨架，再按业务模块逐个垂直打穿落地；**单一后端真相源**（FastAPI 唯一持有数据与业务逻辑，Next.js 专注前端渲染与轻量 BFF 代理）。
 > **架构图规范**：项目内所有架构图、模块关系图与流程设计图**统一采用 draw.io 绘制**（禁止使用 ASCII 绘图），`.drawio` 可编辑源文件与导出的高分辨率 `.png` 分别存放在全局 `docs/diagrams/` 或模块 `docs/modules/<module>/diagrams/`，并在 Markdown 文档中直接嵌入 `.png` 图片。
 
@@ -13,7 +13,7 @@
 | **前端框架** | `Next.js (App Router)` + `TypeScript` | 通过 `next.config` `rewrites` 透明代理 `/api/v1/*` 至后端，规避跨域 |
 | **UI 与主题系统** | `Tailwind CSS` + `shadcn/ui` + CSS Variables | Design Tokens 驱动独立配置页全局换肤、字体、密度与涨跌色切换 |
 | **前端状态与表格** | `TanStack Query` + `Zustand` + `TanStack Table` | Query 管服务端请求缓存；Zustand 管全局偏好与交互态；无头表格承载自选与财报三表 |
-| **金融可视化** | `Apache ECharts` + `TradingView Lightweight Charts` / `KLineChart` | ECharts 负责分析/桑基/分位/回测/热力图；K 线按场景混用 Lightweight Charts 与 KLineChart |
+| **金融可视化** | `Apache ECharts` + 原生响应式 SVG（`useChartTheme()`） | ECharts 负责分析/桑基/回测/热力图；强交互 K 线/分时/估值分位带采用原生 SVG 精确控制双轴缩放与夹紧定位 |
 | **类型契约同步** | FastAPI OpenAPI → `openapi-typescript` | 后端模型变更后一键生成前端 TS 类型定义 |
 | **后端 API 框架** | `Python` + `FastAPI` + `Pydantic v2` | 模块化单体（Modular Monolith），唯一后端真相源 |
 | **ORM 与迁移** | `SQLAlchemy 2.0` + `Alembic` | 强类型数据库访问与版本化 Schema 迁移 |
@@ -72,9 +72,9 @@
 
 2. **`workspace` Schema —— 个人主观资产与系统配置（重点备份）**
    - **多用户预留约定**：`workspace` 下所有表均预留 `user_id VARCHAR(64) NOT NULL DEFAULT 'default'` 字段。V1 采用无登录摩擦的单用户模式（默认 `'default'`），为未来扩展多用户或账号隔离保留结构兼容性。
-   - `workspace.watchlists` / `workspace.watchlist_items` / `workspace.user_asset_meta`：自选分组、分组与标的纯关联排序，以及用户级标的标签、备忘、目标价与提醒规则（`JSONB`）单一事实源
+   - `workspace.watchlists` / `workspace.watchlist_items` / `workspace.user_asset_meta`：自选分组、分组与标的纯关联排序，以及用户级标的彩色标签（`JSONB`）、备忘、目标价与提醒规则（`JSONB`）单一事实源
    - `workspace.research_notes`：绑定 `asset_id` 的研究笔记（支持用户手写或 AI 经 MCP 写入）
-   - `workspace.trades` / `workspace.portfolio_snapshots` / `workspace.review_journals`：交易流水、每日组合快照与阶段性复盘日志
+   - `workspace.trade_records` / `workspace.portfolio_snapshots` / `workspace.review_journals`：个人买卖操作记录（Slice 1 率先落表并驱动 K 线 `B/S` 标注）、每日组合快照与阶段性复盘日志
    - `workspace.quant_strategies` / `workspace.backtest_runs`：策略参数配置与历史回测结果快照
    - `workspace.app_settings`：全站配置中心（`JSONB` 存储主题/字体/涨跌色、排雷阈值、MCP 读写开关、插件启用状态与个人 IPS 原则）
 
@@ -111,7 +111,7 @@ apps/finance-dashboard/
 │   ├── engineering-rules.md          # 工程与协作规范
 │   ├── ui-ux-design.md               # UI/UX 与多皮肤系统规范
 │   ├── diagrams/                     # 全局 draw.io 源文件 (.drawio) 与导出图片 (.png)
-│   └── modules/<module>/             # 各业务模块专属文档与图表目录（含 README / data-model / calculations / data-sync / api-contract / diagrams）
+│   └── modules/<module>/             # 各业务模块专属文档与图表目录（含 README / data-model / calculations / data-sync / api-contract / ui-spec / diagrams）
 ├── web/                              # Next.js (App Router) 前端工程
 │   └── src/
 │       ├── app/                      # 路由页面（/, watchlist, asset/[assetId], quant, portfolio, settings, data-ops）
@@ -149,7 +149,7 @@ apps/finance-dashboard/
 V1 采用代码内模块注册（不提前造复杂动态沙箱或远程插件商店），仅抽象最核心的接口契约：
 - **`DataProvider`**：`fetch_asset_meta()` / `fetch_daily_quotes()` / `fetch_financials()` —— V1 实现 `AKShareProvider`，后续扩展其他行情或巨潮公告源零改动业务层。
 - **`RealtimeProvider`**（预留接口）：`subscribe_quotes(asset_ids, callback)` —— 未来可接如中国银河证券 **MiniQMT (`xtdata`)** 等合规长连接源，将 Tick/五档行情经 WebSocket 推送至前端。
-- **`BrokerSyncProvider`**（预留接口）：`fetch_positions()` / `fetch_trades()` —— 未来可接如 **MiniQMT (`xttrader`)** 的**只读**账户与成交同步，自动对账进 `workspace.trades` 与驾驶舱。
+- **`BrokerSyncProvider`**（预留接口）：`fetch_positions()` / `fetch_trades()` —— 未来可接如 **MiniQMT (`xttrader`)** 的**只读**账户与成交同步，自动对账进 `workspace.trade_records` 与驾驶舱。
 - **`MetricRule`**：声明 `id, name, formula, description, thresholds` 与 `compute(df)` —— 注册新指标后，财报体检卡、自选选股器与 MCP 查询自动复用。
 - **`QuantStrategy`**：声明 `ParamsSchema(Pydantic)` 与 `generate_signals(df)` —— 后端导出参数 JSON Schema，前端量化页自动渲染配置表单。
 
@@ -164,7 +164,7 @@ V1 采用代码内模块注册（不提前造复杂动态沙箱或远程插件�
 
 ## 八、 垂直切片演进路线（迭代规划）
 
-1. **Slice 1（当前推进中）**：**全栈底座（v0.1.0 已完成）+ 自选观测 + 基础行情 K 线与分时** —— 冻结 `market.{assets, daily_quotes, sync_states}` 与 `workspace.{watchlists, watchlist_items, user_asset_meta}` 结构与契约（`market.trading_calendars`、`workspace.app_settings` 与分钟持久化表待专题探讨后纳入），打通 FastAPI + PostgreSQL + Alembic + `AKShareProvider`（新浪/东财数据中心/腾讯多通道）+ 可插拔指标引擎 + ECharts/K 线闭环。
+1. **Slice 1（当前推进中）**：**全栈底座（v0.1.0 已完成）+ 自选观测 + 基础行情 K 线、分时与买卖标注** —— 冻结 `market.{assets, daily_quotes, sync_states}` 与 `workspace.{watchlists, watchlist_items, user_asset_meta, trade_records}` 共 7 表结构与全部交互/API 契约（`market.trading_calendars`、`workspace.app_settings` 与分钟持久化表待专题探讨后纳入），打通 FastAPI + PostgreSQL + Alembic + `AKShareProvider`（新浪/东财数据中心/腾讯多通道）+ 可插拔指标引擎 + 原生交互式行情/买卖点图表闭环。
 2. **Slice 2**：**财报分析模块** —— 在稳固的标的详情页壳子上，落地 `financial_statements`、`financial_metrics` 与单季/TTM 引擎，实现 30 秒财务体检卡、趋势/杜邦/现金流/利润桑基图、同行对比与原始三表。
-3. **Slice 3**：**投资复盘、驾驶舱与 MCP 接入** —— 落地交易流水、研究笔记、K 线买卖点回放、驾驶舱总览，并开放首版 `FastMCP` 投研工具。
+3. **Slice 3**：**投资复盘、驾驶舱与 MCP 接入** —— 基于 `workspace.trade_records` 扩展组合持仓账本、每日快照与收益归因，落地研究笔记与驾驶舱总览，并开放首版 `FastMCP` 投研工具。
 4. **Slice 4**：**量化实验室与实时/券商源扩展** —— 落地向量化策略回测与再平衡测算，按需接入银河 MiniQMT 等实时推送与只读持仓同步插件。

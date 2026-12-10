@@ -1,6 +1,6 @@
 # FinBench UI/UX 设计与多皮肤系统规范
 
-> **更新日期**：2026-12-07 ｜ **适用范围**：`apps/finance-dashboard/web/`
+> **更新日期**：2026-12-10 ｜ **适用范围**：`apps/finance-dashboard/web/`
 > **默认皮肤**：`studio-minimal`（中性极简双模式：冷灰白浅色 / 深炭黑深色）
 
 ---
@@ -99,13 +99,13 @@
 ## 四、 布局与图表视觉契约
 
 ### 1. App Shell 结构尺寸
-- **视口锁定外壳**：外层容器固定 `h-screen overflow-hidden`，左侧导航与顶部栏固定高度不随子页面滚动，仅 `<main>` 内容区独立 `overflow-y-auto`。
-- **左侧主导航**：展开宽 `240px`（`w-60`），`h-full` 固定视口高度，支持点击顶栏按钮或 `Ctrl+B` / `Cmd+B` 平滑折叠至 `0px`（`var(--duration-normal) var(--ease-out-expo)`）；底部常驻系统配置、数据中心与皮肤/健康状态徽章。
-- **顶部栏**：固定高 `56px`（`h-14 shrink-0`），背景 `--glass` + `backdrop-filter: blur(12px)` + `1px solid var(--hairline)` 下边框；左侧置导航折叠开关，居中置 `999px` 胶囊全局标的代码搜索框（`Ctrl+K`）。
+- **视口锁定外壳**：外层容器固定 `h-screen overflow-hidden`，左侧导航固定高度不随子页面滚动，仅 `<main>` 内容区独立 `overflow-y-auto`。
+- **左侧主导航**：展开宽 `240px`（`w-60`），`h-full` 固定视口高度，采用**导航栏纵向居中箭头**或 `Ctrl+B` / `Cmd+B` 平滑折叠至 `0px`（`var(--duration-normal) var(--ease-out-expo)`）；底部常驻系统配置、数据中心与皮肤/健康状态徽章。
+- **去页头化与浮动搜索胶囊**：取消传统顶栏页头，避免挤压主工作区纵向视野；全局搜索栏（`Ctrl+K`）默认以居中长胶囊悬浮，页面向下滚动时平滑收缩为左上角圆形触发胶囊。
 - **分组与基准线**：辅助分隔与基准参考优先采用 `1px dashed var(--hairline)`，配合 `--tick` 刻度标尺提升数据精度感。
 
 ### 2. 图表统一规范（`useChartTheme()`）
-所有 `Apache ECharts`、`TradingView Lightweight Charts`、`KLineChart` 实例通过 `useChartTheme()` 消费当前皮肤 Token：
+所有 `Apache ECharts` 与强交互原生响应式 SVG 图表组件（如 K 线/分时/估值分位带）统一通过 `useChartTheme()` 消费当前皮肤 Token：
 
 | 图表要素 | 规范 |
 |---|---|

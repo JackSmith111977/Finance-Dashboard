@@ -1,6 +1,6 @@
 # 自选观测 — 数据结构与约束规范（Data Model）
 
-> **更新日期**：2026-12-09 ｜ **状态**：已冻结
+> **更新日期**：2026-12-10 ｜ **状态**：已冻结
 > **所属模块**：[自选观测总览](README.md) ｜ **适用目录**：`api/app/modules/{assets,market,watchlist}`
 
 ---
@@ -147,7 +147,7 @@
 |---|---|---|---|
 | `user_id` | `VARCHAR(64)` | `PK DEFAULT 'default'` | 多用户预留字段 |
 | `asset_id` | `VARCHAR(32)` | `PK, FK -> market.assets(asset_id)` | 标的 ID（`ON DELETE RESTRICT`） |
-| `tags` | `TEXT[]` | `NOT NULL DEFAULT '{}'` | 自定义标签数组（如 `{'高股息','等待回调'}`） |
+| `tags` | `JSONB` | `NOT NULL DEFAULT '[]'` | 自定义彩色标签数组（`[{"label":"高股息","color":"#10b981"}]`） |
 | `note` | `TEXT` | `NULL` | 简短关注备忘 |
 | `target_buy_price` | `NUMERIC(20, 4)` | `NULL, CHECK (> 0)` | 目标买入/关注参考价（标的原始币种） |
 | `target_sell_price` | `NUMERIC(20, 4)` | `NULL, CHECK (> 0)` | 目标止盈/警戒参考价（标的原始币种） |
@@ -155,8 +155,8 @@
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | 创建时间 |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | 更新时间 |
 
-- **索引**：`GIN (tags)`（按标签筛选自选池）。
-- **设计说明**：同一标的被加入多个分组时共享本表单一事实源；移出分组后仍保留观测元数据，供标的研究页、持仓页与驾驶舱复用。
+- **索引**：`GIN (tags jsonb_path_ops)`（按标签 `label` 过滤自选池）。
+- **设计说明**：同一标的被加入多个分组时共享本表单一事实源；移出分组后仍保留观测元数据，供标的研究页、持仓页与驾驶舱复用。`tags` 元素固定包含 `label`（短标签名）与 `color`（十六进制色值 `#rrggbb`）。
 
 #### `alert_rules` JSONB 结构契约
 
@@ -192,6 +192,7 @@
 - **设计说明**：
   - 同一标的在全站跨分组共享同一份买卖记录（从自选分组移出标的时保留历史买卖记录）。
   - `price` 统一录入并存储**当日真实未复权成交价**；在日 K / 周 K / 月 K 上分别按交易日 / ISO 周 / 自然月归桶聚合，同柱同向多笔交易聚合为 `B×N` / `S×N`；在前/后复权口径下徽章仍锚定对应周期柱高低点上下方并在浮卡明细中展示原始成交价。
+  - **写入校验约束**：禁止写入未来交易日；若当日未复权日线（`market.daily_quotes`）存在，执行分层价格校验——偏离当日 `[low, high]` 时需经用户二次确认（软校验）方可通过，偏离 `< low × 0.5` 或 `> high × 2.0` 的极端异常值直接硬拦截；无行情日降级为 `price > 0`。
 
 ---
 

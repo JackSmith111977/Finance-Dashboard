@@ -1,6 +1,6 @@
 # 综合个人金融看板 — 工程管理与开发规范
 
-> **更新日期**：2026-12-08 ｜ **适用范围**：`apps/finance-dashboard/`（独立开源应用仓库）
+> **更新日期**：2026-12-10 ｜ **适用范围**：`apps/finance-dashboard/`（独立开源应用仓库）
 > 本文档确立本项目的 Git 协作、版本管理、注释与文档以及代码质量规范，所有后续模块开发与开源贡献均遵循本规范执行。
 
 ---
@@ -128,7 +128,7 @@
 - **类型检查与工具链**：`tsconfig.json` 开启 `"strict": true`（禁止随意使用 `any`）；代码检查与格式化采用 **`ESLint`（`eslint-config-next`）+ `Prettier`（配合 `prettier-plugin-tailwindcss` 自动整理类名顺序）**。
 - **工程红线**：
   1. 金融指标与排雷逻辑严禁下沉到前端计算，统一由后端 API 下发。
-  2. ECharts、Lightweight Charts、KLineChart 等浏览器端图表组件统一封装在 `components/charts/`，显式声明 `'use client'` 并接入 `useChartTheme()` 联动配置中心。
+  2. 通用 ECharts 等浏览器端图表封装统一放在 `components/charts/`，强交互业务专属图表（如 K 线/分时/估值分位带）可内聚在 `features/<module>/components/`；均须显式声明 `'use client'` 并接入 `useChartTheme()` 联动配置中心。
   3. 所有价格、金额与百分比通过统一格式化工具渲染，数字展示统一附加 `tabular-nums` 等宽数字样式。
   4. **组件与模块体量红线**：单个 `.tsx` 组件文件建议 `<= 250` 行、硬上限 `400` 行；单个逻辑 Hook / 工具 `.ts` 文件上限 `300` 行（纯静态 Mock 种子数据除外）。超限时必须按「页面/容器编排壳 + 独立展示子组件 + 状态/数学 Hook 与纯函数」拆入特性子目录，严禁堆砌千行单文件。
 

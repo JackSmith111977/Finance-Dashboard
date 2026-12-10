@@ -1,6 +1,6 @@
 # 自选观测 — 数据同步、分时与韧性控制规范（Data Sync）
 
-> **更新日期**：2026-12-08 ｜ **状态**：已冻结
+> **更新日期**：2026-12-10 ｜ **状态**：已冻结
 > **所属模块**：[自选观测总览](README.md) ｜ **依赖**：[data-model.md](data-model.md)、[calculations.md](calculations.md)
 
 ![数据同步与韧性控制架构图](diagrams/watchlist-sync-resilience.png)
@@ -38,7 +38,7 @@
 | 触发路径 | 触发时机与节律 | 同步逻辑与前端等待策略 |
 |---|---|---|
 | **① 目录日刷** | 首次启动库空时异步初始化；每日 `16:00` | 更新全市场 `market.assets`，不扫单只个股行情 |
-| **② 关注池定时 + 开机补拉** | `APScheduler` 每日 `16:05` 串行执行；服务启动 `+5s` 异步漏拉补偿 | 范围 = `watchlist_items` ∪ `user_asset_meta` ∪ 核心基准指数；首次拉全历史，日常拉 `[watermark_date - 3天, today]` |
+| **② 关注池定时 + 开机补拉** | `APScheduler` 每日 `16:05` 串行执行；服务启动 `+5s` 异步漏拉补偿 | 范围 = `watchlist_items` ∪ `user_asset_meta` ∪ `trade_records` ∪ 核心基准指数；首次拉全历史，日常拉 `[watermark_date - 3天, today]` |
 | **③ 陌生标的 Lazy Fetch** | 访问未入库或已滞后标的时触发 | 按 `(asset_id, data_type)` 走进程内 **Singleflight 单飞锁**；**短等 4~5 秒**同步直出，超时则先返回基础信息 + `sync_status: "SYNCING"` 转后台完成并由前端每 2 秒轮询 |
 | **④ 手动同步** | 用户点击刷新或 `/data-ops` 触发 | 支持单标 / 分组 / 全关注池后台运行；支持 `force = true` 跳过标的级退避 |
 

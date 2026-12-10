@@ -2,7 +2,7 @@
 
 面向个人投资与投研闭环的综合金融 Web 工作台，基于 **Next.js + Python FastAPI + PostgreSQL** 构建，并原生预留 **MCP（Model Context Protocol）** 与插件扩展接口。
 
-> **当前状态**：全栈底座（`v0.1.0`）已搭建完成，自选观测模块的核心设计契约与全局日志规范已冻结，正处于 **Slice 1（自选观测与基础行情 K 线落地）** 阶段。
+> **当前状态**：全栈底座（`v0.1.0`）已搭建完成，**Slice 1（自选观测）** 全套设计规范与前端交互原型已就绪，即将进入后端开发与全栈联调。
 
 ## 核心模块规划
 
@@ -18,7 +18,7 @@
 | 层级 | 选型 |
 |---|---|
 | **前端** | `Next.js (App Router)`、`TypeScript`、`Tailwind CSS`、`shadcn/ui`、`TanStack Query`、`Zustand`、`TanStack Table` |
-| **可视化** | `Apache ECharts`、`TradingView Lightweight Charts` / `KLineChart` |
+| **可视化** | `Apache ECharts`、原生响应式 SVG（`useChartTheme()` 驱动） |
 | **后端与扩展** | `Python`、`FastAPI`、`Pydantic v2`、`SQLAlchemy 2.0`、`Alembic`、`Pandas`、`APScheduler`、`FastMCP` |
 | **数据库与数据源** | `PostgreSQL`（Docker）、`AKShare`（起步，数据源走插件抽象） |
 | **工具链** | `pnpm`、`uv`、`openapi-typescript`、`Ruff`、`Pyright`、`ESLint + Prettier` |
@@ -79,6 +79,6 @@ pnpm dev
 ## 公开文档与贡献指南
 
 - [总体架构设计（architecture.md）](docs/architecture.md)：系统分层图、页面信息架构、PostgreSQL 双 Schema 骨架、全局契约与插件/MCP 边界。
-- [自选观测模块设计（docs/modules/watchlist/）](docs/modules/watchlist/README.md)：自选模块数据模型（ER 图）、衍生计算与可插拔指标、AKShare 多源同步韧性与 REST API 契约。
+- [自选观测模块设计（docs/modules/watchlist/）](docs/modules/watchlist/README.md)：自选模块数据模型（7 表 ER 图，含 `trade_records`）、衍生计算与可插拔指标、AKShare 多源同步韧性、REST API（22 端点）与前端交互规范（`ui-spec.md`）。
 - [UI/UX 与皮肤视觉设计规范（ui-ux-design.md）](docs/ui-ux-design.md)：Design Tokens、动效规范、金融图表契约与多皮肤扩展架构。
 - [工程管理与开发规范（engineering-rules.md）](docs/engineering-rules.md)：Git 分支与提交规范、SemVer 版本管理、简体中文注释、draw.io 绘图与日志可观测性规范。

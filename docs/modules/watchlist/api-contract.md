@@ -1,6 +1,6 @@
 # 自选观测 — API 接口契约（API Contract）
 
-> **更新日期**：2026-12-09 ｜ **状态**：已冻结
+> **更新日期**：2026-12-10 ｜ **状态**：已冻结
 > **所属模块**：[自选观测总览](README.md) ｜ **关联规范**：[data-model.md](data-model.md)、[calculations.md](calculations.md)、[data-sync.md](data-sync.md)
 
 ---
@@ -37,6 +37,9 @@
 | `INVALID_FILTER_OP` | `422` | 筛选/排序操作符或定点数值字符串非法 |
 | `BREAKER_DOMAIN_NOT_FOUND` | `404` | 重置熔断器时传入未注册的上游域名桶名 |
 | `TRADE_RECORD_NOT_FOUND` | `404` | 查询、编辑或删除的买卖记录 `trade_id` 不存在 |
+| `TRADE_DATE_IN_FUTURE` | `422` | 买卖交易日期晚于当前交易日 |
+| `PRICE_EXTREME_OUTLIER` | `422` | 成交价偏离当日未复权 `[low×0.5, high×2.0]` 极端阈值，禁止写入 |
+| `PRICE_OUT_OF_DAILY_RANGE` | `422` | 成交价超出当日未复权 `[low, high]` 且未传 `confirm_out_of_range=true`（`detail` 返回当日 `low / high`） |
 
 ### 3. 统一数据新鲜度块（`FreshnessMeta`）
 
@@ -64,7 +67,7 @@
 
 ---
 
-## 二、 端点契约明细（6 组、21 个端点）
+## 二、 端点契约明细（6 组、22 个端点）
 
 ### 1. 标的搜索与详情（`assets`）
 
@@ -75,7 +78,11 @@
 
 ---
 
-### 2. 行情 K 线与分时（`market`）
+### 2. 大盘概览、K 线与分时（`market`）
+
+#### `GET /api/v1/market/overview`
+- **Query 参数**：`asset_ids?`（逗号分隔的指数 ID，默认上证 `CN_INDEX:000001`、深成 `399001`、创业板 `399006`、沪深300 `000300`、中证500 `000905`，最多 5 个）。
+- **响应结构**：`{ total_amount, breadth: { up_count, flat_count, down_count }, indices: [{ asset, quote, sparkline }], freshness }`；`sparkline` 为对应指数当日分时采样收盘价字符串序列。
 
 #### `GET /api/v1/market/assets/{asset_id}/kline`
 - **Query 参数**：
@@ -106,7 +113,7 @@
 | `POST /api/v1/watchlists/{watchlist_id}/items` | `{ asset_ids: string[] }` | `200 OK` 返回 `{ added_count, skipped_count }`（幂等去重）；新加入标的后台异步触发行情/估值补齐。 |
 | `DELETE /api/v1/watchlists/{watchlist_id}/items/{asset_id}` | 无 | `204 No Content` 仅解除分组关联，保留 `user_asset_meta`。 |
 | `PUT /api/v1/watchlists/{watchlist_id}/items/reorder` | `{ ordered_asset_ids: string[] }` | `200 OK` 批量重写组内 `sort_order`。 |
-| `PATCH /api/v1/assets/{asset_id}/meta` | `{ tags?, note?, target_buy_price?, target_sell_price?, alert_rules? }` | `200 OK` 对 `workspace.user_asset_meta` 执行局部 `UPSERT`（未加入自选也可写）；显式传 `null` 清空对应目标价或备忘；校验目标价必须 `> 0`。 |
+| `PATCH /api/v1/assets/{asset_id}/meta` | `{ tags?, note?, target_buy_price?, target_sell_price?, alert_rules? }` | `200 OK` 对 `workspace.user_asset_meta` 执行局部 `UPSERT`（未加入自选也可写）；`tags` 为 `[{ label, color }]` 对象数组；显式传 `null` 清空对应目标价或备忘；校验目标价必须 `> 0`。 |
 
 ---
 
@@ -134,13 +141,14 @@
     "include_intraday": true
   }
   ```
-  - `watchlist_id` 传 `null` 时查询该用户全部分组并集（去重）。
+  - `watchlist_id` 传 `null` 时查询该用户全部分组并集（去重）；`tags` 传入标签文字数组（按 `meta.tags[].label` 精确匹配任意命中）。
   - `sort_by` 支持 `sort_order`（默认组内手工排序）、基础行情列（如 `close`、`change_pct`、`pe_ttm`）或任意指标 ID；排序时 **`NULL` 值统一置底**。
   - `filters` 中引用无效/已下线指标时按未命中或 `422 INVALID_FILTER_OP` 校验处理（用户历史保存的 `alert_rules` 若遇下线指标则在结果中平滑标记 `status: "UNKNOWN_METRIC"`）。
 - **Response Body**：`{ items: WatchlistRow[], total, freshness }`，单条 `WatchlistRow`：
   - `asset`：`{ asset_id, market, exchange, symbol, name, asset_type, currency, is_active }`
   - `quote`：`{ trade_date, close, prev_close, change_pct, volume, amount, turnover_rate, pe_ttm, pb, ps_ttm, dividend_yield, total_market_cap }`
-  - `meta`：`{ tags, note, target_buy_price, target_sell_price, alert_rules }`
+  - `meta`：`{ tags: [{ label, color }], note, target_buy_price, target_sell_price, alert_rules }`
+  - `sparkline?`：当日分时走势缩略序列（`DecimalStr[]`，`include_intraday=true` 时返回）
   - `metrics`：`dict[metric_id, { value: DecimalStr | null, zone?: "UNDERVALUED" | "FAIR" | "OVERVALUED" | "HIGH_YIELD" | "LOW_YIELD" | null }]`
   - `triggered_alerts`：`[{ source: "TARGET_BUY" | "TARGET_SELL" | "RULE", rule_id?, metric, label, threshold, actual, status: "TRIGGERED" | "UNKNOWN_METRIC" }]`
 
@@ -163,6 +171,6 @@
 | 方法与路径 | 请求载荷 / 参数 | 响应与约束 |
 |---|---|---|
 | `GET /api/v1/assets/{asset_id}/trades` | Query：`start_date?`、`end_date?`、`side?`（`BUY\|SELL`） | 返回 `{ items: TradeRecord[], summary: { buy_count, sell_count, last_trade_date } }`，按 `trade_date DESC, id DESC` 排列；单条含 `{ id, asset_id, side, trade_date, price, quantity, fee, note, created_at }`。 |
-| `POST /api/v1/assets/{asset_id}/trades` | `{ side, trade_date, price, quantity?, fee?, note? }` | `201 Created` 返回新建 `TradeRecord`；校验 `price > 0`、`quantity > 0`（若传）、`fee >= 0`（若传）、`asset_id` 存在。 |
-| `PATCH /api/v1/trades/{trade_id}` | `{ side?, trade_date?, price?, quantity?, fee?, note? }` | `200 OK` 局部更新买卖记录并返回最新 `TradeRecord`；传 `null` 可清空可选的 `quantity / fee / note`；不存在返 `404 TRADE_RECORD_NOT_FOUND`。 |
+| `POST /api/v1/assets/{asset_id}/trades` | `{ side, trade_date, price, quantity?, fee?, note?, confirm_out_of_range? }` | `201 Created` 返回新建 `TradeRecord`；校验 `trade_date <= 今日`、`price > 0`、`quantity > 0`（若传）、`fee >= 0`（若传）、`asset_id` 存在；若当日未复权日线存在，偏离 `< low×0.5` 或 `> high×2.0` 返 `422 PRICE_EXTREME_OUTLIER`，超出 `[low, high]` 且未确认返 `422 PRICE_OUT_OF_DAILY_RANGE`。 |
+| `PATCH /api/v1/trades/{trade_id}` | `{ side?, trade_date?, price?, quantity?, fee?, note?, confirm_out_of_range? }` | `200 OK` 局部更新买卖记录并返回最新 `TradeRecord`（执行与 `POST` 相同日期及未复权价格区间校验）；传 `null` 可清空可选的 `quantity / fee / note`；不存在返 `404 TRADE_RECORD_NOT_FOUND`。 |
 | `DELETE /api/v1/trades/{trade_id}` | 无 | `204 No Content` 删除指定买卖记录；不存在返 `404 TRADE_RECORD_NOT_FOUND`。 |

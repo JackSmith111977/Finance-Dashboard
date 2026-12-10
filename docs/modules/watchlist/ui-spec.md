@@ -1,6 +1,6 @@
 # 自选观测 — 前端交互与视图规范（UI Spec）
 
-> **更新日期**：2026-12-09 ｜ **状态**：已冻结
+> **更新日期**：2026-12-10 ｜ **状态**：已冻结
 > **所属模块**：[自选观测总览](README.md) ｜ **关联规范**：[ui-ux-design.md](../../ui-ux-design.md)、[api-contract.md](api-contract.md)、[engineering-rules.md](../../engineering-rules.md)
 
 ---
@@ -70,7 +70,9 @@
   - 点击切换显隐，**所有隐藏项统一使用低饱和度灰线虚线 + 灰色删除线样式**。
 
 ### 3. 个人买卖流水与观测抽屉
-- **个人买卖流水卡（`asset-trade-records-card.tsx`、`trade-record-modal.tsx`）**：展示买入/卖出汇总、含数量买入均价参考与方向筛选，增删改实时同步刷新上方 K 线 `B/S` 标记；价格按原始未复权成交价存储，数量与手续费选填。
+- **个人买卖流水卡（`asset-trade-records-card.tsx`、`trade-record-modal.tsx`、`trade-validation.ts`）**：
+  - 展示买入/卖出汇总、含数量买入均价参考与方向筛选，增删改实时同步刷新上方 K 线 `B/S` 标记；价格按原始未复权成交价存储，数量与手续费选填。
+  - **三层录入约束（方案 1）**：禁止选择未来日期；选中交易日实时展示当日未复权 `[low, high]` 与开/收/均价快捷填入；价格落于 `[low, high]` 外但在 `[low×0.5, high×2.0]` 内时给出琥珀色警告并需勾选特殊成交价二次确认；`< low×0.5` 或 `> high×2.0` 极端异常直接红色硬拦截；无行情日降级仅校验 `price > 0`；`STOCK / ETF` 买入非 100 整数倍数量给温和提示。
 - **观测设定抽屉（`asset-meta-drawer.tsx`）**：统一编辑多色标签、关注备忘、目标买/卖价及扩展 `alert_rules` 规则列表。
 
 ---
@@ -78,4 +80,5 @@
 ## 四、 前端目录分工与工程红线
 
 - 目录锚点：`apps/finance-dashboard/web/src/features/watchlist/`（模块状态在接入真实 API 前暂由 `use-watchlist-demo-store.ts` 托管，后续通过 TanStack Query 替换数据源而不改展示层契约）。
+- **V1 个人视图偏好边界**：大盘 5 槽位指数配置（`overviewSlots`）与自选表格拖拽列顺序 / 显隐配置（`watchlistColumnOrder`、`enabledWatchlistColumns`）在 `workspace.app_settings` 专项建表前暂存浏览器 `localStorage`，后续随全局配置中心一并上收服务端持久化。
 - **体积约束**：严格遵守 [engineering-rules.md](../../engineering-rules.md)（组件 `.tsx <= 400` 行，Hook/纯逻辑 `.ts <= 300` 行），禁止重新出现千行单体组件。
