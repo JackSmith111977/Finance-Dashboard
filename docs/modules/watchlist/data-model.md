@@ -39,7 +39,7 @@
 
 | 字段名 | 类型 | 约束 | 说明 |
 |---|---|---|---|
-| `asset_id` | `VARCHAR(32)` | `PK` | 全局唯一标识：`<MARKET>_<TYPE>:<SYMBOL>`（如 `CN_STOCK:600519`） |
+| `asset_id` | `VARCHAR(32)` | `PK` | 全局唯一标识：`<SYMBOL>.<EXCHANGE>`（如 `600519.SSE`、`000001.SSE`、`399001.SZSE`、`515220.SSE`） |
 | `market` | `VARCHAR(16)` | `NOT NULL` | 所属市场：`CN` / `HK` / `US` / `GLOBAL` |
 | `exchange` | `VARCHAR(16)` | `NULL` | 交易所：`SSE` / `SZSE` / `BSE` / `HKEX` / `NASDAQ` / `NYSE` |
 | `symbol` | `VARCHAR(32)` | `NOT NULL` | 市场内原始代码（如 `600519`、`510300`、`AAPL`） |
@@ -71,8 +71,8 @@
 | `high` | `NUMERIC(20, 4)` | `NULL` | 最高价（未复权） |
 | `low` | `NUMERIC(20, 4)` | `NULL` | 最低价（未复权） |
 | `close` | `NUMERIC(20, 4)` | `NOT NULL` | 收盘价（未复权） |
-| `prev_close` | `NUMERIC(20, 4)` | `NULL` | 前收价（用于精确涨跌计算与停牌对齐） |
-| `change_pct` | `NUMERIC(10, 6)` | `NULL` | 日涨跌幅（小数比例：`0.0325` = `+3.25%`） |
+| `prev_close` | `NUMERIC(20, 4)` | `NULL` | 除权安全前收价（源缺失时按 `prev.close * prev.adj_factor / curr.adj_factor` 自动推导落库） |
+| `change_pct` | `NUMERIC(10, 6)` | `NULL` | 日涨跌幅（小数比例：`0.0325` = `+3.25%`；源缺失时基于除权安全 `prev_close` 自动推导，读取层同步兜底） |
 | `volume` | `NUMERIC(24, 4)` | `NULL` | 成交量（基准单位：股 / 份） |
 | `amount` | `NUMERIC(24, 4)` | `NULL` | 成交额（基准币种单位：元 / 美元等） |
 | `turnover_rate` | `NUMERIC(10, 6)` | `NULL` | 换手率（小数比例） |
@@ -85,7 +85,8 @@
 | `circulating_market_cap` | `NUMERIC(24, 4)` | `NULL` | 流通市值（基准币种单位） |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | 最后写入时间 |
 
-- **合并策略**：行情与估值若由不同上游接口分批拉取，按列执行 `UPSERT`，互不覆盖已有列。
+- **合并策略**：行情与估值若由不同上游接口分批拉取，按列执行 `UPSERT`，互不覆盖已有列；对无行情基础行时自动跳过空行情标的估值请求（防无效重爬）。
+- **存量涨跌幅回填约定**：无昨收/涨跌幅字段通道入库时自动结合窗口前一日收盘与 `adj_factor` 比值推导写入；历史遗留 `NULL` 行统一通过 `backfill_missing_daily_quote_changes()` 批量补齐。
 - **索引**：复合主键 `(asset_id, trade_date)`、`IDX (asset_id, trade_date DESC)`（查最新交易日）、`IDX (trade_date)`（横截面批量查自选列表）。
 
 ---

@@ -84,9 +84,9 @@
 
 ## 五、 全局统一契约（跨模块不变量）
 
-1. **全局 `asset_id` 命名规范**：`<MARKET>_<TYPE>:<SYMBOL>`
-   - 示例：`CN_STOCK:600519`、`CN_ETF:510300`、`CN_INDEX:000300`、`HK_STOCK:00700`、`US_STOCK:AAPL`、`CASH:CNY`。
-   - 保证人类可读、天然隔离跨市场重码、无需查表即可识别市场与资产大类。
+1. **全局 `asset_id` 命名规范**：`<SYMBOL>.<EXCHANGE>`（联合 `(market, asset_type, symbol)` 唯一约束）
+   - 示例：`600519.SSE`（股票）、`000681.SZSE`、`515220.SSE`（ETF）、`000001.SSE`（上证指数）、`399001.SZSE`（深证成指），跨市场扩展可继续沿用代码+交易所后缀格式（如 `00700.HKEX`、`AAPL.NASDAQ`）及货币/特殊实体保留前缀（`CASH:CNY`）。
+   - 保持代码与交易所直接对齐，借助 `market + asset_type + symbol` 联合唯一索引彻底隔离跨类型同码冲突（如上证指数 `000001` 与平安银行 `000001`）。
 2. **金额与数值精度规范**
    - 数据库金额、价格与核心比率一律使用 **`NUMERIC(20, 4)`**（或更高必要精度），**严禁使用 `FLOAT` / `DOUBLE`** 避免浮点精度丢失。
    - 财报与行情金额统一按原始基准单位（如“元”或“美元”）配合 `currency` 落库；“亿 / 万 / 百万 / %” 仅在前端展示层按用户配置格式化。
@@ -95,7 +95,7 @@
    - **复权口径**：行情底表保留未复权价格与 `adj_factor`；看图展示默认前复权，收益计算与量化回测统一使用后复权。
 4. **数据同步与限流保护契约**
    - **分层拉取策略**：① **关注池**（自选 + 持仓 + 核心指数/ETF）由 `APScheduler` 盘后低频串行定时同步，并支持本地重启后的“开机漏拉补偿”；② **陌生标的**采用 **按需拉取缓存（Lazy Fetch）**——首次访问时查库无数据或已过有效期才触发 `DataProvider` 拉取入库。
-   - **AKShare 限流与实时策略**：鉴于 AKShare 基于 HTTP 网页快照且无 WebSocket、上游接口存在动态反爬风控，V1 盘中行情采用后端 **TTL 缓存（30～60 秒）+ 请求串行间隔 + 限流异常熔断退避**；同时在后端预留 `WS /api/v1/ws/quotes` 通道，未来接入合规实时推送源时无缝切换。
+   - **AKShare 限流与多级缓存**：鉴于 AKShare 基于 HTTP 网页快照且上游存在反爬风控，系统实施**前后端联动分级缓存**——后端盘中分时与全市场概览走交易时段动态 TTL 内存缓存（盘中 60s、午休至开盘、盘后/周末 6h），复权 K 线走 64 槽指纹校验 LRU 缓存，配合域名级串行间隔与熔断退避；前端 TanStack Query 按实时性敏感度配置 4 级 `staleTime` 与手动刷新显式失效；同时预留 `WS /api/v1/ws/quotes` 供后续接入实时推送源。
 
 ---
 
@@ -115,9 +115,9 @@ apps/finance-dashboard/
 ├── web/                              # Next.js (App Router) 前端工程
 │   └── src/
 │       ├── app/                      # 路由页面（/, watchlist, asset/[assetId], quant, portfolio, settings, data-ops）
-│       ├── components/               # 通用 UI、主题引擎、ECharts/KLineChart 封装组件
-│       ├── features/                 # 按业务域拆分的页面级组件与 Hooks
-│       ├── lib/api/                  # openapi-typescript 自动生成的类型与请求客户端
+│       ├── components/               # 通用 UI、主题引擎、加载反馈组件 (loading-feedback.tsx) 与图表封装
+│       ├── features/                 # 按业务域拆分的页面级组件与 Hooks（含 watchlist / data-ops）
+│       ├── lib/api/                  # openapi-typescript 自动生成的类型、请求客户端与 4 级缓存策略 (cache-policy.ts)
 │       └── stores/                   # Zustand 全局配置与 UI 状态
 └── api/                              # Python FastAPI 模块化单体后端
     ├── pyproject.toml                # uv 管理的后端依赖与工具配置
@@ -126,13 +126,14 @@ apps/finance-dashboard/
         ├── main.py                   # FastAPI 入口、生命周期（挂载 APScheduler & FastMCP）
         ├── core/                     # 配置读取、DB 会话、异常体系、日志追踪 (logging.py)、域名限流熔断 (resilience.py)、插件注册表 (registry.py)
         ├── modules/                  # 业务领域模块（各自内聚 models / schemas / service / router）
-        │   ├── assets/               # 标的主数据、交易日历、Lazy Fetch 协调
-        │   ├── market/               # 日线行情、快照缓存、WS 推流通道
+        │   ├── assets/               # 标的主数据、全市场搜索分页、Lazy Fetch 协调
+        │   ├── market/               # 大盘快照、日线/估值聚合、复权 K 线 LRU、分时内存缓冲
+        │   ├── sync/                 # 同步执行器 (executor.py)、Singleflight 单飞锁、任务水位与 .jsonl 日志检索
         │   ├── financials/           # 财报原始表、单季/TTM 引擎、排雷与体检评分
-        │   ├── watchlist/            # 自选分组、条件选股器、提醒规则
+        │   ├── watchlist/            # 自选分组、条件选股器、提醒规则与个人买卖流水
         │   ├── portfolio/            # 持仓账本、交易流水、归因与复盘日志
         │   ├── quant/                # 策略执行、向量化回测与再平衡测算
-        │   └── settings/             # 偏好配置、数据源/插件开关、数据中心状态
+        │   └── settings/             # 偏好配置、数据源/插件开关（规划中）
         ├── plugins/                  # 扩展点实现目录（启动时向 core/registry 注册）
         │   ├── providers/            # AKShareProvider（V1）、预留 MiniQMT / 港美股 Provider
         │   ├── metrics/              # 可插拔财务指标与排雷规则
@@ -164,7 +165,7 @@ V1 采用代码内模块注册（不提前造复杂动态沙箱或远程插件�
 
 ## 八、 垂直切片演进路线（迭代规划）
 
-1. **Slice 1（当前推进中）**：**全栈底座（v0.1.0 已完成）+ 自选观测 + 基础行情 K 线、分时与买卖标注** —— 冻结 `market.{assets, daily_quotes, sync_states}` 与 `workspace.{watchlists, watchlist_items, user_asset_meta, trade_records}` 共 7 表结构与全部交互/API 契约（`market.trading_calendars`、`workspace.app_settings` 与分钟持久化表待专题探讨后纳入），打通 FastAPI + PostgreSQL + Alembic + `AKShareProvider`（新浪/东财数据中心/腾讯多通道）+ 可插拔指标引擎 + 原生交互式行情/买卖点图表闭环。
+1. **Slice 1（全栈闭环与实盘联调已完成，待验收打 `v0.1.0`）**：**全栈底座 + 自选观测 + 基础行情 K 线、分时与买卖标注** —— 已完成 `market.{assets, daily_quotes, sync_states}` 与 `workspace.{watchlists, watchlist_items, user_asset_meta, trade_records}` 共 7 表落地、Alembic 迁移、`AKShareProvider`（`sina`/`tx`/`em_datacenter`/`em_push2`/`legulegu` 多通道与熔断）、`APScheduler` 调度器、6 组 23 端点 REST API、`MetricRegistry` 计算引擎及前端全量联调（含前后端 4 级缓存、全市场虚拟列表搜索与 `/data-ops` 运维中心）。
 2. **Slice 2**：**财报分析模块** —— 在稳固的标的详情页壳子上，落地 `financial_statements`、`financial_metrics` 与单季/TTM 引擎，实现 30 秒财务体检卡、趋势/杜邦/现金流/利润桑基图、同行对比与原始三表。
 3. **Slice 3**：**投资复盘、驾驶舱与 MCP 接入** —— 基于 `workspace.trade_records` 扩展组合持仓账本、每日快照与收益归因，落地研究笔记与驾驶舱总览，并开放首版 `FastMCP` 投研工具。
 4. **Slice 4**：**量化实验室与实时/券商源扩展** —— 落地向量化策略回测与再平衡测算，按需接入银河 MiniQMT 等实时推送与只读持仓同步插件。

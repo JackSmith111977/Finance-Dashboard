@@ -2,7 +2,7 @@
 
 面向个人投资与投研闭环的综合金融 Web 工作台，基于 **Next.js + Python FastAPI + PostgreSQL** 构建，并原生预留 **MCP（Model Context Protocol）** 与插件扩展接口。
 
-> **当前状态**：全栈底座（`v0.1.0`）已搭建完成，**Slice 1（自选观测）** 全套设计规范与前端交互原型已就绪，即将进入后端开发与全栈联调。
+> **当前状态**：**Slice 1（自选观测全栈闭环）已全部落地并完成实盘联调** —— 涵盖 PostgreSQL 7 表迁移、6 组 **23 个** REST API 端点、`AKShare 1.20.76` 多源同步与域名级熔断、前后端 4 级分级缓存、`/data-ops` 任务与 `.jsonl` 日志中心、全市场虚拟列表检索及全市场涨平跌/除权安全涨跌幅闭环，当前处于验收阶段。
 
 ## 核心模块规划
 
@@ -79,6 +79,6 @@ pnpm dev
 ## 公开文档与贡献指南
 
 - [总体架构设计（architecture.md）](docs/architecture.md)：系统分层图、页面信息架构、PostgreSQL 双 Schema 骨架、全局契约与插件/MCP 边界。
-- [自选观测模块设计（docs/modules/watchlist/）](docs/modules/watchlist/README.md)：自选模块数据模型（7 表 ER 图，含 `trade_records`）、衍生计算与可插拔指标、AKShare 多源同步韧性、REST API（22 端点）与前端交互规范（`ui-spec.md`）。
+- [自选观测模块设计（docs/modules/watchlist/）](docs/modules/watchlist/README.md)：自选模块数据模型（7 表 ER 图，含 `trade_records`）、衍生计算与可插拔指标、`AKShare 1.20.76` 多源同步韧性与分级缓存、REST API（23 端点）与前端交互规范（`ui-spec.md`）。
 - [UI/UX 与皮肤视觉设计规范（ui-ux-design.md）](docs/ui-ux-design.md)：Design Tokens、动效规范、金融图表契约与多皮肤扩展架构。
 - [工程管理与开发规范（engineering-rules.md）](docs/engineering-rules.md)：Git 分支与提交规范、SemVer 版本管理、简体中文注释、draw.io 绘图与日志可观测性规范。

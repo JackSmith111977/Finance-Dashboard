@@ -1,6 +1,6 @@
 # 自选观测 — API 接口契约（API Contract）
 
-> **更新日期**：2026-12-10 ｜ **状态**：已冻结
+> **更新日期**：2026-12-10 ｜ **状态**：已落地
 > **所属模块**：[自选观测总览](README.md) ｜ **关联规范**：[data-model.md](data-model.md)、[calculations.md](calculations.md)、[data-sync.md](data-sync.md)
 
 ---
@@ -13,7 +13,7 @@
 - **链路追踪头**：所有响应均携带 `X-Trace-Id` 响应头，与 [engineering-rules.md](../../engineering-rules.md) 第五章后端 `.jsonl` 日志全链路串联。
 - **序列化口径**：
   - `Decimal`（价格、市值、目标价、比率）统一序列化为**定点小数字符串**（如 `"1532.8800"`、`"0.0325"`），杜绝 JSON 浮点精度丢失。
-  - 日期使用 `YYYY-MM-DD`，时间戳使用 ISO-8601 UTC 字符串；路径参数 `asset_id`（如 `CN_STOCK:600519`）支持原样或 URL 编码传入。
+  - 日期使用 `YYYY-MM-DD`，时间戳使用 ISO-8601 UTC 字符串；路径参数 `asset_id`（如 `600519.SSE`、`000001.SSE`、`515220.SSE`）支持原样或 URL 编码传入。
 
 ### 2. 统一错误响应（`ErrorResponse`，4xx / 5xx）
 
@@ -67,22 +67,22 @@
 
 ---
 
-## 二、 端点契约明细（6 组、22 个端点）
+## 二、 端点契约明细（6 组、23 个端点）
 
 ### 1. 标的搜索与详情（`assets`）
 
 | 方法与路径 | 用途 | 核心参数与响应契约 |
 |---|---|---|
-| `GET /api/v1/assets/search` | 全局搜索框 / 添加自选模糊搜索 | Query：`q`（必填）、`asset_types`（逗号分隔，可选 `STOCK,ETF,INDEX`）、`include_inactive`（默认 `false`）、`limit`（默认 `20`，上限 `50`）。仅查本地 `market.assets` 匹配 `symbol / name / pinyin`；返回 `{ items: AssetSummary[], total }`，含是否已在默认/任意自选标记。 |
-| `GET /api/v1/assets/{asset_id}` | 标的详情页首屏聚合 | Query：`include_intraday`（默认 `true`）、`valuation_window`（`3Y\|5Y\|10Y\|ALL`，默认 `5Y`）。触发 Lazy Fetch（**短等 4~5s**，超时返回基础元数据 + `freshness.sync_status = "SYNCING"`）并按需补全行业/上市日/财报模板；响应含 `{ asset, latest_quote, watchlist_ids, meta, metrics, triggered_alerts, freshness }`。 |
+| `GET /api/v1/assets/search` | 全局搜索框 / 全市场虚拟列表无限分页 | Query：`q`（可选，默认 `""`；为空时返回自选优先的全市场清单）、`asset_types`（逗号分隔，可选 `STOCK,ETF,INDEX`）、`include_inactive`（默认 `false`）、`limit`（默认 `20`，上限 `100`）、`offset`（默认 `0`）。仅查本地 `market.assets` 匹配 `symbol / name / pinyin`（确定性排序）；返回 `{ items: AssetSummary[], total, has_more }`，含是否已在默认/任意自选标记。 |
+| `GET /api/v1/assets/{asset_id}` | 标的详情页首屏聚合 | Query：`include_intraday`（默认 `true`）、`valuation_window`（`3Y\|5Y\|10Y\|ALL`，默认 `5Y`）。触发 Lazy Fetch（**短等 `4.5s`**，超时返回基础元数据 + `freshness.sync_status = "SYNCING"`，处于 L2 冷却期返回 `DEFERRED` + 剩余冷却秒数）；响应含 `{ asset, latest_quote, watchlist_ids, meta, metrics, triggered_alerts, freshness }`。 |
 
 ---
 
 ### 2. 大盘概览、K 线与分时（`market`）
 
 #### `GET /api/v1/market/overview`
-- **Query 参数**：`asset_ids?`（逗号分隔的指数 ID，默认上证 `CN_INDEX:000001`、深成 `399001`、创业板 `399006`、沪深300 `000300`、中证500 `000905`，最多 5 个）。
-- **响应结构**：`{ total_amount, breadth: { up_count, flat_count, down_count }, indices: [{ asset, quote, sparkline }], freshness }`；`sparkline` 为对应指数当日分时采样收盘价字符串序列。
+- **Query 参数**：`asset_ids?`（逗号分隔的指数 ID，默认上证 `000001.SSE`、深成 `399001.SZSE`、创业板 `399006.SZSE`、沪深300 `000300.SSE`、中证500 `000905.SSE`，最多 5 个）。
+- **响应结构**：`{ total_amount, breadth: { up_count, flat_count, down_count }, indices: [{ asset, quote, sparkline }], freshness }`；实时模式下 `breadth` 与 `total_amount` 优先取 `CN_MARKET:OVERVIEW_SNAPSHOT` 全市场快照（并发短等 `4.5s`，超时返 `SYNCING` 而不回退局部自选股计数），各指数 `quote` 自动推导缺失 `prev_close`/`change_pct`，`sparkline` 为当日分时采样收盘价字符串序列。
 
 #### `GET /api/v1/market/assets/{asset_id}/kline`
 - **Query 参数**：
@@ -154,12 +154,13 @@
 
 ---
 
-### 5. 手动同步与熔断运维（`sync`）
+### 5. 手动同步、熔断运维与日志检索（`sync`）
 
 | 方法与路径 | 用途 | 请求与响应契约 |
 |---|---|---|
 | `POST /api/v1/sync/trigger` | 手动触发异步同步 | Body：`{ scope: "ASSET\|WATCHLIST\|WATCHED_POOL\|ASSET_LIST", target_id?, force?: false }`。返回 `202 Accepted` `{ job_id, queued_count, skipped_cooldown_count }`；`force=true` 跳过标的级 `sync_states` 退避，仍受域名级硬熔断约束。 |
-| `GET /api/v1/sync/status` | 查询同步水位与熔断器状态 | 返回 `{ market_latest_trade_date, breakers: BreakerState[], recent_failures: SyncFailureItem[], running_jobs }`；`breakers` 含域名桶名（`sina` / `em_datacenter` / `tx` / `em_push2` / `csindex` / `legulegu`）、`state`（`CLOSED\|OPEN\|HALF_OPEN`）及 `cooldown_remaining_sec`。 |
+| `GET /api/v1/sync/status` | 查询同步水位、任务与熔断状态 | 返回 `{ market_latest_trade_date, breakers, recent_failures, running_jobs, recent_completed, scheduled_jobs }`：`breakers` 含 6 域名桶状态与冷却秒数；`running_jobs` 含 `{ target_key, asset_name, data_type, provider, status(RUNNING\|IDLE), elapsed_sec }`；`recent_failures` 含 `{ asset_name, cooldown_remaining_sec, retry_count, error_message }`；另附 `recent_completed`（近期完成水位）与 APScheduler `scheduled_jobs` 下次触发时间。 |
+| `GET /api/v1/sync/logs` | 检索已脱敏结构化运维日志 | Query：`stream`（`app\|error`，默认 `app`）、`level`（`ALL\|INFO\|WARNING\|ERROR`）、`category`（`ALL\|sync\|provider\|breaker\|http\|scheduler`）、`exclude_routine_http`（默认 `true`，屏蔽常规探活与短耗时请求噪声）、`q`（匹配 `event/msg/trace_id/fields`）、`limit`（`1..300`，默认 `100`）。倒序返回 `{ stream, items: LogEntryDTO[], total_scanned, truncated }`。 |
 | `POST /api/v1/sync/breakers/{domain}/reset` | 手动重置指定域名熔断器 | 立即将指定域名桶恢复为 `CLOSED` 并清空连续失败计数，供 `/data-ops` 运维使用；未知域名返 `404 BREAKER_DOMAIN_NOT_FOUND`。 |
 
 ---

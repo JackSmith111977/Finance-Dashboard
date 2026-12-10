@@ -91,7 +91,7 @@
 | **分段胶囊滑块**（年报/季报/TTM、复权切换） | 滑块位移 `220ms var(--ease-out-expo)` | 弹性过冲（Bounce） |
 | **表格行 / 卡片悬停** | 背景/边框色过渡 `150ms var(--ease-out-expo)` | `translateY` 上跳位移 |
 | **抽屉 / 弹窗** | 透明度 + 轻量位移 `380ms var(--ease-out-expo)` | 遮挡核心操作流的全屏过场 |
-| **异步拉取 / 刷新** | 低对比骨架屏；数值更新后单元格 `400ms` 浅底提示 | 全屏阻断式 Loading |
+| **异步加载与刷新（分层反馈）** | ① 顶部双轨渐变滑行条（`TopLoadingBar`）；② 图表与分位带保留外框并居中展示环形圆圈（`LoadingSpinnerRing`）；③ 表格单元格与缩略槽使用行内微型圆圈（`InlineSpinner`）；④ 后端 `SYNCING` 态展示呼吸胶囊（`SyncStatusPill`）；⑤ 低对比骨架（`ShimmerBlock`）配合 `150ms` 防闪烁延迟挂载（`useDelayedLoading`） | 全屏阻断式 Loading、硬卡顿假进度条 |
 | **无障碍兜底** | `@media (prefers-reduced-motion: reduce)` 禁用非必要动画 | — |
 
 ---
@@ -177,7 +177,8 @@ export interface SkinDefinition {
 |---|---|
 | `web/src/app/layout.tsx` | 引入本地可变字体 `@fontsource-variable/inter-tight` 与 `@fontsource-variable/jetbrains-mono` |
 | `web/src/styles/skins/` | 新建 `types.ts`、`studio-minimal.ts` 与 `theme-resolver.ts` |
-| `web/src/app/globals.css` | 对齐默认皮肤双模式变量、玻璃态、发丝边框与 `--ease-out-expo` |
+| `web/src/app/globals.css` | 对齐默认皮肤双模式变量、玻璃态、发丝边框、`--ease-out-expo` 与双轨丝滑加载 keyframes |
+| `web/src/components/ui/loading-feedback.tsx` | 封装 `TopLoadingBar`、`LoadingSpinnerRing`、`InlineSpinner`、`SyncStatusPill`、`ShimmerBlock` 与防闪烁 `useDelayedLoading` |
 | `web/src/stores/use-preferences-store.ts` | 扩展 `skinId`、`customOverrides` 与 `fontPreset` 状态 |
 | `web/src/components/providers/app-providers.tsx` | 调用 `ThemeResolver` 动态同步全站 CSS Variables 至 `<html>` |
 | `web/src/lib/charts/use-chart-theme.ts` | 封装 ECharts / KLineChart 统一主题桥接 Hook |
