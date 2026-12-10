@@ -8,6 +8,7 @@ from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # NOTE: 后端运行目录通常位于 apps/finance-dashboard/api，因此同时兼容上层根目录与当前目录的 .env
+_API_ROOT = Path(__file__).resolve().parents[2]
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -25,6 +26,10 @@ class Settings(BaseSettings):
     env: str = "development"
     api_port: int = 8000
     database_url: str = "postgresql+psycopg://finance:change_me@localhost:5432/finance_dashboard"
+    log_level: str = "INFO"
+    log_dir: Path = _API_ROOT / "logs"
+    slow_request_threshold_ms: int = 1000
+    default_user_id: str = "default"
 
 
 settings = Settings()

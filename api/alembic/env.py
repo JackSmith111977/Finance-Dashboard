@@ -2,9 +2,12 @@
 
 from logging.config import fileConfig
 
+from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-from alembic import context
+import app.modules.assets  # noqa: F401
+import app.modules.market  # noqa: F401
+import app.modules.watchlist  # noqa: F401
 from app.core.config import settings
 from app.core.database import Base
 
