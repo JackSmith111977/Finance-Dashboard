@@ -2,7 +2,7 @@
 
 import { ArrowLeft, BellRing, FileSpreadsheet, Layers, NotebookPen } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import type { SegmentedOption } from "@/components/ui/segmented-control";
 import { cn } from "@/lib/utils";
@@ -12,6 +12,7 @@ import {
   buildWatchlistRow,
   DEMO_METRIC_CATALOG,
   findAssetSeed,
+  generateDemoDailyBars,
   type TradeRecord,
 } from "../mock-data";
 import { useWatchlistDemoStore } from "../use-watchlist-demo-store";
@@ -57,6 +58,10 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
   });
 
   const seed = findAssetSeed(assetId);
+  const unadjustedDailyBars = useMemo(
+    () => (seed ? generateDemoDailyBars(seed, "none") : []),
+    [seed],
+  );
   if (!seed) {
     return (
       <div className="surface-card space-y-4 p-8 text-center">
@@ -121,6 +126,12 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
     });
   };
 
+  const handleQuickAddFromChart = (presetDate: string, presetPrice: string) => {
+    const unadjBar = unadjustedDailyBars.find((bar) => bar.trade_date === presetDate);
+    const resolvedPrice = unadjBar ? unadjBar.close.toFixed(isEtf ? 3 : 2) : presetPrice;
+    openNewTradeModal(presetDate, resolvedPrice);
+  };
+
   const renderMarketSection = (
     <div className="space-y-4">
       <InteractiveMarketChart
@@ -128,7 +139,7 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
         targetBuyPrice={meta.target_buy_price}
         targetSellPrice={meta.target_sell_price}
         trades={assetTrades}
-        onQuickAddTrade={(presetDate, presetPrice) => openNewTradeModal(presetDate, presetPrice)}
+        onQuickAddTrade={handleQuickAddFromChart}
         onEditTrade={(record) => setTradeModal({ open: true, editing: record })}
         onDeleteTrade={(tradeId) => deleteTradeRecord(assetId, tradeId)}
       />
@@ -347,6 +358,7 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
         <TradeRecordModal
           key={tradeModal.editing?.id ?? `${tradeModal.presetDate ?? "new"}`}
           asset={asset}
+          dailyBars={unadjustedDailyBars}
           defaultDate={quote.trade_date}
           defaultPrice={String(Number(quote.close))}
           editingRecord={tradeModal.editing}

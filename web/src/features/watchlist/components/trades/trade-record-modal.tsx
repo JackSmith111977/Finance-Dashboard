@@ -1,15 +1,22 @@
 "use client";
 
-import { X } from "lucide-react";
-import { useState } from "react";
+import { AlertTriangle, X } from "lucide-react";
+import { useMemo, useState } from "react";
 
 import { cn } from "@/lib/utils";
 
-import type { AssetSummary, TradeRecord, TradeSide } from "../../mock-data";
+import type { AssetSummary, KlineBar, TradeRecord, TradeSide } from "../../mock-data";
 import type { TradeRecordInput } from "../../use-watchlist-demo-store";
+import {
+  evaluateTradePrice,
+  getBarEstimatedAvgPrice,
+  getLocalTodayDate,
+  getLotSizeHint,
+} from "./trade-validation";
 
 interface TradeRecordModalProps {
   asset: AssetSummary;
+  dailyBars: KlineBar[];
   defaultDate: string;
   defaultPrice: string;
   editingRecord: TradeRecord | null;
@@ -20,10 +27,11 @@ interface TradeRecordModalProps {
 }
 
 /**
- * 新增或编辑单笔买卖记录弹窗（价格固定按原始未复权成交价口径校验与保存）。
+ * 新增或编辑单笔买卖记录弹窗（基于当日未复权日线 [low, high] 执行方案 1 分层约束）。
  */
 export function TradeRecordModal({
   asset,
+  dailyBars,
   defaultDate,
   defaultPrice,
   editingRecord,
@@ -32,6 +40,13 @@ export function TradeRecordModal({
   onClose,
   onSave,
 }: TradeRecordModalProps) {
+  const decimals = asset.asset_type === "ETF" ? 3 : 2;
+  const maxDate = useMemo(() => getLocalTodayDate(), []);
+  const dailyBarMap = useMemo(
+    () => new Map(dailyBars.map((bar) => [bar.trade_date, bar])),
+    [dailyBars],
+  );
+
   const [side, setSide] = useState<TradeSide>(editingRecord?.side ?? "BUY");
   const [tradeDate, setTradeDate] = useState(
     editingRecord?.trade_date ?? presetDate ?? defaultDate,
@@ -42,18 +57,44 @@ export function TradeRecordModal({
   const [quantity, setQuantity] = useState(editingRecord?.quantity ?? "");
   const [fee, setFee] = useState(editingRecord?.fee ?? "");
   const [note, setNote] = useState(editingRecord?.note ?? "");
+  const [confirmOutOfRange, setConfirmOutOfRange] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const validation = useMemo(
+    () =>
+      evaluateTradePrice({
+        dateVal: tradeDate,
+        priceStr: price,
+        dailyBarMap,
+        maxDate,
+        decimals,
+      }),
+    [dailyBarMap, decimals, maxDate, price, tradeDate],
+  );
+  const lotHint = getLotSizeHint(asset.asset_type, side, quantity);
+  const refBar = validation.bar;
+
+  const applyQuickPrice = (val: number) => {
+    setPrice(val.toFixed(decimals));
+    setConfirmOutOfRange(false);
+    setErrorMsg(null);
+  };
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    const dateVal = tradeDate.trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateVal)) {
-      setErrorMsg("请选择有效的交易日期（YYYY-MM-DD）");
+    if (validation.level === "HARD_BLOCK") {
+      setErrorMsg(validation.message);
       return;
     }
+
     const priceNum = Number(price);
     if (!price.trim() || !Number.isFinite(priceNum) || priceNum <= 0) {
       setErrorMsg("成交价必须为大于 0 的有效数字");
+      return;
+    }
+
+    if (validation.level === "SOFT_WARN" && !confirmOutOfRange) {
+      setErrorMsg("当前价格超出当日未复权区间，请先勾选下方特殊成交价二次确认后再保存");
       return;
     }
 
@@ -78,7 +119,7 @@ export function TradeRecordModal({
     onSave(
       {
         side,
-        trade_date: dateVal,
+        trade_date: tradeDate.trim(),
         price: priceNum.toFixed(4),
         quantity: qtyTrimmed ? String(Number(qtyTrimmed)) : null,
         fee: feeTrimmed ? Number(feeTrimmed).toFixed(2) : null,
@@ -95,7 +136,7 @@ export function TradeRecordModal({
       <form
         onSubmit={handleSubmit}
         style={{ boxShadow: "var(--shadow-floating)" }}
-        className="relative z-10 w-full max-w-md rounded-2xl border border-[var(--hairline)] bg-[var(--surface-elevated)] p-5 text-xs"
+        className="relative z-10 max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[var(--hairline)] bg-[var(--surface-elevated)] p-5 text-xs"
       >
         <div className="flex items-center justify-between border-b border-[var(--hairline)] pb-3">
           <div>
@@ -159,8 +200,13 @@ export function TradeRecordModal({
               </label>
               <input
                 type="date"
+                max={maxDate}
                 value={tradeDate}
-                onChange={(e) => setTradeDate(e.target.value)}
+                onChange={(e) => {
+                  setTradeDate(e.target.value);
+                  setConfirmOutOfRange(false);
+                  setErrorMsg(null);
+                }}
                 className="num-tabular w-full rounded-xl border border-[var(--hairline)] bg-[var(--surface)] px-3 py-2 text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                 required
               />
@@ -174,7 +220,11 @@ export function TradeRecordModal({
                 step="any"
                 min="0"
                 value={price}
-                onChange={(e) => setPrice(e.target.value)}
+                onChange={(e) => {
+                  setPrice(e.target.value);
+                  setConfirmOutOfRange(false);
+                  setErrorMsg(null);
+                }}
                 placeholder="例如 1498.20"
                 className="num-tabular w-full rounded-xl border border-[var(--hairline)] bg-[var(--surface)] px-3 py-2 text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                 required
@@ -182,9 +232,71 @@ export function TradeRecordModal({
             </div>
           </div>
 
-          <p className="rounded-lg bg-[var(--surface-muted)]/75 px-3 py-1.5 text-[11px] text-[var(--text-muted)]">
-            请录入真实成交时的未复权价格；切换前/后复权看图时，徽章仍精准锚定对应交易日柱位。
-          </p>
+          {refBar ? (
+            <div className="rounded-xl border border-[var(--hairline)] bg-[var(--surface-muted)]/60 px-3 py-2 text-[11px]">
+              <div className="num-tabular flex flex-wrap items-center justify-between gap-1 text-[var(--text-secondary)]">
+                <span>
+                  当日未复权区间：
+                  <strong className="text-[var(--text-primary)]">
+                    {refBar.low.toFixed(decimals)} ~ {refBar.high.toFixed(decimals)}
+                  </strong>
+                </span>
+                <span className="text-[var(--text-muted)]">
+                  开 {refBar.open.toFixed(decimals)} / 收 {refBar.close.toFixed(decimals)}
+                </span>
+              </div>
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] text-[var(--text-muted)]">快捷填入：</span>
+                {[
+                  { label: "开盘", val: refBar.open },
+                  { label: "收盘", val: refBar.close },
+                  { label: "均价", val: getBarEstimatedAvgPrice(refBar) },
+                ].map((quick) => (
+                  <button
+                    key={quick.label}
+                    type="button"
+                    onClick={() => applyQuickPrice(quick.val)}
+                    className="num-tabular rounded-md border border-[var(--hairline)] bg-[var(--surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] hover:border-[var(--border)] hover:text-[var(--text-primary)]"
+                  >
+                    {quick.label} {quick.val.toFixed(decimals)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <p className="rounded-lg bg-[var(--surface-muted)]/75 px-3 py-1.5 text-[11px] text-[var(--text-muted)]">
+              {validation.level === "NO_BAR" && validation.message
+                ? validation.message
+                : "请录入真实成交时的未复权价格；切换前/后复权看图时，徽章仍精准锚定对应交易日柱位。"}
+            </p>
+          )}
+
+          {validation.level === "SOFT_WARN" && validation.message ? (
+            <div className="space-y-2 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-[11px] text-amber-800 dark:text-amber-300">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>{validation.message}</span>
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 font-medium">
+                <input
+                  type="checkbox"
+                  checked={confirmOutOfRange}
+                  onChange={(e) => {
+                    setConfirmOutOfRange(e.target.checked);
+                    setErrorMsg(null);
+                  }}
+                  className="h-3.5 w-3.5 rounded accent-amber-600"
+                />
+                <span>确认按特殊成交价录入（大宗交易 / 中签 / 成本调整）</span>
+              </label>
+            </div>
+          ) : null}
+
+          {validation.level === "HARD_BLOCK" && validation.message ? (
+            <div className="rounded-xl border border-rose-500/35 bg-rose-500/12 px-3 py-2 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+              {validation.message}
+            </div>
+          ) : null}
 
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -217,6 +329,8 @@ export function TradeRecordModal({
             </div>
           </div>
 
+          {lotHint ? <p className="text-[11px] text-[var(--text-muted)]">{lotHint}</p> : null}
+
           <div>
             <label className="mb-1 block font-medium text-[var(--text-secondary)]">
               操作备注（选填，最多 500 字）
@@ -231,7 +345,7 @@ export function TradeRecordModal({
             />
           </div>
 
-          {errorMsg ? (
+          {errorMsg && validation.level !== "HARD_BLOCK" ? (
             <div className="rounded-xl bg-rose-500/12 px-3 py-2 text-[11px] font-medium text-rose-600 dark:text-rose-400">
               {errorMsg}
             </div>
@@ -248,7 +362,8 @@ export function TradeRecordModal({
           </button>
           <button
             type="submit"
-            className="rounded-xl bg-[var(--accent)] px-4 py-1.5 font-medium text-[var(--accent-foreground)] transition-opacity hover:opacity-90"
+            disabled={validation.level === "HARD_BLOCK"}
+            className="rounded-xl bg-[var(--accent)] px-4 py-1.5 font-medium text-[var(--accent-foreground)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
           >
             {editingRecord ? "保存修改" : "保存记录"}
           </button>
