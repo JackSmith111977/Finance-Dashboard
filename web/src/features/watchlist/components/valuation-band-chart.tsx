@@ -2,8 +2,10 @@
 
 import { useMemo, useState } from "react";
 
+import { LoadingSpinnerRing, TopLoadingBar } from "@/components/ui/loading-feedback";
 import { SegmentedControl, type SegmentedOption } from "@/components/ui/segmented-control";
 import { useChartTheme } from "@/lib/charts/use-chart-theme";
+import { cn } from "@/lib/utils";
 
 import { formatDecimal, formatPercentile, getValuationZoneMeta } from "../format";
 import {
@@ -34,6 +36,9 @@ interface ValuationBandChartProps {
     pbBaseRange?: [number, number];
   };
   externalPoints?: ValuationPoint[] | null;
+  isLiveApi?: boolean;
+  isLoading?: boolean;
+  isSyncing?: boolean;
 }
 
 function filterPointsByWindow(
@@ -71,17 +76,26 @@ function resolveZone(pct: number): ValuationZone {
  *
  * 按 data-sync.md 真实边界标注有效起始年份（自 2018-01 逐日估值）。
  */
-export function ValuationBandChart({ seed, externalPoints }: ValuationBandChartProps) {
+export function ValuationBandChart({
+  seed,
+  externalPoints,
+  isLiveApi = false,
+  isLoading = false,
+  isSyncing = false,
+}: ValuationBandChartProps) {
   const chartTheme = useChartTheme();
   const [windowType, setWindowType] = useState<ValuationWindow>("5Y");
   const [metricKey, setMetricKey] = useState<ValuationMetricKey>("pe_ttm");
 
   const points = useMemo(() => {
+    if (isLiveApi) {
+      return filterPointsByWindow(externalPoints ?? [], windowType);
+    }
     if (externalPoints && externalPoints.length > 0) {
       return filterPointsByWindow(externalPoints, windowType);
     }
     return generateDemoValuationHistory(seed, windowType);
-  }, [externalPoints, seed, windowType]);
+  }, [externalPoints, isLiveApi, seed, windowType]);
 
   const series = useMemo(() => {
     const valid = points
@@ -112,7 +126,81 @@ export function ValuationBandChart({ seed, externalPoints }: ValuationBandChartP
     };
   }, [metricKey, points]);
 
-  if (!series) return null;
+  const showSpinner = isLiveApi && (isLoading || (isSyncing && !series));
+
+  if (!series) {
+    return (
+      <div className="surface-card relative flex h-full flex-col justify-between p-5">
+        <TopLoadingBar active={Boolean(isLoading || isSyncing)} />
+
+        <div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-[15px] font-semibold">历史估值分位带</h2>
+              <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                {showSpinner
+                  ? "正在同步并计算自 2018 年起逐日估值历史样本..."
+                  : "暂未积累到足够的日度历史估值样本，完成历史同步后将自动绘制"}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <SegmentedControl
+                size="sm"
+                options={METRIC_OPTIONS}
+                value={metricKey}
+                onChange={setMetricKey}
+              />
+              <SegmentedControl
+                size="sm"
+                options={WINDOW_OPTIONS}
+                value={windowType}
+                onChange={setWindowType}
+              />
+            </div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-3 gap-3 rounded-lg border border-[var(--hairline)] bg-[var(--surface-muted)] p-3">
+            <div>
+              <div className="text-[11px] text-[var(--text-muted)]">
+                当前 {metricKey === "pe_ttm" ? "PE-TTM" : "PB"}
+              </div>
+              <div className="num-tabular mt-0.5 text-lg font-semibold text-[var(--text-muted)]">
+                --
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-[var(--text-muted)]">窗口历史分位</div>
+              <div className="num-tabular mt-0.5 text-lg font-semibold text-[var(--text-muted)]">
+                --
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-[var(--text-muted)]">低估 / 中位 / 高估线</div>
+              <div className="num-tabular mt-1 text-xs text-[var(--text-muted)]">-- / -- / --</div>
+            </div>
+          </div>
+        </div>
+
+        <div className="relative mt-3 flex aspect-[540/210] w-full items-center justify-center rounded-xl border border-[var(--hairline)] bg-[var(--surface-muted)]/20">
+          <div
+            className="pointer-events-none absolute inset-x-4 top-5 bottom-6 flex flex-col justify-between opacity-45"
+            aria-hidden="true"
+          >
+            <div className="border-t border-dashed border-amber-500/50" />
+            <div className="border-t border-dashed border-[var(--hairline)]" />
+            <div className="border-t border-dashed border-emerald-500/50" />
+          </div>
+          {showSpinner ? (
+            <LoadingSpinnerRing label="正在加载历史估值分位..." />
+          ) : (
+            <span className="px-4 text-center text-xs text-[var(--text-muted)]">
+              暂无可用的历史 {metricKey === "pe_ttm" ? "PE(TTM)" : "PB"} 样本数据
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   const zoneMeta = getValuationZoneMeta(series.zone);
   const svgW = 540;
@@ -141,7 +229,9 @@ export function ValuationBandChart({ seed, externalPoints }: ValuationBandChartP
   const lastPt = series.valid[series.valid.length - 1];
 
   return (
-    <div className="surface-card flex flex-col justify-between p-5">
+    <div className="surface-card relative flex flex-col justify-between p-5">
+      <TopLoadingBar active={Boolean(isLoading || isSyncing)} />
+
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -202,7 +292,9 @@ export function ValuationBandChart({ seed, externalPoints }: ValuationBandChartP
       </div>
 
       {/* SVG 分位趋势图 */}
-      <div className="mt-3">
+      <div
+        className={cn("relative mt-3 transition-opacity duration-150", isLoading && "opacity-55")}
+      >
         <svg viewBox={`0 0 ${svgW} ${svgH}`} className="h-auto w-full overflow-visible">
           {/* 低估区间浅绿带 (<20%) */}
           <rect
@@ -281,6 +373,11 @@ export function ValuationBandChart({ seed, externalPoints }: ValuationBandChartP
             {lastPt.date}
           </text>
         </svg>
+        {isLoading ? (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <LoadingSpinnerRing size="sm" label="" />
+          </div>
+        ) : null}
       </div>
     </div>
   );

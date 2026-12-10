@@ -327,6 +327,7 @@ def test_sync_ops_and_trade_records_three_layer_validation() -> None:
             "/api/v1/watchlist/query",
             "/api/v1/sync/trigger",
             "/api/v1/sync/status",
+            "/api/v1/sync/logs",
             "/api/v1/sync/breakers/{domain}/reset",
             "/api/v1/assets/{asset_id}/trades",
             "/api/v1/trades/{trade_id}",
@@ -334,4 +335,305 @@ def test_sync_ops_and_trade_records_three_layer_validation() -> None:
         assert expected_paths <= openapi_paths
     finally:
         breaker_registry.reset_domain("sina")
+        db.close()
+
+
+def test_sync_status_tasks_and_logs_viewer_endpoints(tmp_path, monkeypatch) -> None:
+    """校验数据中心增强契约：进行中/失败冷却/最近完成/调度任务，以及日志降噪与关键字检索。"""
+    import json
+
+    from app.core.config import settings
+
+    db = create_sqlite_test_session()
+    try:
+        _seed_market_data(db)
+        now = datetime.now(UTC)
+        db.add_all(
+            [
+                SyncState(
+                    target_key="600519.SSE",
+                    data_type="DAILY_QUOTE",
+                    provider="akshare",
+                    status="RUNNING",
+                    retry_count=0,
+                    last_attempt_at=now - timedelta(seconds=12),
+                ),
+                SyncState(
+                    target_key="000001.SSE",
+                    data_type="DAILY_QUOTE",
+                    provider="akshare",
+                    status="SUCCESS",
+                    retry_count=0,
+                    watermark_date=date(2026, 3, 4),
+                    last_attempt_at=now - timedelta(minutes=2),
+                    last_success_at=now - timedelta(minutes=2),
+                ),
+                SyncState(
+                    target_key="CN_ALL",
+                    data_type="ASSET_LIST",
+                    provider="akshare",
+                    status="FAILED",
+                    retry_count=1,
+                    last_attempt_at=now - timedelta(seconds=20),
+                    error_message="upstream 429",
+                ),
+            ]
+        )
+        db.commit()
+
+        log_dir = tmp_path / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        entries = [
+            {
+                "ts": "2026-12-10T10:00:01Z",
+                "level": "INFO",
+                "event": "http.request",
+                "trace_id": "req_noise",
+                "logger": "app.http",
+                "msg": "GET /api/v1/health -> 200 (2ms)",
+                "fields": {"status_code": 200},
+            },
+            {
+                "ts": "2026-12-10T10:00:02Z",
+                "level": "INFO",
+                "event": "sync.job.finish",
+                "trace_id": "req_sync1",
+                "logger": "app.sync.executor",
+                "msg": "完成关注池批量同步",
+                "fields": {"scope": "WATCHED_POOL", "synced_assets": 3},
+            },
+            {
+                "ts": "2026-12-10T10:00:03Z",
+                "level": "WARNING",
+                "event": "sync.asset.failed",
+                "trace_id": "req_fail1",
+                "logger": "app.sync.executor",
+                "msg": "标的日线同步失败: 600036.SSE",
+                "fields": {"asset_id": "600036.SSE", "retry_count": 1},
+            },
+        ]
+        (log_dir / "app.jsonl").write_text(
+            "\n".join(json.dumps(e, ensure_ascii=False) for e in entries) + "\n",
+            encoding="utf-8",
+        )
+        (log_dir / "error.jsonl").write_text(
+            json.dumps(entries[2], ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(settings, "log_dir", log_dir)
+
+        app = build_test_app_with_db(db)
+
+        status_resp = asgi_request(app, "GET", "/api/v1/sync/status")
+        assert status_resp.status_code == 200
+        st = status_resp.json()
+        assert len(st["running_jobs"]) == 1
+        assert st["running_jobs"][0]["asset_name"] == "贵州茅台"
+        assert st["running_jobs"][0]["status"] == "RUNNING"
+        assert st["running_jobs"][0]["elapsed_sec"] >= 11
+
+        assert len(st["recent_failures"]) == 1
+        assert st["recent_failures"][0]["asset_name"] == "全市场标的清单"
+        assert st["recent_failures"][0]["cooldown_remaining_sec"] > 0
+
+        assert len(st["recent_completed"]) == 1
+        assert st["recent_completed"][0]["target_key"] == "000001.SSE"
+        assert st["recent_completed"][0]["asset_name"] == "上证指数"
+        assert isinstance(st["scheduled_jobs"], list)
+
+        # 默认屏蔽常规 http.request，按时间倒序仅返回 sync.*
+        logs_default = asgi_request(app, "GET", "/api/v1/sync/logs")
+        assert logs_default.status_code == 200
+        items_default = logs_default.json()["items"]
+        assert [i["event"] for i in items_default] == ["sync.asset.failed", "sync.job.finish"]
+
+        # 开启常规 HTTP 日志并用 trace_id 精准搜索
+        logs_trace = asgi_request(
+            app,
+            "GET",
+            "/api/v1/sync/logs?exclude_routine_http=false&q=req_noise",
+        )
+        assert logs_trace.status_code == 200
+        assert [i["event"] for i in logs_trace.json()["items"]] == ["http.request"]
+
+        # 读取 error 流并按关键字筛选
+        logs_err = asgi_request(app, "GET", "/api/v1/sync/logs?stream=error&q=600036.SSE")
+        assert logs_err.status_code == 200
+        assert len(logs_err.json()["items"]) == 1
+        assert logs_err.json()["items"][0]["fields"]["asset_id"] == "600036.SSE"
+    finally:
+        db.close()
+
+
+def test_kline_lru_cache_hit_and_fingerprint_invalidation(monkeypatch) -> None:
+    """相同数据指纹下重复查询 K 线直接命中 LRU；新日线写入导致指纹变更后自动失效刷新。"""
+    from app.modules.market import service as market_service
+
+    market_service.clear_kline_cache()
+    db = create_sqlite_test_session()
+    try:
+        _seed_market_data(db)
+        app = build_test_app_with_db(db)
+
+        first = asgi_request(
+            app, "GET", "/api/v1/market/assets/600519.SSE/kline?period=1D&adjust=qfq"
+        )
+        assert first.status_code == 200
+        assert len(first.json()["bars"]) == 3
+
+        # 验证二次查询命中 LRU（不再执行复权计算函数）
+        monkeypatch.setattr(
+            market_service,
+            "adjust_daily_quotes",
+            lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("should hit LRU cache")),
+        )
+        second = asgi_request(
+            app, "GET", "/api/v1/market/assets/600519.SSE/kline?period=1D&adjust=qfq"
+        )
+        assert second.status_code == 200
+        assert len(second.json()["bars"]) == 3
+
+        # 写入一条新交易日数据并恢复 adjust_daily_quotes：指纹改变后必须穿透缓存重新计算
+        monkeypatch.undo()
+        db.add(
+            DailyQuote(
+                asset_id="600519.SSE",
+                trade_date=date(2026, 3, 5),
+                open=Decimal("21.00"),
+                high=Decimal("22.00"),
+                low=Decimal("20.50"),
+                close=Decimal("21.50"),
+                prev_close=Decimal("20.00"),
+                change_pct=Decimal("0.0750"),
+                volume=Decimal("10000"),
+                amount=Decimal("215000"),
+                adj_factor=Decimal("2.000000"),
+            )
+        )
+        db.commit()
+
+        third = asgi_request(
+            app, "GET", "/api/v1/market/assets/600519.SSE/kline?period=1D&adjust=qfq"
+        )
+        assert third.status_code == 200
+        assert len(third.json()["bars"]) == 4
+    finally:
+        market_service.clear_kline_cache()
+        db.close()
+
+
+def test_market_overview_snapshot_and_watchlist_missing_change_pct_fallback() -> None:
+    """校验大盘快照、指数昨收推导及自选缺失 change_pct 时的动态推导与排序。"""
+    from app.modules.watchlist.models import Watchlist, WatchlistItem
+    from app.plugins.providers import MARKET_OVERVIEW_CACHE_KEY
+
+    db = create_sqlite_test_session()
+    intraday_cache.clear()
+    try:
+        idx = Asset(
+            asset_id="000001.SSE",
+            market="CN",
+            exchange="SSE",
+            symbol="000001",
+            name="上证指数",
+            asset_type="INDEX",
+            is_active=True,
+        )
+        stk = Asset(
+            asset_id="600036.SSE",
+            market="CN",
+            exchange="SSE",
+            symbol="600036",
+            name="招商银行",
+            asset_type="STOCK",
+            is_active=True,
+        )
+        db.add_all([idx, stk])
+        db.add_all(
+            [
+                DailyQuote(
+                    asset_id="000001.SSE",
+                    trade_date=date(2026, 12, 9),
+                    open=Decimal("3630.00"),
+                    high=Decimal("3640.00"),
+                    low=Decimal("3620.00"),
+                    close=Decimal("3635.07"),
+                    adj_factor=Decimal("1.000000"),
+                ),
+                DailyQuote(
+                    asset_id="000001.SSE",
+                    trade_date=date(2026, 12, 10),
+                    open=Decimal("3646.83"),
+                    high=Decimal("3679.27"),
+                    low=Decimal("3628.20"),
+                    close=Decimal("3652.71"),
+                    prev_close=None,
+                    change_pct=None,
+                    adj_factor=Decimal("1.000000"),
+                ),
+                DailyQuote(
+                    asset_id="600036.SSE",
+                    trade_date=date(2026, 12, 9),
+                    open=Decimal("40.00"),
+                    high=Decimal("40.50"),
+                    low=Decimal("39.80"),
+                    close=Decimal("40.00"),
+                    adj_factor=Decimal("1.000000"),
+                ),
+                DailyQuote(
+                    asset_id="600036.SSE",
+                    trade_date=date(2026, 12, 10),
+                    open=Decimal("40.20"),
+                    high=Decimal("41.40"),
+                    low=Decimal("40.10"),
+                    close=Decimal("41.20"),
+                    prev_close=None,
+                    change_pct=None,
+                    amount=Decimal("2500000000"),
+                    adj_factor=Decimal("1.000000"),
+                ),
+            ]
+        )
+        wl = Watchlist(user_id="default", name="默认自选", is_default=True, sort_order=0)
+        db.add(wl)
+        db.flush()
+        db.add(WatchlistItem(user_id="default", watchlist_id=wl.id, asset_id="600036.SSE"))
+        db.commit()
+
+        intraday_cache.set(
+            MARKET_OVERVIEW_CACHE_KEY,
+            [
+                {
+                    "up_count": 4362,
+                    "flat_count": 113,
+                    "down_count": 747,
+                    "total_amount": Decimal("1667275900000.0000"),
+                    "as_of_date": "2026-12-10",
+                }
+            ],
+        )
+
+        app = build_test_app_with_db(db)
+
+        ov = asgi_request(app, "GET", "/api/v1/market/overview")
+        assert ov.status_code == 200
+        ov_data = ov.json()
+        assert ov_data["breadth"] == {"up_count": 4362, "flat_count": 113, "down_count": 747}
+        assert Decimal(ov_data["total_amount"]) == Decimal("1667275900000.0000")
+        assert ov_data["indices"][0]["quote"]["prev_close"] == "3635.0700"
+        assert ov_data["indices"][0]["quote"]["change_pct"] == "0.004853"
+
+        wq = asgi_request(
+            app,
+            "POST",
+            "/api/v1/watchlist/query",
+            json_body={"watchlist_id": wl.id, "sort_by": "change_pct", "sort_order": "desc"},
+        )
+        assert wq.status_code == 200
+        items = wq.json()["items"]
+        assert len(items) == 1
+        assert items[0]["quote"]["prev_close"] == "40.0000"
+        assert items[0]["quote"]["change_pct"] == "0.030000"
+    finally:
+        intraday_cache.clear()
         db.close()

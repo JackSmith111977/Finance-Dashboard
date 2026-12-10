@@ -5,8 +5,9 @@ from __future__ import annotations
 import importlib
 import logging
 from collections.abc import Mapping, Sequence
-from datetime import date
-from decimal import Decimal
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
 
 from app.core.logging import log_event
@@ -15,19 +16,25 @@ from app.modules.market.kline_engine import DailyQuoteRecord
 from app.plugins.providers.intraday_cache import IntradayCache, intraday_cache
 from app.plugins.providers.normalizers import (
     ONE,
+    PRICE_QUANT,
+    ZERO,
     align_adj_factors,
     compute_etf_adj_factors,
     compute_intraday_vwap,
     derive_cn_exchange,
     normalize_daily_quote_row,
+    normalize_market_activity_legu,
     normalize_sina_hfq_factors,
+    normalize_stock_valuation_row,
     parse_trade_date,
-    to_asset_id,
+    to_decimal,
+    to_pinyin_initials,
 )
 
 logger = logging.getLogger("app.providers.akshare")
 
 AssetTypeLiteral = Literal["STOCK", "ETF", "INDEX"]
+MARKET_OVERVIEW_CACHE_KEY = "CN_MARKET:OVERVIEW_SNAPSHOT"
 
 
 def _df_to_records(data: Any) -> list[dict[str, Any]]:
@@ -89,8 +96,28 @@ class AKShareProvider:
             error_class=err.category,
         )
 
+    @staticmethod
+    def _build_asset_list_item(
+        raw_code: Any,
+        raw_name: Any,
+        asset_type: AssetTypeLiteral,
+    ) -> dict[str, str]:
+        code_str = str(raw_code or "").strip()
+        name_str = str(raw_name or "").strip()
+        sina_symbol, exchange = derive_cn_exchange(code_str, asset_type)
+        symbol = sina_symbol[2:] if sina_symbol[:2] in {"sh", "sz", "bj"} else sina_symbol
+        return {
+            "asset_id": f"{symbol}.{exchange}",
+            "market": "CN",
+            "exchange": exchange,
+            "symbol": symbol,
+            "name": name_str or symbol,
+            "pinyin": to_pinyin_initials(name_str),
+            "asset_type": asset_type,
+        }
+
     def fetch_asset_list(self, asset_type: AssetTypeLiteral = "STOCK") -> list[dict[str, str]]:
-        """拉取全市场股票、ETF 或指数静态代码与名称清单。"""
+        """拉取全市场股票、ETF 或指数静态代码与名称清单（含拼音首字母与交易所）。"""
         ak = self._get_ak()
         if asset_type == "ETF":
             rows = self._breakers.execute(
@@ -100,11 +127,11 @@ class AKShareProvider:
                 data_type="asset_list_etf",
             )
             return [
-                {
-                    "asset_id": to_asset_id(str(r.get("代码") or r.get("symbol") or ""), "ETF"),
-                    "name": str(r.get("名称") or r.get("name") or "").strip(),
-                    "asset_type": "ETF",
-                }
+                self._build_asset_list_item(
+                    r.get("代码") or r.get("symbol"),
+                    r.get("名称") or r.get("name"),
+                    "ETF",
+                )
                 for r in rows
                 if r.get("代码") or r.get("symbol")
             ]
@@ -117,11 +144,11 @@ class AKShareProvider:
                 data_type="asset_list_index",
             )
             return [
-                {
-                    "asset_id": to_asset_id(str(r.get("代码") or r.get("symbol") or ""), "INDEX"),
-                    "name": str(r.get("名称") or r.get("name") or "").strip(),
-                    "asset_type": "INDEX",
-                }
+                self._build_asset_list_item(
+                    r.get("代码") or r.get("symbol"),
+                    r.get("名称") or r.get("name"),
+                    "INDEX",
+                )
                 for r in rows
                 if r.get("代码") or r.get("symbol")
             ]
@@ -133,11 +160,11 @@ class AKShareProvider:
             data_type="asset_list_stock",
         )
         return [
-            {
-                "asset_id": to_asset_id(str(r.get("code") or r.get("代码") or ""), "STOCK"),
-                "name": str(r.get("name") or r.get("名称") or "").strip(),
-                "asset_type": "STOCK",
-            }
+            self._build_asset_list_item(
+                r.get("code") or r.get("代码"),
+                r.get("name") or r.get("名称"),
+                "STOCK",
+            )
             for r in rows
             if r.get("code") or r.get("代码")
         ]
@@ -163,7 +190,7 @@ class AKShareProvider:
         raw_rows = self._breakers.execute(
             "sina",
             lambda: _df_to_records(
-                ak.stock_zh_a_daily(
+                ak.stock_zh_a_hist_sina(
                     symbol=sina_symbol,
                     start_date=compact_start,
                     end_date=compact_end,
@@ -176,7 +203,9 @@ class AKShareProvider:
         )
         factor_rows = self._breakers.execute(
             "sina",
-            lambda: _df_to_records(ak.stock_zh_a_daily(symbol=sina_symbol, adjust="hfq-factor")),
+            lambda: _df_to_records(
+                ak.stock_zh_a_hist_sina(symbol=sina_symbol, adjust="hfq-factor")
+            ),
             provider=self.provider_id,
             data_type="adj_factor_stock",
             asset_id=asset_id,
@@ -248,7 +277,7 @@ class AKShareProvider:
         raw_rows = self._breakers.execute(
             "em_push2",
             lambda: _df_to_records(
-                ak.stock_zh_a_hist(
+                ak.stock_zh_a_hist_em(
                     symbol=code,
                     period="daily",
                     start_date=_compact_date(start_date),
@@ -433,7 +462,7 @@ class AKShareProvider:
                 if asset_type == "ETF":
                     return _df_to_records(ak.fund_etf_hist_min_em(symbol=code, period="1"))
                 if asset_type == "INDEX":
-                    return _df_to_records(ak.index_zh_a_hist_min_em(symbol=code, period="1"))
+                    return _df_to_records(ak.index_zh_hist_min_em(symbol=code, period="1"))
                 return _df_to_records(ak.stock_zh_a_hist_min_em(symbol=code, period="1"))
 
             raw_rows = self._breakers.execute(
@@ -448,3 +477,187 @@ class AKShareProvider:
         if use_cache:
             self._cache.set(cache_key, normalized)
         return normalized
+
+    def fetch_stock_valuation(self, asset_id: str) -> list[dict[str, Any]]:
+        """拉取 A 股个股自 2018 年起逐日 PE(TTM)/PB/PS(TTM)/市值序列。"""
+        ak = self._get_ak()
+        code = asset_id.split(".", 1)[0]
+        raw_rows = self._breakers.execute(
+            "em_datacenter",
+            lambda: _df_to_records(ak.stock_value_em(symbol=code)),
+            provider=self.provider_id,
+            data_type="valuation_stock",
+            asset_id=asset_id,
+        )
+        cleaned: list[dict[str, Any]] = []
+        for row in raw_rows:
+            parsed = normalize_stock_valuation_row(row)
+            if parsed is not None:
+                cleaned.append(parsed)
+        cleaned.sort(key=lambda item: item["trade_date"])
+        return cleaned
+
+    @staticmethod
+    def _extract_index_amount_map(rows: Sequence[Mapping[str, Any]]) -> dict[date, Decimal]:
+        """提取指数日线响应中的 (trade_date -> amount) 映射。"""
+        result: dict[date, Decimal] = {}
+        for row in rows:
+            dt = parse_trade_date(row.get("date") or row.get("日期") or row.get("trade_date"))
+            amt = to_decimal(row.get("amount") or row.get("成交额"))
+            if dt is not None and amt is not None and amt >= ZERO:
+                result[dt] = amt
+        return result
+
+    def fetch_market_overview_snapshot(self, *, use_cache: bool = True) -> dict[str, Any]:
+        """并发抓取全市场涨平跌家数（乐咕）与两市总成交额（沪深指数），并按交易时段缓存。"""
+        if use_cache:
+            cached = self._cache.get(MARKET_OVERVIEW_CACHE_KEY)
+            if cached:
+                return dict(cached[0])
+
+        ak = self._get_ak()
+        today = date.today()
+        start_compact = (today - timedelta(days=15)).strftime("%Y%m%d")
+        end_compact = today.strftime("%Y%m%d")
+
+        def _fetch_breadth() -> dict[str, Any] | None:
+            raw = self._breakers.execute(
+                "legulegu",
+                lambda: _df_to_records(ak.stock_market_activity_legu()),
+                provider=self.provider_id,
+                data_type="market_breadth",
+            )
+            return normalize_market_activity_legu(raw)
+
+        def _fetch_index_amount(symbol: str, data_type: str) -> dict[date, Decimal]:
+            try:
+                raw = self._breakers.execute(
+                    "tx",
+                    lambda: _df_to_records(
+                        ak.stock_zh_a_hist_tx(
+                            symbol=symbol,
+                            start_date=start_compact,
+                            end_date=end_compact,
+                            adjust="",
+                        )
+                    ),
+                    provider=self.provider_id,
+                    data_type=data_type,
+                    asset_id=symbol,
+                )
+            except UpstreamError as tx_err:
+                self._log_fallback(
+                    domain="tx",
+                    data_type=data_type,
+                    asset_id=symbol,
+                    fallback_to="em_push2",
+                    err=tx_err,
+                )
+                raw = self._breakers.execute(
+                    "em_push2",
+                    lambda: _df_to_records(
+                        ak.index_zh_daily_em(
+                            symbol=symbol,
+                            start_date=start_compact,
+                            end_date=end_compact,
+                        )
+                    ),
+                    provider=self.provider_id,
+                    data_type=f"{data_type}_em",
+                    asset_id=symbol,
+                )
+            return self._extract_index_amount_map(raw)
+
+        breadth_data: dict[str, Any] | None = None
+        sh_amounts: dict[date, Decimal] = {}
+        sz_amounts: dict[date, Decimal] = {}
+        errors: list[Exception] = []
+
+        with ThreadPoolExecutor(max_workers=3, thread_name_prefix="mkt-overview") as pool:
+            fut_breadth = pool.submit(_fetch_breadth)
+            fut_sh = pool.submit(_fetch_index_amount, "sh000001", "market_turnover_sh")
+            fut_sz = pool.submit(_fetch_index_amount, "sz399001", "market_turnover_sz")
+
+            try:
+                breadth_data = fut_breadth.result()
+            except Exception as exc:  # noqa: BLE001
+                errors.append(exc)
+                log_event(
+                    logger,
+                    logging.WARNING,
+                    "market.overview.breadth_failed",
+                    f"全市场涨平跌获取失败: {exc}",
+                    provider=self.provider_id,
+                )
+
+            try:
+                sh_amounts = fut_sh.result()
+            except Exception as exc:  # noqa: BLE001
+                errors.append(exc)
+                log_event(
+                    logger,
+                    logging.WARNING,
+                    "market.overview.turnover_failed",
+                    f"上证成交额获取失败: {exc}",
+                    provider=self.provider_id,
+                    symbol="sh000001",
+                )
+
+            try:
+                sz_amounts = fut_sz.result()
+            except Exception as exc:  # noqa: BLE001
+                errors.append(exc)
+                log_event(
+                    logger,
+                    logging.WARNING,
+                    "market.overview.turnover_failed",
+                    f"深证成交额获取失败: {exc}",
+                    provider=self.provider_id,
+                    symbol="sz399001",
+                )
+
+        total_amount: Decimal | None = None
+        turnover_date: date | None = None
+        common_dates = set(sh_amounts.keys()) & set(sz_amounts.keys())
+        if common_dates:
+            turnover_date = max(common_dates)
+            total_amount = (sh_amounts[turnover_date] + sz_amounts[turnover_date]).quantize(
+                PRICE_QUANT, rounding=ROUND_HALF_UP
+            )
+        elif sh_amounts and sz_amounts:
+            sh_latest = max(sh_amounts.keys())
+            sz_latest = max(sz_amounts.keys())
+            turnover_date = max(sh_latest, sz_latest)
+            total_amount = (sh_amounts[sh_latest] + sz_amounts[sz_latest]).quantize(
+                PRICE_QUANT, rounding=ROUND_HALF_UP
+            )
+
+        if breadth_data is None and total_amount is None:
+            if errors and isinstance(errors[0], UpstreamError):
+                raise errors[0]
+            raise UpstreamError(
+                "TRANSIENT",
+                "legulegu",
+                f"全市场涨平跌与两市成交额均获取失败: {errors[0] if errors else 'empty'}",
+            )
+
+        as_of_date = (
+            breadth_data.get("as_of_date")
+            if breadth_data and breadth_data.get("as_of_date")
+            else (turnover_date.isoformat() if turnover_date is not None else None)
+        )
+        snapshot: dict[str, Any] = {
+            "up_count": breadth_data["up_count"] if breadth_data is not None else None,
+            "flat_count": breadth_data["flat_count"] if breadth_data is not None else None,
+            "down_count": breadth_data["down_count"] if breadth_data is not None else None,
+            "total_amount": total_amount,
+            "as_of_date": as_of_date,
+        }
+        if use_cache:
+            is_complete = breadth_data is not None and total_amount is not None
+            self._cache.set(
+                MARKET_OVERVIEW_CACHE_KEY,
+                [snapshot],
+                ttl_sec=None if is_complete else 60,
+            )
+        return snapshot

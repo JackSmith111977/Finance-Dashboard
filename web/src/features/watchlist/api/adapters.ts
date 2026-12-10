@@ -242,10 +242,14 @@ export function adaptWatchlistGroup(
   };
 }
 
-export function adaptWatchlistQueryRow(dto: ApiWatchlistQueryRow): {
+export interface AdaptedWatchlistRowItem {
   row: WatchlistRow;
   sparkline: number[];
-} {
+  hasQuote: boolean;
+  isSparklineLoading: boolean;
+}
+
+export function adaptWatchlistQueryRow(dto: ApiWatchlistQueryRow): AdaptedWatchlistRowItem {
   return {
     row: {
       asset: adaptAssetSummary(dto.asset),
@@ -255,11 +259,13 @@ export function adaptWatchlistQueryRow(dto: ApiWatchlistQueryRow): {
       triggered_alerts: adaptTriggeredAlerts(dto.triggered_alerts),
     },
     sparkline: (dto.sparkline ?? []).map((s) => Number(s)).filter((n) => Number.isFinite(n)),
+    hasQuote: Boolean(dto.quote),
+    isSparklineLoading: dto.sparkline === null || dto.sparkline === undefined,
   };
 }
 
 export function adaptWatchlistQueryResponse(resp: WatchlistQueryResponse): {
-  rows: Array<{ row: WatchlistRow; sparkline: number[] }>;
+  rows: AdaptedWatchlistRowItem[];
   freshness: FreshnessMeta;
 } {
   return {

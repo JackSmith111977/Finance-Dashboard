@@ -3,6 +3,7 @@
 import { ArrowDown, ArrowUp, ArrowUpDown, BellRing, SlidersHorizontal, Trash2 } from "lucide-react";
 import Link from "next/link";
 
+import { ShimmerBlock } from "@/components/ui/loading-feedback";
 import { cn } from "@/lib/utils";
 
 import { getAssetTypeLabel } from "../../format";
@@ -12,13 +13,21 @@ import type { AlertPopoverState } from "./triggered-alerts-popover";
 import { renderWatchlistCell, type WatchlistColumnDef } from "./watchlist-columns";
 
 interface WatchlistTableProps {
-  rows: Array<{ row: WatchlistRow; sparkline: number[] }>;
+  rows: Array<{
+    row: WatchlistRow;
+    sparkline: number[];
+    hasQuote?: boolean;
+    isSparklineLoading?: boolean;
+  }>;
   fittedColumns: WatchlistColumnDef[];
   enabledColumnsCount: number;
   sortBy: string;
   sortOrder: "asc" | "desc";
   activeGroupId: number | null;
   alertPopover: AlertPopoverState | null;
+  isLoading?: boolean;
+  isFetching?: boolean;
+  isSyncing?: boolean;
   onToggleSort: (colKey: string) => void;
   onToggleAlertPopover: (next: AlertPopoverState | null) => void;
   onOpenMetaDrawer: (assetId: string) => void;
@@ -36,11 +45,16 @@ export function WatchlistTable({
   sortOrder,
   activeGroupId,
   alertPopover,
+  isLoading = false,
+  isFetching = false,
+  isSyncing = false,
   onToggleSort,
   onToggleAlertPopover,
   onOpenMetaDrawer,
   onRemoveAsset,
 }: WatchlistTableProps) {
+  const showSkeleton = isLoading && rows.length === 0;
+  const showSoftDim = isFetching && rows.length > 0;
   return (
     <>
       <div className="w-full overflow-x-hidden">
@@ -86,8 +100,44 @@ export function WatchlistTable({
             </tr>
           </thead>
 
-          <tbody className="divide-y divide-[var(--hairline)]">
-            {rows.length === 0 ? (
+          <tbody
+            className={cn(
+              "divide-y divide-[var(--hairline)] transition-opacity duration-150",
+              showSoftDim && "opacity-70",
+            )}
+          >
+            {showSkeleton ? (
+              Array.from({ length: 6 }).map((_, rowIdx) => (
+                <tr key={rowIdx} style={{ minHeight: "var(--row-height)" }}>
+                  <td className="px-4 py-2.5">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <ShimmerBlock className="h-4 w-20" />
+                        <ShimmerBlock className="hidden h-3.5 w-8 sm:block" />
+                      </div>
+                      <ShimmerBlock className="h-3 w-14" />
+                    </div>
+                  </td>
+                  {fittedColumns.map((col) =>
+                    col.id === "sparkline" ? (
+                      <td key={col.id} className="px-2 py-2.5">
+                        <ShimmerBlock className="mx-auto h-5 w-16 rounded" />
+                      </td>
+                    ) : (
+                      <td key={col.id} className="px-2.5 py-2.5 text-right">
+                        <ShimmerBlock className="ml-auto h-3.5 w-14" />
+                      </td>
+                    ),
+                  )}
+                  <td className="px-3 py-2 text-right whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1.5">
+                      <ShimmerBlock className="h-7 w-7 rounded-full" />
+                      <ShimmerBlock className="h-7 w-7 rounded-full" />
+                    </div>
+                  </td>
+                </tr>
+              ))
+            ) : rows.length === 0 ? (
               <tr>
                 <td
                   colSpan={2 + fittedColumns.length}
@@ -97,7 +147,7 @@ export function WatchlistTable({
                 </td>
               </tr>
             ) : (
-              rows.map(({ row, sparkline }) => {
+              rows.map(({ row, sparkline, hasQuote, isSparklineLoading }) => {
                 const { asset, meta, triggered_alerts } = row;
 
                 return (
@@ -173,7 +223,14 @@ export function WatchlistTable({
                     </td>
 
                     {/* 2..N 按当前优先级顺序且适配空间预算的列 */}
-                    {fittedColumns.map((col) => renderWatchlistCell(col, row, sparkline))}
+                    {fittedColumns.map((col) =>
+                      renderWatchlistCell(col, row, sparkline, {
+                        hasQuote,
+                        isSparklineLoading: Boolean(
+                          isSparklineLoading || (isSyncing && sparkline.length < 2),
+                        ),
+                      }),
+                    )}
 
                     {/* 末尾：操作（始终保留并展示两个操作按钮） */}
                     <td className="px-3 py-2 text-right whitespace-nowrap">

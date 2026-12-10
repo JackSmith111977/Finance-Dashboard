@@ -1,8 +1,10 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { SyncStatusPill, TopLoadingBar } from "@/components/ui/loading-feedback";
 import { ApiError } from "@/lib/api/client";
 
 import {
@@ -72,6 +74,7 @@ function compareValues(actual: number, op: CompareOp, threshold: number): boolea
  */
 export function WatchlistWorkspace() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const {
     groups: demoGroups,
     activeGroupId: demoActiveGroupId,
@@ -247,6 +250,8 @@ export function WatchlistWorkspace() {
       .map((seed) => ({
         row: buildWatchlistRow(seed, userAssetMeta[seed.asset.asset_id]),
         sparkline: getAssetIntradaySparkline(seed),
+        hasQuote: true,
+        isSparklineLoading: false,
       }));
   }, [demoActiveGroupId, demoGroups, isLiveApi, userAssetMeta]);
 
@@ -401,11 +406,20 @@ export function WatchlistWorkspace() {
     }
   };
 
+  const isWatchlistColdLoading =
+    isLiveApi &&
+    (liveWatchlistQuery.isLoading || (liveGroupsQuery.isLoading && !liveGroupsQuery.data));
+  const isWatchlistSyncing = isLiveApi && adaptedLiveResult?.freshness.sync_status === "SYNCING";
+  const isWatchlistFetching =
+    isLiveApi && (liveWatchlistQuery.isFetching || liveGroupsQuery.isFetching);
+
   return (
     <div className="space-y-4">
       <MarketOverviewStrip />
 
       <section ref={tableCardRef} className="surface-card relative w-full">
+        <TopLoadingBar active={isWatchlistFetching || isWatchlistSyncing} />
+
         <WatchlistToolbar
           groups={groups}
           activeGroupId={resolvedActiveGroupId}
@@ -421,6 +435,8 @@ export function WatchlistWorkspace() {
           fittedColumnsCount={fittedColumns.length}
           fittedColumnIdSet={fittedColumnIdSet}
           enabledPriorityMap={enabledPriorityMap}
+          asOfDate={adaptedLiveResult?.freshness.as_of ?? null}
+          isRefreshing={isWatchlistFetching}
           onSelectGroup={(gid) => {
             if (isLiveApi) setLiveActiveGroupId(gid);
             else setDemoActiveGroupId(gid);
@@ -429,6 +445,14 @@ export function WatchlistWorkspace() {
             void handleCreateGroup(name);
           }}
           onTogglePolling={setIntradayPollingEnabled}
+          onRefresh={() => {
+            if (!isLiveApi) return;
+            void Promise.all([
+              queryClient.invalidateQueries({ queryKey: ["watchlist-query"] }),
+              queryClient.invalidateQueries({ queryKey: ["market-overview"] }),
+              queryClient.invalidateQueries({ queryKey: ["watchlists"] }),
+            ]);
+          }}
           onToggleFilterOpen={() => setFilterOpen((v) => !v)}
           onToggleColumn={toggleWatchlistColumn}
           onReorderColumns={reorderWatchlistColumns}
@@ -452,6 +476,8 @@ export function WatchlistWorkspace() {
           </div>
           {actionError ? (
             <span className="font-medium text-rose-600 dark:text-rose-400">{actionError}</span>
+          ) : isWatchlistFetching || isWatchlistSyncing ? (
+            <SyncStatusPill label={isWatchlistSyncing ? "正在更新实时行情与分时" : "同步行情中"} />
           ) : null}
         </div>
 
@@ -501,6 +527,9 @@ export function WatchlistWorkspace() {
           sortOrder={sortOrder}
           activeGroupId={resolvedActiveGroupId}
           alertPopover={alertPopover}
+          isLoading={isWatchlistColdLoading}
+          isFetching={isWatchlistFetching}
+          isSyncing={isWatchlistSyncing}
           onToggleSort={toggleSort}
           onToggleAlertPopover={setAlertPopover}
           onOpenMetaDrawer={setDrawerAssetId}

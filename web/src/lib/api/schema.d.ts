@@ -352,6 +352,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sync/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 倒序查询结构化同步与告警日志（默认屏蔽常规 HTTP 探活噪声）
+         * @description 从已脱敏 JSONL 日志尾部检索核心同步、上游重试、熔断迁移与慢请求日志。
+         */
+        get: operations["api_get_sync_logs_api_v1_sync_logs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sync/breakers/{domain}/reset": {
         parameters: {
             query?: never;
@@ -539,6 +559,11 @@ export interface components {
             items?: components["schemas"]["AssetSearchItem"][];
             /** Total */
             total: number;
+            /**
+             * Has More
+             * @default false
+             */
+            has_more: boolean;
         };
         /**
          * AssetSummaryDTO
@@ -781,6 +806,28 @@ export interface components {
             total_market_cap?: string | null;
         };
         /**
+         * LogEntryDTO
+         * @description 单条结构化 JSONL 日志记录（已脱敏）。
+         */
+        LogEntryDTO: {
+            /** Ts */
+            ts: string;
+            /** Level */
+            level: string;
+            /** Event */
+            event: string;
+            /** Trace Id */
+            trace_id: string;
+            /** Logger */
+            logger: string;
+            /** Msg */
+            msg: string;
+            /** Fields */
+            fields?: {
+                [key: string]: unknown;
+            };
+        };
+        /**
          * MarketBreadthDTO
          * @description 市场涨平跌家数统计。
          */
@@ -873,12 +920,42 @@ export interface components {
             zone?: string | null;
         };
         /**
+         * ScheduledJobDTO
+         * @description 后台定时调度任务下一次触发时间摘要。
+         */
+        ScheduledJobDTO: {
+            /** Id */
+            id: string;
+            /** Next Run Time */
+            next_run_time?: string | null;
+        };
+        /**
+         * SyncCompletedItemDTO
+         * @description 最近同步成功的任务记录。
+         */
+        SyncCompletedItemDTO: {
+            /** Target Key */
+            target_key: string;
+            /** Asset Name */
+            asset_name?: string | null;
+            /** Data Type */
+            data_type: string;
+            /** Provider */
+            provider: string;
+            /** Watermark Date */
+            watermark_date?: string | null;
+            /** Last Success At */
+            last_success_at?: string | null;
+        };
+        /**
          * SyncFailureItemDTO
          * @description 最近一次同步失败的任务状态摘要。
          */
         SyncFailureItemDTO: {
             /** Target Key */
             target_key: string;
+            /** Asset Name */
+            asset_name?: string | null;
             /** Data Type */
             data_type: string;
             /** Provider */
@@ -887,20 +964,61 @@ export interface components {
             retry_count: number;
             /** Last Attempt At */
             last_attempt_at?: string | null;
+            /**
+             * Cooldown Remaining Sec
+             * @default 0
+             */
+            cooldown_remaining_sec: number;
             /** Error Message */
             error_message?: string | null;
         };
         /**
+         * SyncLogsResponse
+         * @description 结构化运维日志检索响应。
+         */
+        SyncLogsResponse: {
+            /**
+             * Stream
+             * @enum {string}
+             */
+            stream: "app" | "error";
+            /** Items */
+            items?: components["schemas"]["LogEntryDTO"][];
+            /**
+             * Total Scanned
+             * @default 0
+             */
+            total_scanned: number;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+        };
+        /**
          * SyncRunningJobDTO
-         * @description 运行中同步任务状态条目。
+         * @description 运行中或排队等待中的同步任务状态条目。
          */
         SyncRunningJobDTO: {
             /** Target Key */
             target_key: string;
+            /** Asset Name */
+            asset_name?: string | null;
             /** Data Type */
             data_type: string;
             /** Provider */
             provider: string;
+            /**
+             * Status
+             * @default RUNNING
+             * @enum {string}
+             */
+            status: "RUNNING" | "IDLE";
+            /**
+             * Elapsed Sec
+             * @default 0
+             */
+            elapsed_sec: number;
             /** Last Attempt At */
             last_attempt_at?: string | null;
         };
@@ -917,6 +1035,10 @@ export interface components {
             recent_failures?: components["schemas"]["SyncFailureItemDTO"][];
             /** Running Jobs */
             running_jobs?: components["schemas"]["SyncRunningJobDTO"][];
+            /** Recent Completed */
+            recent_completed?: components["schemas"]["SyncCompletedItemDTO"][];
+            /** Scheduled Jobs */
+            scheduled_jobs?: components["schemas"]["ScheduledJobDTO"][];
         };
         /**
          * SyncTriggerRequest
@@ -1364,15 +1486,17 @@ export interface operations {
     };
     api_search_assets_api_v1_assets_search_get: {
         parameters: {
-            query: {
-                /** @description 搜索关键字 */
-                q: string;
+            query?: {
+                /** @description 搜索关键字（为空时返回自选优先的默认标的列表） */
+                q?: string;
                 /** @description 逗号分隔资产类型过滤，如 STOCK,ETF,INDEX */
                 asset_types?: string | null;
                 /** @description 是否包含退市/停牌标的 */
                 include_inactive?: boolean;
-                /** @description 返回数量上限（默认 20，最大 50） */
+                /** @description 返回数量上限（默认 20，最大 100） */
                 limit?: number;
+                /** @description 分页偏移量（默认 0） */
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -1951,6 +2075,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SyncStatusResponse"];
+                };
+            };
+        };
+    };
+    api_get_sync_logs_api_v1_sync_logs_get: {
+        parameters: {
+            query?: {
+                stream?: "app" | "error";
+                level?: "ALL" | "INFO" | "WARNING" | "ERROR";
+                category?: "ALL" | "sync" | "provider" | "breaker" | "http" | "scheduler";
+                exclude_routine_http?: boolean;
+                q?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncLogsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

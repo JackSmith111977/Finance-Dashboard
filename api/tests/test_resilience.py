@@ -193,3 +193,29 @@ def test_resilience_emits_required_structured_events(tmp_path) -> None:
     assert events["provider.call"]["fields"]["rows"] == 3
     assert events["breaker.transition"]["fields"]["to_state"] == "OPEN"
     assert events["breaker.transition"]["fields"]["domain"] == "legulegu"
+
+
+def test_contract_exceptions_classified_as_invalid_target_without_retry() -> None:
+    """AttributeError/TypeError 等接口契约异常不走 L1 重试，也不增加熔断失败计数。"""
+    clock = _FakeClock()
+    registry = BreakerRegistry(
+        clock_fn=clock,
+        sleep_fn=lambda _s: None,
+        jitter_fn=lambda _a, _b: 0.0,
+        apply_request_jitter=False,
+    )
+    attempts = 0
+
+    def _missing_attr() -> None:
+        nonlocal attempts
+        attempts += 1
+        raise AttributeError("stock_zh_a_daily renamed")
+
+    with pytest.raises(UpstreamError) as exc_info:
+        registry.execute("sina", _missing_attr, data_type="daily_stock")
+
+    assert exc_info.value.category == "INVALID_TARGET"
+    assert attempts == 1
+    snap = registry.get_breaker("sina").snapshot()
+    assert snap.consecutive_failures == 0
+    assert snap.state == "CLOSED"

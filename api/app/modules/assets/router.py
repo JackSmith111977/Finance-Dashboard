@@ -20,13 +20,18 @@ router = APIRouter(prefix="/assets", tags=["assets"])
 )
 async def api_search_assets(
     db: DbSession,
-    q: str = Query(..., min_length=1, max_length=64, description="搜索关键字"),
+    q: str = Query(
+        default="",
+        max_length=64,
+        description="搜索关键字（为空时返回自选优先的默认标的列表）",
+    ),
     asset_types: str | None = Query(
         default=None,
         description="逗号分隔资产类型过滤，如 STOCK,ETF,INDEX",
     ),
     include_inactive: bool = Query(default=False, description="是否包含退市/停牌标的"),
-    limit: int = Query(default=20, ge=1, le=50, description="返回数量上限（默认 20，最大 50）"),
+    limit: int = Query(default=20, ge=1, le=100, description="返回数量上限（默认 20，最大 100）"),
+    offset: int = Query(default=0, ge=0, description="分页偏移量（默认 0）"),
 ) -> AssetSearchResponse:
     """检索本地主数据表并返回模糊匹配清单及自选状态。"""
     parsed_types = (
@@ -38,6 +43,7 @@ async def api_search_assets(
         asset_types=parsed_types,
         include_inactive=include_inactive,
         limit=limit,
+        offset=offset,
     )
 
 

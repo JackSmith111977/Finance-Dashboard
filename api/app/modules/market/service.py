@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import threading
+from collections import OrderedDict
 from datetime import date
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.exceptions import NotFoundError, ValidationAppError
+from app.core.resilience import UpstreamError
 from app.core.schemas import FreshnessMeta
 from app.modules.assets.models import Asset
 from app.modules.market.helpers import (
@@ -33,7 +37,12 @@ from app.modules.market.schemas import (
     MarketOverviewIndexItem,
     MarketOverviewResponse,
 )
-from app.plugins.providers import intraday_cache
+from app.modules.sync.executor import singleflight
+from app.plugins.providers import (
+    MARKET_OVERVIEW_CACHE_KEY,
+    akshare_provider,
+    intraday_cache,
+)
 
 DEFAULT_OVERVIEW_ASSET_IDS: tuple[str, ...] = (
     "000001.SSE",
@@ -44,6 +53,42 @@ DEFAULT_OVERVIEW_ASSET_IDS: tuple[str, ...] = (
 )
 DEFAULT_OVERVIEW_SYMBOLS: tuple[str, ...] = ("000001", "399001", "399006", "000300", "000905")
 ZERO = Decimal("0")
+
+
+class _KlineLRUCache:
+    """按库连接与数据指纹隔离的线程安全 K 线内存 LRU 缓存。"""
+
+    def __init__(self, max_entries: int = 64) -> None:
+        self._max_entries = max_entries
+        self._lock = threading.RLock()
+        self._cache: OrderedDict[tuple[Any, ...], AssetKlineResponse] = OrderedDict()
+
+    def get(self, key: tuple[Any, ...]) -> AssetKlineResponse | None:
+        with self._lock:
+            entry = self._cache.get(key)
+            if entry is None:
+                return None
+            self._cache.move_to_end(key)
+            return entry
+
+    def set(self, key: tuple[Any, ...], value: AssetKlineResponse) -> None:
+        with self._lock:
+            self._cache[key] = value
+            self._cache.move_to_end(key)
+            while len(self._cache) > self._max_entries:
+                self._cache.popitem(last=False)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._cache.clear()
+
+
+_kline_lru_cache = _KlineLRUCache(max_entries=64)
+
+
+def clear_kline_cache() -> None:
+    """清空内存 K 线响应缓存（供测试与显式运维复位调用）。"""
+    _kline_lru_cache.clear()
 
 
 def get_market_overview(
@@ -58,8 +103,49 @@ def get_market_overview(
     up_count = 0
     flat_count = 0
     down_count = 0
+    has_pending_overview = False
 
-    if latest_date is not None:
+    cached_overview = intraday_cache.get(MARKET_OVERVIEW_CACHE_KEY)
+    if cached_overview is None and settings.enable_live_sync:
+
+        def _warmup_overview() -> None:
+            if intraday_cache.get(MARKET_OVERVIEW_CACHE_KEY) is not None:
+                return
+            try:
+                akshare_provider.fetch_market_overview_snapshot(use_cache=True)
+            except Exception:  # noqa: BLE001
+                intraday_cache.set(MARKET_OVERVIEW_CACHE_KEY, [{"failed": True}], ttl_sec=60)
+
+        singleflight.submit_and_wait(
+            ("CN_MARKET", "OVERVIEW_SNAPSHOT"),
+            _warmup_overview,
+            timeout_sec=4.5,
+        )
+        cached_overview = intraday_cache.get(MARKET_OVERVIEW_CACHE_KEY)
+
+    overview_snapshot = cached_overview[0] if cached_overview else None
+    if overview_snapshot is not None and not overview_snapshot.get("failed"):
+        if overview_snapshot.get("up_count") is not None:
+            up_count = int(overview_snapshot["up_count"])
+        if overview_snapshot.get("flat_count") is not None:
+            flat_count = int(overview_snapshot["flat_count"])
+        if overview_snapshot.get("down_count") is not None:
+            down_count = int(overview_snapshot["down_count"])
+        if overview_snapshot.get("total_amount") is not None:
+            total_amount = Decimal(str(overview_snapshot["total_amount"]))
+        as_of_raw = overview_snapshot.get("as_of_date")
+        if as_of_raw:
+            try:
+                snap_dt = date.fromisoformat(str(as_of_raw)[:10])
+                if latest_date is None or snap_dt > latest_date:
+                    latest_date = snap_dt
+            except ValueError:
+                pass
+    elif settings.enable_live_sync:
+        # 实时模式下若仍在并发拉取中，保持 SYNCING 状态而不回退为局部自选股假数据
+        if overview_snapshot is None:
+            has_pending_overview = True
+    elif latest_date is not None:
         breadth_rows = db.execute(
             select(
                 DailyQuote.close,
@@ -106,21 +192,58 @@ def get_market_overview(
 
     indices_out: list[MarketOverviewIndexItem] = []
     has_sparkline = False
+    has_pending_intraday = False
     for asset in ordered_assets:
-        latest_quote = db.scalar(
-            select(DailyQuote)
-            .where(DailyQuote.asset_id == asset.asset_id)
-            .order_by(DailyQuote.trade_date.desc())
-            .limit(1)
+        recent_quotes = list(
+            db.scalars(
+                select(DailyQuote)
+                .where(DailyQuote.asset_id == asset.asset_id)
+                .order_by(DailyQuote.trade_date.desc())
+                .limit(2)
+            ).all()
         )
-        cached_bars = intraday_cache.get(f"{asset.asset_id}:INDEX") or []
+        latest_quote = recent_quotes[0] if recent_quotes else None
+        prev_quote = recent_quotes[1] if len(recent_quotes) >= 2 else None
+        quote_dto = (
+            daily_quote_orm_to_dto(latest_quote, prev_quote=prev_quote)
+            if latest_quote is not None
+            else None
+        )
+        cache_key = f"{asset.asset_id}:INDEX"
+        cached_bars_opt = intraday_cache.get(cache_key)
+        if cached_bars_opt is None and settings.enable_live_sync:
+            has_pending_intraday = True
+            pre_close_val = (
+                (quote_dto.prev_close or quote_dto.close) if quote_dto is not None else None
+            )
+
+            def _warmup_idx(
+                aid: str = asset.asset_id,
+                ck: str = cache_key,
+                pc: Decimal | None = pre_close_val,
+            ) -> None:
+                if intraday_cache.get(ck) is not None:
+                    return
+                try:
+                    akshare_provider.fetch_intraday(
+                        aid,
+                        asset_type="INDEX",
+                        pre_close=pc,
+                        use_cache=True,
+                    )
+                except Exception:  # noqa: BLE001
+                    intraday_cache.set(ck, [], ttl_sec=60)
+
+            singleflight.submit_dedup((asset.asset_id, "INTRADAY"), _warmup_idx)
+
+        cached_bars = cached_bars_opt or []
         sparkline = [Decimal(str(b["price"])) for b in cached_bars if b.get("price") is not None]
         if sparkline:
             has_sparkline = True
         indices_out.append(
             MarketOverviewIndexItem(
                 asset=asset_orm_to_summary(asset),
-                quote=daily_quote_orm_to_dto(latest_quote) if latest_quote else None,
+                quote=quote_dto,
                 sparkline=sparkline,
             )
         )
@@ -130,15 +253,19 @@ def get_market_overview(
             source_mode="INTRADAY_CACHE" if has_sparkline else "EOD",
             as_of=latest_date,
             is_stale=False,
-            sync_status="READY",
-        )
-        if latest_date is not None or has_sparkline
-        else FreshnessMeta(
-            source_mode="EOD",
-            as_of=None,
-            is_stale=False,
             sync_status="SYNCING",
-            retry_after_sec=5,
+            retry_after_sec=3,
+        )
+        if (
+            has_pending_overview
+            or has_pending_intraday
+            or (latest_date is None and not has_sparkline)
+        )
+        else FreshnessMeta(
+            source_mode="INTRADAY_CACHE" if has_sparkline else "EOD",
+            as_of=latest_date,
+            is_stale=False,
+            sync_status="READY",
         )
     )
 
@@ -175,14 +302,17 @@ def get_asset_kline(
             detail={"asset_id": asset_id},
         )
 
-    all_quotes = list(
-        db.scalars(
-            select(DailyQuote)
-            .where(DailyQuote.asset_id == asset_id)
-            .order_by(DailyQuote.trade_date.asc())
-        ).all()
-    )
-    if not all_quotes:
+    fp_row = db.execute(
+        select(
+            func.count(DailyQuote.trade_date),
+            func.max(DailyQuote.trade_date),
+            func.count(DailyQuote.pe_ttm),
+            func.count(DailyQuote.pb),
+            func.coalesce(func.sum(DailyQuote.adj_factor), ZERO),
+        ).where(DailyQuote.asset_id == asset_id)
+    ).one()
+    row_count = int(fp_row[0] or 0)
+    if row_count == 0:
         return AssetKlineResponse(
             asset_id=asset_id,
             period=period,
@@ -196,6 +326,32 @@ def get_asset_kline(
                 retry_after_sec=5,
             ),
         )
+
+    cache_key = (
+        id(db.get_bind()),
+        asset_id,
+        period,
+        adjust,
+        start_date,
+        end_date,
+        include_valuation and period == "1D",
+        row_count,
+        fp_row[1],
+        int(fp_row[2] or 0),
+        int(fp_row[3] or 0),
+        str(fp_row[4]),
+    )
+    cached_resp = _kline_lru_cache.get(cache_key)
+    if cached_resp is not None:
+        return cached_resp
+
+    all_quotes = list(
+        db.scalars(
+            select(DailyQuote)
+            .where(DailyQuote.asset_id == asset_id)
+            .order_by(DailyQuote.trade_date.asc())
+        ).all()
+    )
 
     anchor_factor = all_quotes[-1].adj_factor
     filtered_quotes = [
@@ -229,7 +385,7 @@ def get_asset_kline(
         for b in bars_dto
     ]
 
-    return AssetKlineResponse(
+    response = AssetKlineResponse(
         asset_id=asset_id,
         period=period,
         adjust=adjust,
@@ -241,6 +397,8 @@ def get_asset_kline(
             sync_status="READY",
         ),
     )
+    _kline_lru_cache.set(cache_key, response)
+    return response
 
 
 def _aggregate_intraday_buckets(
@@ -325,10 +483,30 @@ def get_asset_intraday(
         .limit(1)
     )
     prev_close = latest_quote.close if latest_quote else None
-    cached_bars = intraday_cache.get(f"{asset_id}:{asset.asset_type}") or []
+    cached_bars = intraday_cache.get(f"{asset_id}:{asset.asset_type}")
+    is_stale = False
+    sync_status: Literal["READY", "SYNCING", "DEFERRED"] = "READY"
+    retry_after_sec: int | None = None
+
+    if (
+        cached_bars is None
+        and settings.enable_live_sync
+        and asset.asset_type in {"STOCK", "ETF", "INDEX"}
+    ):
+        try:
+            cached_bars = akshare_provider.fetch_intraday(
+                asset_id,
+                asset_type=cast(Literal["STOCK", "ETF", "INDEX"], asset.asset_type),
+                pre_close=prev_close,
+            )
+        except (UpstreamError, Exception):  # noqa: BLE001
+            cached_bars = []
+            is_stale = True
+            sync_status = "DEFERRED"
+            retry_after_sec = 60
 
     bars_out = _aggregate_intraday_buckets(
-        cached_bars,
+        cached_bars or [],
         period,
         is_index=(asset.asset_type == "INDEX"),
     )
@@ -339,9 +517,10 @@ def get_asset_intraday(
         prev_close=prev_close,
         bars=bars_out,
         freshness=FreshnessMeta(
-            source_mode="INTRADAY_CACHE",
+            source_mode="STALE_FALLBACK" if is_stale else "INTRADAY_CACHE",
             as_of=latest_quote.trade_date if latest_quote else None,
-            is_stale=False,
-            sync_status="READY",
+            is_stale=is_stale,
+            sync_status=sync_status,
+            retry_after_sec=retry_after_sec,
         ),
     )

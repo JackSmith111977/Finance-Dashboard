@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     log_dir: Path = _API_ROOT / "logs"
     slow_request_threshold_ms: int = 1000
     default_user_id: str = "default"
+    enable_scheduler: bool = True
+    enable_live_sync: bool = True
 
 
 settings = Settings()

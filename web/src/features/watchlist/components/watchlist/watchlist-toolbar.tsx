@@ -3,6 +3,7 @@
 import { Filter, Plus, RefreshCw } from "lucide-react";
 import { useState } from "react";
 
+import { isCnMarketTradingSession } from "@/lib/api/cache-policy";
 import { cn } from "@/lib/utils";
 
 import {
@@ -27,9 +28,12 @@ interface WatchlistToolbarProps {
   fittedColumnsCount: number;
   fittedColumnIdSet: Set<string>;
   enabledPriorityMap: Map<string, number>;
+  asOfDate?: string | null;
+  isRefreshing?: boolean;
   onSelectGroup: (groupId: number | null) => void;
   onCreateGroup: (name: string) => void;
   onTogglePolling: (enabled: boolean) => void;
+  onRefresh?: () => void;
   onToggleFilterOpen: () => void;
   onToggleColumn: (colId: string) => void;
   onReorderColumns: (sourceId: string, targetId: string) => void;
@@ -52,9 +56,12 @@ export function WatchlistToolbar({
   fittedColumnsCount,
   fittedColumnIdSet,
   enabledPriorityMap,
+  asOfDate,
+  isRefreshing = false,
   onSelectGroup,
   onCreateGroup,
   onTogglePolling,
+  onRefresh,
   onToggleFilterOpen,
   onToggleColumn,
   onReorderColumns,
@@ -62,7 +69,8 @@ export function WatchlistToolbar({
 }: WatchlistToolbarProps) {
   const [creatingGroup, setCreatingGroup] = useState(false);
   const [newGroupName, setNewGroupName] = useState("");
-  const [refreshTick, setRefreshTick] = useState(0);
+  const isTradingSession = isCnMarketTradingSession();
+  const shortAsOf = asOfDate ? asOfDate.slice(5) : "--";
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-t-[var(--radius-card)] border-b border-[var(--hairline)] px-4 py-3">
@@ -168,8 +176,13 @@ export function WatchlistToolbar({
 
       <div className="relative flex flex-wrap items-center gap-2 text-xs">
         <span className="hidden items-center gap-1.5 rounded-full border border-[var(--hairline)] bg-[var(--surface-muted)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] sm:inline-flex">
-          <span className="h-1.5 w-1.5 rounded-full bg-[var(--text-muted)]" />
-          已收盘 · 12-08
+          <span
+            className={cn(
+              "h-1.5 w-1.5 rounded-full",
+              isTradingSession ? "bg-emerald-500" : "bg-[var(--text-muted)]",
+            )}
+          />
+          {isTradingSession ? "盘中交易" : `已收盘 · ${shortAsOf}`}
         </span>
 
         <label className="hidden cursor-pointer items-center gap-1.5 rounded-full border border-[var(--hairline)] bg-[var(--surface)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] lg:inline-flex">
@@ -183,13 +196,12 @@ export function WatchlistToolbar({
 
         <button
           type="button"
-          onClick={() => setRefreshTick((n) => n + 1)}
-          title="手动同步刷新"
-          className="inline-flex items-center gap-1 rounded-full border border-[var(--hairline)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          onClick={() => onRefresh?.()}
+          disabled={isRefreshing}
+          title="穿透缓存手动刷新大盘、自选与分组数据"
+          className="inline-flex items-center gap-1 rounded-full border border-[var(--hairline)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-60"
         >
-          <RefreshCw
-            className={cn("h-3.5 w-3.5", refreshTick > 0 && "text-[var(--text-primary)]")}
-          />
+          <RefreshCw className={cn("h-3.5 w-3.5", isRefreshing && "animate-spin")} />
           <span className="hidden sm:inline">刷新</span>
         </button>
 

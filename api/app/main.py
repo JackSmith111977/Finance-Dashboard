@@ -17,6 +17,7 @@ from app.modules.metrics.router import router as metrics_router
 from app.modules.sync.router import router as sync_router
 from app.modules.trades.router import router as trades_router
 from app.modules.watchlist.router import router as watchlist_router
+from app.scheduler import shutdown_scheduler, start_scheduler
 
 logger = logging.getLogger("app.lifecycle")
 
@@ -25,10 +26,11 @@ logger = logging.getLogger("app.lifecycle")
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """应用启动与关闭生命周期钩子。
 
-    TODO(slice-1): 挂载 APScheduler 盘后定时同步与开机漏拉补偿任务。
     TODO(slice-3): 按配置挂载 FastMCP 服务端点。
     """
     setup_logging()
+    if settings.enable_scheduler:
+        start_scheduler()
     log_event(
         logger,
         logging.INFO,
@@ -36,10 +38,12 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         "Finance Dashboard API 启动完成",
         version=settings.app_version,
         env=settings.env,
+        scheduler=settings.enable_scheduler,
     )
     try:
         yield
     finally:
+        shutdown_scheduler()
         log_event(logger, logging.INFO, "app.shutdown", "Finance Dashboard API 正在关闭")
 
 

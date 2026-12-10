@@ -2,28 +2,45 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import UTC, datetime
+from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
+from app.core.database import SessionLocal
 from app.core.exceptions import NotFoundError, ValidationAppError
 from app.core.logging import log_event
 from app.core.resilience import breaker_registry, compute_l2_backoff_seconds
 from app.modules.assets.models import Asset, SyncState
 from app.modules.market.helpers import DEFAULT_USER_ID
 from app.modules.market.models import DailyQuote
+from app.modules.sync.executor import (
+    get_l2_cooldown_remaining_sec,
+    singleflight,
+    sync_asset_list,
+    sync_watched_pool,
+)
 from app.modules.sync.schemas import (
     BreakerStateDTO,
+    LogEntryDTO,
+    ScheduledJobDTO,
+    SyncCompletedItemDTO,
     SyncFailureItemDTO,
+    SyncLogsResponse,
     SyncRunningJobDTO,
     SyncStatusResponse,
     SyncTriggerRequest,
     SyncTriggerResponse,
 )
 from app.modules.watchlist.models import Watchlist, WatchlistItem
+from app.plugins.providers import akshare_provider
+from app.scheduler import get_scheduler_jobs
 
 logger = logging.getLogger("app.sync")
 
@@ -94,7 +111,7 @@ def trigger_sync(
     """校验 L2 标的级退避窗口并将待同步目标登记为排队任务。"""
     targets = _resolve_sync_targets(db, payload, user_id=user_id)
     now = datetime.now(UTC)
-    queued_count = 0
+    queued_targets: list[tuple[str, str]] = []
     skipped_cooldown_count = 0
 
     for target_key, data_type in targets:
@@ -125,10 +142,32 @@ def trigger_sync(
             db.add(state)
         elif payload.force and state.status == "FAILED":
             state.status = "IDLE"
-        queued_count += 1
+        queued_targets.append((target_key, data_type))
 
     db.commit()
+    queued_count = len(queued_targets)
     job_id = f"sync_{uuid4().hex[:12]}"
+
+    if settings.enable_live_sync and queued_targets:
+        if payload.scope == "ASSET_LIST":
+
+            def _bg_asset_list() -> None:
+                with SessionLocal() as bg_db:
+                    sync_asset_list(bg_db, akshare_provider)
+
+            singleflight.submit_dedup(("CN_ALL", "ASSET_LIST"), _bg_asset_list)
+        else:
+            asset_ids_to_sync = [t[0] for t in queued_targets]
+            singleflight.submit_dedup(
+                (payload.scope, payload.target_id or "POOL"),
+                lambda: sync_watched_pool(
+                    SessionLocal,
+                    akshare_provider,
+                    asset_ids=asset_ids_to_sync,
+                    force=payload.force,
+                ),
+            )
+
     log_event(
         logger,
         logging.INFO,
@@ -147,8 +186,15 @@ def trigger_sync(
     )
 
 
+def _ensure_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
 def get_sync_status(db: Session) -> SyncStatusResponse:
-    """汇总市场最新交易日水位、6 域名熔断状态、最近失败项与运行中任务。"""
+    """汇总市场最新交易日水位、6 域名熔断状态、进行中/排队、失败冷却及最近完成任务。"""
+    now = datetime.now(UTC)
     latest_trade_date = db.scalar(select(func.max(DailyQuote.trade_date)))
     breakers = [BreakerStateDTO.model_validate(s) for s in breaker_registry.get_all_states()]
 
@@ -157,40 +203,194 @@ def get_sync_status(db: Session) -> SyncStatusResponse:
             select(SyncState)
             .where(SyncState.status == "FAILED")
             .order_by(SyncState.last_attempt_at.desc())
-            .limit(20)
+            .limit(30)
         ).all()
     )
-    running_rows = list(
+    active_rows = list(
         db.scalars(
             select(SyncState)
-            .where(SyncState.status == "RUNNING")
+            .where(SyncState.status.in_(("RUNNING", "IDLE")))
             .order_by(SyncState.last_attempt_at.desc())
+            .limit(50)
         ).all()
     )
+    active_rows.sort(key=lambda r: 0 if r.status == "RUNNING" else 1)
+
+    completed_rows = list(
+        db.scalars(
+            select(SyncState)
+            .where(SyncState.status == "SUCCESS")
+            .order_by(SyncState.last_success_at.desc())
+            .limit(15)
+        ).all()
+    )
+
+    target_keys = {
+        r.target_key
+        for r in (*failed_rows, *active_rows, *completed_rows)
+        if r.target_key != "CN_ALL"
+    }
+    name_map: dict[str, str] = {"CN_ALL": "全市场标的清单"}
+    if target_keys:
+        for aid, name in db.execute(
+            select(Asset.asset_id, Asset.name).where(Asset.asset_id.in_(target_keys))
+        ).all():
+            name_map[aid] = name
+
+    running_jobs: list[SyncRunningJobDTO] = []
+    for row in active_rows:
+        attempt_utc = _ensure_utc(row.last_attempt_at)
+        elapsed_sec = (
+            max(0, int((now - attempt_utc).total_seconds()))
+            if row.status == "RUNNING" and attempt_utc is not None
+            else 0
+        )
+        running_jobs.append(
+            SyncRunningJobDTO(
+                target_key=row.target_key,
+                asset_name=name_map.get(row.target_key),
+                data_type=row.data_type,
+                provider=row.provider,
+                status="RUNNING" if row.status == "RUNNING" else "IDLE",
+                elapsed_sec=elapsed_sec,
+                last_attempt_at=row.last_attempt_at,
+            )
+        )
+
+    recent_failures = [
+        SyncFailureItemDTO(
+            target_key=r.target_key,
+            asset_name=name_map.get(r.target_key),
+            data_type=r.data_type,
+            provider=r.provider,
+            retry_count=r.retry_count,
+            last_attempt_at=r.last_attempt_at,
+            cooldown_remaining_sec=get_l2_cooldown_remaining_sec(r, now),
+            error_message=r.error_message,
+        )
+        for r in failed_rows
+    ]
+
+    recent_completed = [
+        SyncCompletedItemDTO(
+            target_key=r.target_key,
+            asset_name=name_map.get(r.target_key),
+            data_type=r.data_type,
+            provider=r.provider,
+            watermark_date=r.watermark_date,
+            last_success_at=r.last_success_at,
+        )
+        for r in completed_rows
+    ]
+
+    scheduled_jobs = [ScheduledJobDTO.model_validate(j) for j in get_scheduler_jobs()]
 
     return SyncStatusResponse(
         market_latest_trade_date=latest_trade_date,
         breakers=breakers,
-        recent_failures=[
-            SyncFailureItemDTO(
-                target_key=r.target_key,
-                data_type=r.data_type,
-                provider=r.provider,
-                retry_count=r.retry_count,
-                last_attempt_at=r.last_attempt_at,
-                error_message=r.error_message,
+        recent_failures=recent_failures,
+        running_jobs=running_jobs,
+        recent_completed=recent_completed,
+        scheduled_jobs=scheduled_jobs,
+    )
+
+
+_MAX_LOG_TAIL_BYTES = 524_288
+
+
+def get_sync_logs(
+    *,
+    stream: Literal["app", "error"] = "app",
+    level: Literal["ALL", "INFO", "WARNING", "ERROR"] = "ALL",
+    category: Literal["ALL", "sync", "provider", "breaker", "http", "scheduler"] = "ALL",
+    exclude_routine_http: bool = True,
+    q: str | None = None,
+    limit: int = 100,
+    log_dir: Path | None = None,
+) -> SyncLogsResponse:
+    """倒序读取已脱敏的 JSONL 结构化日志并按级别、事件模块与关键字筛选。"""
+    resolved_dir = log_dir or settings.log_dir
+    file_path = resolved_dir / ("error.jsonl" if stream == "error" else "app.jsonl")
+    if not file_path.exists():
+        return SyncLogsResponse(stream=stream, items=[], total_scanned=0, truncated=False)
+
+    file_size = file_path.stat().st_size
+    seek_truncated = file_size > _MAX_LOG_TAIL_BYTES
+    with file_path.open("rb") as fp:
+        if seek_truncated:
+            fp.seek(file_size - _MAX_LOG_TAIL_BYTES)
+        raw_bytes = fp.read()
+
+    lines = raw_bytes.decode("utf-8", errors="ignore").splitlines()
+    if seek_truncated and lines:
+        # 丢弃可能从多字节或半行中间截断的首行，确保每行都是完整 JSON
+        lines = lines[1:]
+
+    q_lower = q.strip().lower() if q and q.strip() else None
+    clamped_limit = max(1, min(limit, 300))
+    matched: list[LogEntryDTO] = []
+    total_scanned = 0
+    truncated = False
+
+    for line in reversed(lines):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            raw_obj = json.loads(stripped)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(raw_obj, dict):
+            continue
+
+        total_scanned += 1
+        entry_level = str(raw_obj.get("level") or "INFO").upper()
+        event = str(raw_obj.get("event") or "app.log")
+        trace_id = str(raw_obj.get("trace_id") or "-")
+        logger_name = str(raw_obj.get("logger") or "app")
+        msg = str(raw_obj.get("msg") or "")
+        raw_fields = raw_obj.get("fields")
+        fields = raw_fields if isinstance(raw_fields, dict) else {}
+
+        if level != "ALL" and entry_level != level:
+            continue
+        if exclude_routine_http and event == "http.request":
+            continue
+        if category != "ALL" and not event.startswith(f"{category}."):
+            continue
+        if q_lower:
+            haystack = " ".join(
+                (
+                    event,
+                    msg,
+                    trace_id,
+                    logger_name,
+                    json.dumps(fields, ensure_ascii=False, default=str),
+                )
+            ).lower()
+            if q_lower not in haystack:
+                continue
+
+        matched.append(
+            LogEntryDTO(
+                ts=str(raw_obj.get("ts") or ""),
+                level=entry_level,
+                event=event,
+                trace_id=trace_id,
+                logger=logger_name,
+                msg=msg,
+                fields=fields,
             )
-            for r in failed_rows
-        ],
-        running_jobs=[
-            SyncRunningJobDTO(
-                target_key=r.target_key,
-                data_type=r.data_type,
-                provider=r.provider,
-                last_attempt_at=r.last_attempt_at,
-            )
-            for r in running_rows
-        ],
+        )
+        if len(matched) >= clamped_limit:
+            truncated = True
+            break
+
+    return SyncLogsResponse(
+        stream=stream,
+        items=matched,
+        total_scanned=total_scanned,
+        truncated=truncated,
     )
 
 

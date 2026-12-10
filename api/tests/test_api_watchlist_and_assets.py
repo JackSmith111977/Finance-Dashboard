@@ -126,6 +126,27 @@ def test_assets_search_detail_and_metrics_catalog() -> None:
         assert body["items"][0]["asset_id"] == "600519.SSE"
         assert body["items"][0]["in_default_watchlist"] is False
 
+        # 空关键字查询与稳定分页（limit=2, offset=0/2）
+        empty_all = asgi_request(app, "GET", "/api/v1/assets/search?limit=2&offset=0")
+        assert empty_all.status_code == 200
+        page1 = empty_all.json()
+        assert page1["total"] == 3
+        assert len(page1["items"]) == 2
+        assert page1["has_more"] is True
+
+        empty_p2 = asgi_request(app, "GET", "/api/v1/assets/search?limit=2&offset=2")
+        assert empty_p2.status_code == 200
+        page2 = empty_p2.json()
+        assert len(page2["items"]) == 1
+        assert page2["has_more"] is False
+        assert not (
+            {i["asset_id"] for i in page1["items"]} & {i["asset_id"] for i in page2["items"]}
+        )
+
+        empty_etf = asgi_request(app, "GET", "/api/v1/assets/search?asset_types=ETF")
+        assert empty_etf.status_code == 200
+        assert [item["asset_id"] for item in empty_etf.json()["items"]] == ["510300.SSE"]
+
         inactive_resp = asgi_request(
             app, "GET", f"/api/v1/assets/search?q={quote('退市')}&include_inactive=true"
         )
@@ -292,4 +313,60 @@ def test_watchlist_crud_meta_upsert_and_unified_query() -> None:
         detail_after = asgi_request(app, "GET", "/api/v1/assets/600519.SSE").json()
         assert detail_after["meta"]["user_meta"]["target_sell_price"] == "1550.0000"
     finally:
+        db.close()
+
+
+def test_watchlist_query_triggers_background_intraday_warmup_when_live(monkeypatch) -> None:
+    """启用实时同步且分时未命中缓存时，自选查询应触发单飞预热并返回 SYNCING 与 sparkline=None。"""
+    from app.core.config import settings
+    from app.modules.watchlist import service as watchlist_service
+    from app.plugins.providers import intraday_cache
+
+    db = create_sqlite_test_session()
+    intraday_cache.clear()
+    warmed_ids: list[str] = []
+    synced_daily_ids: list[str] = []
+    try:
+        _seed_assets_and_quotes(db)
+        app = build_test_app_with_db(db)
+        add_resp = asgi_request(
+            app,
+            "POST",
+            "/api/v1/watchlists/1/items",
+            json_body={"asset_ids": ["600519.SSE"]},
+        )
+        assert add_resp.status_code == 200
+
+        monkeypatch.setattr(settings, "enable_live_sync", True)
+        monkeypatch.setattr(
+            watchlist_service,
+            "probe_market_latest_trade_date",
+            lambda _provider: date(2026, 2, 10),
+        )
+        monkeypatch.setattr(
+            watchlist_service,
+            "_schedule_watchlist_intraday_warmup",
+            lambda aid, _atype, _pc: warmed_ids.append(aid),
+        )
+        monkeypatch.setattr(
+            watchlist_service,
+            "_schedule_watchlist_daily_sync",
+            lambda aid: synced_daily_ids.append(aid),
+        )
+
+        resp = asgi_request(
+            app,
+            "POST",
+            "/api/v1/watchlist/query",
+            json_body={"watchlist_id": 1, "include_intraday": True},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["freshness"]["sync_status"] == "SYNCING"
+        assert body["items"][0]["sparkline"] is None
+        assert warmed_ids == ["600519.SSE"]
+        assert synced_daily_ids == []
+    finally:
+        intraday_cache.clear()
+        settings.enable_live_sync = False
         db.close()

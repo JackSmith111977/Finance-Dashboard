@@ -4,6 +4,7 @@ import {
   Activity,
   AlertCircle,
   CheckCircle2,
+  Clock,
   Database,
   Play,
   RefreshCw,
@@ -13,12 +14,25 @@ import {
 import { useState } from "react";
 
 import {
+  InlineSpinner,
+  ShimmerBlock,
+  SyncStatusPill,
+  TopLoadingBar,
+} from "@/components/ui/loading-feedback";
+import { OpsLogsCard } from "@/features/data-ops/components/ops-logs-card";
+import { SyncTasksCard } from "@/features/data-ops/components/sync-tasks-card";
+import {
   useBackendAvailability,
   useResetBreakerMutation,
   useSyncStatusQuery,
   useTriggerSyncMutation,
 } from "@/features/watchlist/api/hooks";
-import { ApiError, type BreakerStateDTO, type SyncTriggerResponse } from "@/lib/api/client";
+import {
+  ApiError,
+  type BreakerStateDTO,
+  type SyncFailureItemDTO,
+  type SyncTriggerResponse,
+} from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 
 const DOMAIN_LABELS: Record<string, string> = {
@@ -28,6 +42,12 @@ const DOMAIN_LABELS: Record<string, string> = {
   tx: "腾讯证券 (tx)",
   csindex: "中证指数 (csindex)",
   legulegu: "乐咕乐咕估值 (legulegu)",
+};
+
+const SCHEDULER_JOB_LABELS: Record<string, string> = {
+  daily_asset_list_sync: "盘后全市场清单",
+  daily_watched_pool_sync: "盘后关注池日刷",
+  startup_catchup_sync: "开机漏拉补偿",
 };
 
 function getBreakerBadgeClass(state: BreakerStateDTO["state"]): string {
@@ -41,9 +61,22 @@ function getBreakerBadgeClass(state: BreakerStateDTO["state"]): string {
   }
 }
 
+function formatNextRunTime(iso: string | null | undefined): string {
+  if (!iso) return "已触发 / 单次";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
 /**
  * 数据中心与爬虫熔断运维页（/data-ops）：
- * 观测 PostgreSQL 与双 Schema 就绪态、行情水位、6 域名熔断状态并支持手动同步与熔断恢复。
+ * 观测 PostgreSQL 与双 Schema 就绪态、行情水位、任务运行/失败重试、6 域名熔断与实时结构化日志。
  */
 export default function DataOpsPage() {
   const { isLiveApi, health, isChecking, refetchHealth } = useBackendAvailability();
@@ -52,16 +85,40 @@ export default function DataOpsPage() {
   const resetBreakerMutation = useResetBreakerMutation();
 
   const [forceSync, setForceSync] = useState(false);
+  const [pendingScope, setPendingScope] = useState<"WATCHED_POOL" | "ASSET_LIST" | null>(null);
+  const [retryingKey, setRetryingKey] = useState<string | null>(null);
   const [lastTriggerResult, setLastTriggerResult] = useState<SyncTriggerResponse | null>(null);
   const [opError, setOpError] = useState<string | null>(null);
 
   const handleTrigger = async (scope: "WATCHED_POOL" | "ASSET_LIST") => {
     setOpError(null);
+    setPendingScope(scope);
     try {
       const res = await triggerSyncMutation.mutateAsync({ scope, force: forceSync });
       setLastTriggerResult(res);
     } catch (err) {
       setOpError(err instanceof ApiError ? err.formatWithTrace() : "触发同步失败");
+    } finally {
+      setPendingScope(null);
+    }
+  };
+
+  const handleRetryFailure = async (item: SyncFailureItemDTO) => {
+    const key = `${item.target_key}_${item.data_type}`;
+    setOpError(null);
+    setRetryingKey(key);
+    try {
+      const isAssetList = item.target_key === "CN_ALL" || item.data_type === "ASSET_LIST";
+      const res = await triggerSyncMutation.mutateAsync(
+        isAssetList
+          ? { scope: "ASSET_LIST", force: true }
+          : { scope: "ASSET", target_id: item.target_key, force: true },
+      );
+      setLastTriggerResult(res);
+    } catch (err) {
+      setOpError(err instanceof ApiError ? err.formatWithTrace() : `重试 ${item.target_key} 失败`);
+    } finally {
+      setRetryingKey(null);
     }
   };
 
@@ -75,16 +132,34 @@ export default function DataOpsPage() {
   };
 
   const syncData = syncStatusQuery.data;
+  const runningJobsCount = syncData?.running_jobs?.length ?? 0;
+  const scheduledJobs = syncData?.scheduled_jobs ?? [];
+  const isOpsBusy =
+    isChecking ||
+    syncStatusQuery.isFetching ||
+    triggerSyncMutation.isPending ||
+    runningJobsCount > 0;
+  const showBreakerSkeleton =
+    isLiveApi && syncStatusQuery.isLoading && (syncData?.breakers?.length ?? 0) === 0;
 
   return (
     <div className="space-y-4">
       {/* 头部状态与健康探活卡 */}
-      <section className="surface-card p-5">
+      <section className="surface-card relative p-5">
+        <TopLoadingBar active={isOpsBusy} />
+
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-xl font-medium tracking-tight">数据中心与熔断运维</h1>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-xl font-medium tracking-tight">数据中心与熔断运维</h1>
+              {triggerSyncMutation.isPending ? (
+                <SyncStatusPill label="下发同步中" />
+              ) : runningJobsCount > 0 ? (
+                <SyncStatusPill label={`运行中任务 (${runningJobsCount})`} />
+              ) : null}
+            </div>
             <p className="mt-1 text-xs text-[var(--text-muted)]">
-              实时监测后端健康状态、行情水位日期、AKShare 六大外部源域名熔断与手动调度。
+              实时监测后端健康状态、行情水位日期、任务队列与失败退避、6 域名熔断器与结构化日志流。
             </p>
           </div>
           <button
@@ -137,13 +212,14 @@ export default function DataOpsPage() {
               {syncData?.market_latest_trade_date ?? "--"}
             </div>
             <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-              运行中任务：{syncData?.running_jobs?.length ?? 0} 个
+              进行/排队：{runningJobsCount} 项 · 最近完成：{syncData?.recent_completed?.length ?? 0}{" "}
+              项
             </p>
           </div>
 
           <div className="rounded-xl border border-[var(--hairline)] bg-[var(--surface-muted)]/60 p-3.5">
             <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-              <span>熔断异常域名</span>
+              <span>熔断异常域名 / 失败冷却</span>
               <ShieldAlert className="h-3.5 w-3.5" />
             </div>
             <div className="num-tabular mt-1.5 text-base font-semibold text-[var(--text-primary)]">
@@ -153,20 +229,48 @@ export default function DataOpsPage() {
               </span>
             </div>
             <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-              最近失败标的：{syncData?.recent_failures?.length ?? 0} 条
+              失败退避标的：{syncData?.recent_failures?.length ?? 0} 条
             </p>
           </div>
         </div>
+
+        {isLiveApi && scheduledJobs.length > 0 ? (
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-dashed border-[var(--hairline)] pt-3 text-[11px] text-[var(--text-muted)]">
+            <span className="inline-flex items-center gap-1 font-medium text-[var(--text-secondary)]">
+              <Clock className="h-3 w-3" />
+              定时调度器：
+            </span>
+            {scheduledJobs.map((job) => (
+              <span
+                key={job.id}
+                className="num-tabular rounded-full border border-[var(--hairline)] bg-[var(--surface-muted)]/50 px-2.5 py-0.5"
+              >
+                {SCHEDULER_JOB_LABELS[job.id] ?? job.id} · {formatNextRunTime(job.next_run_time)}
+              </span>
+            ))}
+          </div>
+        ) : null}
       </section>
 
       {!isLiveApi ? (
         <section className="surface-card p-6 text-center text-xs text-[var(--text-secondary)]">
           当前前端运行在<strong className="text-[var(--text-primary)]">离线演示模式</strong>
-          （未检测到就绪的 FastAPI + PostgreSQL 实例）。 启动后端 API 与 PostgreSQL
-          后点击右上角「刷新状态」，即可使用真实同步触发与域名熔断重置功能。
+          （未检测到就绪的 FastAPI + PostgreSQL 实例）。启动后端 API 与 PostgreSQL
+          后点击右上角「刷新状态」，即可使用真实同步触发、任务监控、域名熔断与实时日志观测。
         </section>
       ) : (
         <>
+          {/* 任务状态与队列观测台 */}
+          <SyncTasksCard
+            syncData={syncData}
+            isLoading={syncStatusQuery.isLoading && !syncData}
+            isFetching={syncStatusQuery.isFetching}
+            retryingKey={retryingKey}
+            onRetryFailure={(item) => {
+              void handleRetryFailure(item);
+            }}
+          />
+
           {/* 手动同步调度卡 */}
           <section className="surface-card p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -197,7 +301,14 @@ export default function DataOpsPage() {
                 }}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-medium text-[var(--accent-foreground)] transition-opacity hover:opacity-90 disabled:opacity-50"
               >
-                <Play className="h-3.5 w-3.5" />
+                {pendingScope === "WATCHED_POOL" ? (
+                  <InlineSpinner
+                    className="text-[var(--accent-foreground)]"
+                    label="正在触发关注池同步"
+                  />
+                ) : (
+                  <Play className="h-3.5 w-3.5" />
+                )}
                 <span>同步关注池日线 (WATCHED_POOL)</span>
               </button>
 
@@ -209,7 +320,11 @@ export default function DataOpsPage() {
                 }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--hairline)] bg-[var(--surface-muted)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--surface)] disabled:opacity-50"
               >
-                <Play className="h-3.5 w-3.5" />
+                {pendingScope === "ASSET_LIST" ? (
+                  <InlineSpinner label="正在触发全市场清单同步" />
+                ) : (
+                  <Play className="h-3.5 w-3.5" />
+                )}
                 <span>同步全市场标的清单 (ASSET_LIST)</span>
               </button>
             </div>
@@ -231,7 +346,8 @@ export default function DataOpsPage() {
           </section>
 
           {/* 6 域名熔断器运维表 */}
-          <section className="surface-card overflow-hidden">
+          <section className="surface-card relative overflow-hidden">
+            <TopLoadingBar active={syncStatusQuery.isFetching} />
             <div className="border-b border-[var(--hairline)] px-5 py-3.5">
               <h2 className="text-[15px] font-semibold">外部数据源域名熔断状态（6 桶隔离）</h2>
             </div>
@@ -246,77 +362,75 @@ export default function DataOpsPage() {
                     <th className="px-5 py-2.5 text-right font-medium">操作</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--hairline)]">
-                  {(syncData?.breakers ?? []).map((breaker) => (
-                    <tr key={breaker.domain} className="hover:bg-[var(--surface-muted)]/30">
-                      <td className="px-5 py-3 font-medium text-[var(--text-primary)]">
-                        {DOMAIN_LABELS[breaker.domain] ?? breaker.domain}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={cn(
-                            "inline-block rounded-full px-2.5 py-0.5 text-[11px] font-medium",
-                            getBreakerBadgeClass(breaker.state),
-                          )}
-                        >
-                          {breaker.state}
-                        </span>
-                      </td>
-                      <td className="num-tabular px-4 py-3 text-right">
-                        {breaker.consecutive_failures}
-                      </td>
-                      <td className="num-tabular px-4 py-3 text-right">
-                        {breaker.cooldown_remaining_sec}s
-                      </td>
-                      <td className="px-5 py-3 text-right">
-                        <button
-                          type="button"
-                          disabled={resetBreakerMutation.isPending}
-                          onClick={() => {
-                            void handleResetBreaker(breaker.domain);
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--hairline)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50"
-                        >
-                          <RotateCcw className="h-3 w-3" />
-                          <span>重置熔断</span>
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                <tbody
+                  className={cn(
+                    "divide-y divide-[var(--hairline)] transition-opacity duration-150",
+                    syncStatusQuery.isFetching && !showBreakerSkeleton && "opacity-75",
+                  )}
+                >
+                  {showBreakerSkeleton
+                    ? Array.from({ length: 6 }).map((_, idx) => (
+                        <tr key={idx}>
+                          <td className="px-5 py-3">
+                            <ShimmerBlock className="h-3.5 w-36" />
+                          </td>
+                          <td className="px-4 py-3">
+                            <ShimmerBlock className="h-5 w-16 rounded-full" />
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <ShimmerBlock className="ml-auto h-3.5 w-8" />
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <ShimmerBlock className="ml-auto h-3.5 w-10" />
+                          </td>
+                          <td className="px-5 py-3 text-right">
+                            <ShimmerBlock className="ml-auto h-6 w-20 rounded-lg" />
+                          </td>
+                        </tr>
+                      ))
+                    : (syncData?.breakers ?? []).map((breaker) => (
+                        <tr key={breaker.domain} className="hover:bg-[var(--surface-muted)]/30">
+                          <td className="px-5 py-3 font-medium text-[var(--text-primary)]">
+                            {DOMAIN_LABELS[breaker.domain] ?? breaker.domain}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={cn(
+                                "inline-block rounded-full px-2.5 py-0.5 text-[11px] font-medium",
+                                getBreakerBadgeClass(breaker.state),
+                              )}
+                            >
+                              {breaker.state}
+                            </span>
+                          </td>
+                          <td className="num-tabular px-4 py-3 text-right">
+                            {breaker.consecutive_failures}
+                          </td>
+                          <td className="num-tabular px-4 py-3 text-right">
+                            {breaker.cooldown_remaining_sec}s
+                          </td>
+                          <td className="px-5 py-3 text-right">
+                            <button
+                              type="button"
+                              disabled={resetBreakerMutation.isPending}
+                              onClick={() => {
+                                void handleResetBreaker(breaker.domain);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[var(--hairline)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              <span>重置熔断</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
                 </tbody>
               </table>
             </div>
           </section>
 
-          {/* 最近失败与运行任务记录 */}
-          <section className="surface-card p-5">
-            <h2 className="text-[15px] font-semibold">最近同步失败标的（L2 退避队列）</h2>
-            {syncData && (syncData.recent_failures?.length ?? 0) > 0 ? (
-              <div className="mt-3 space-y-2">
-                {(syncData.recent_failures ?? []).map((item) => (
-                  <div
-                    key={`${item.target_key}_${item.data_type}`}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--hairline)] bg-[var(--surface-muted)]/50 px-3.5 py-2.5 text-xs"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono-code font-semibold">{item.target_key}</span>
-                      <span className="rounded bg-[var(--surface)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
-                        {item.data_type}
-                      </span>
-                      <span className="text-[var(--text-secondary)]">
-                        重试次数 {item.retry_count}
-                      </span>
-                    </div>
-                    <span className="truncate text-[11px] text-rose-600 dark:text-rose-400">
-                      {item.error_message ?? "未知上游错误"}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="mt-2 text-xs text-[var(--text-muted)]">暂无失败等待退避的任务记录。</p>
-            )}
-          </section>
+          {/* 结构化日志观测台 */}
+          <OpsLogsCard enabled={isLiveApi} />
         </>
       )}
     </div>

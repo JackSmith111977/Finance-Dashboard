@@ -6,5 +6,6 @@ interface AssetDetailPageProps {
 
 export default async function AssetDetailPage({ params }: AssetDetailPageProps) {
   const { assetId } = await params;
-  return <AssetDetailWorkspace assetId={decodeURIComponent(assetId)} />;
+  const decodedAssetId = decodeURIComponent(assetId);
+  return <AssetDetailWorkspace key={decodedAssetId} assetId={decodedAssetId} />;
 }

@@ -39,15 +39,15 @@
           {
             "name": "q",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
-              "minLength": 1,
               "maxLength": 64,
-              "description": "搜索关键字",
+              "description": "搜索关键字（为空时返回自选优先的默认标的列表）",
+              "default": "",
               "title": "Q"
             },
-            "description": "搜索关键字"
+            "description": "搜索关键字（为空时返回自选优先的默认标的列表）"
           },
           {
             "name": "asset_types",
@@ -85,13 +85,26 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 50,
+              "maximum": 100,
               "minimum": 1,
-              "description": "返回数量上限（默认 20，最大 50）",
+              "description": "返回数量上限（默认 20，最大 100）",
               "default": 20,
               "title": "Limit"
             },
-            "description": "返回数量上限（默认 20，最大 50）"
+            "description": "返回数量上限（默认 20，最大 100）"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "分页偏移量（默认 0）",
+              "default": 0,
+              "title": "Offset"
+            },
+            "description": "分页偏移量（默认 0）"
           }
         ],
         "responses": {
@@ -1019,6 +1032,126 @@
         }
       }
     },
+    "/api/v1/sync/logs": {
+      "get": {
+        "tags": [
+          "sync"
+        ],
+        "summary": "倒序查询结构化同步与告警日志（默认屏蔽常规 HTTP 探活噪声）",
+        "description": "从已脱敏 JSONL 日志尾部检索核心同步、上游重试、熔断迁移与慢请求日志。",
+        "operationId": "api_get_sync_logs_api_v1_sync_logs_get",
+        "parameters": [
+          {
+            "name": "stream",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "app",
+                "error"
+              ],
+              "type": "string",
+              "default": "app",
+              "title": "Stream"
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "ALL",
+                "INFO",
+                "WARNING",
+                "ERROR"
+              ],
+              "type": "string",
+              "default": "ALL",
+              "title": "Level"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "ALL",
+                "sync",
+                "provider",
+                "breaker",
+                "http",
+                "scheduler"
+              ],
+              "type": "string",
+              "default": "ALL",
+              "title": "Category"
+            }
+          },
+          {
+            "name": "exclude_routine_http",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Exclude Routine Http"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 300,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncLogsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sync/breakers/{domain}/reset": {
       "post": {
         "tags": [
@@ -1566,6 +1699,11 @@
           "total": {
             "type": "integer",
             "title": "Total"
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More",
+            "default": false
           }
         },
         "type": "object",
@@ -2163,6 +2301,50 @@
         "title": "KlineBarItem",
         "description": "多周期复权 K 线单根柱体。"
       },
+      "LogEntryDTO": {
+        "properties": {
+          "ts": {
+            "type": "string",
+            "title": "Ts"
+          },
+          "level": {
+            "type": "string",
+            "title": "Level"
+          },
+          "event": {
+            "type": "string",
+            "title": "Event"
+          },
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "logger": {
+            "type": "string",
+            "title": "Logger"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Msg"
+          },
+          "fields": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ts",
+          "level",
+          "event",
+          "trace_id",
+          "logger",
+          "msg"
+        ],
+        "title": "LogEntryDTO",
+        "description": "单条结构化 JSONL 日志记录（已脱敏）。"
+      },
       "MarketBreadthDTO": {
         "properties": {
           "up_count": {
@@ -2360,11 +2542,106 @@
         "title": "MetricValueDTO",
         "description": "单项指标计算结果视图模型。"
       },
+      "ScheduledJobDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "next_run_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run Time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "ScheduledJobDTO",
+        "description": "后台定时调度任务下一次触发时间摘要。"
+      },
+      "SyncCompletedItemDTO": {
+        "properties": {
+          "target_key": {
+            "type": "string",
+            "title": "Target Key"
+          },
+          "asset_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Name"
+          },
+          "data_type": {
+            "type": "string",
+            "title": "Data Type"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "watermark_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watermark Date"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_key",
+          "data_type",
+          "provider"
+        ],
+        "title": "SyncCompletedItemDTO",
+        "description": "最近同步成功的任务记录。"
+      },
       "SyncFailureItemDTO": {
         "properties": {
           "target_key": {
             "type": "string",
             "title": "Target Key"
+          },
+          "asset_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Name"
           },
           "data_type": {
             "type": "string",
@@ -2390,6 +2667,11 @@
             ],
             "title": "Last Attempt At"
           },
+          "cooldown_remaining_sec": {
+            "type": "integer",
+            "title": "Cooldown Remaining Sec",
+            "default": 0
+          },
           "error_message": {
             "anyOf": [
               {
@@ -2412,11 +2694,57 @@
         "title": "SyncFailureItemDTO",
         "description": "最近一次同步失败的任务状态摘要。"
       },
+      "SyncLogsResponse": {
+        "properties": {
+          "stream": {
+            "type": "string",
+            "enum": [
+              "app",
+              "error"
+            ],
+            "title": "Stream"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LogEntryDTO"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total_scanned": {
+            "type": "integer",
+            "title": "Total Scanned",
+            "default": 0
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "stream"
+        ],
+        "title": "SyncLogsResponse",
+        "description": "结构化运维日志检索响应。"
+      },
       "SyncRunningJobDTO": {
         "properties": {
           "target_key": {
             "type": "string",
             "title": "Target Key"
+          },
+          "asset_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Name"
           },
           "data_type": {
             "type": "string",
@@ -2425,6 +2753,20 @@
           "provider": {
             "type": "string",
             "title": "Provider"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "RUNNING",
+              "IDLE"
+            ],
+            "title": "Status",
+            "default": "RUNNING"
+          },
+          "elapsed_sec": {
+            "type": "integer",
+            "title": "Elapsed Sec",
+            "default": 0
           },
           "last_attempt_at": {
             "anyOf": [
@@ -2446,7 +2788,7 @@
           "provider"
         ],
         "title": "SyncRunningJobDTO",
-        "description": "运行中同步任务状态条目。"
+        "description": "运行中或排队等待中的同步任务状态条目。"
       },
       "SyncStatusResponse": {
         "properties": {
@@ -2482,6 +2824,20 @@
             },
             "type": "array",
             "title": "Running Jobs"
+          },
+          "recent_completed": {
+            "items": {
+              "$ref": "#/components/schemas/SyncCompletedItemDTO"
+            },
+            "type": "array",
+            "title": "Recent Completed"
+          },
+          "scheduled_jobs": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduledJobDTO"
+            },
+            "type": "array",
+            "title": "Scheduled Jobs"
           }
         },
         "type": "object",

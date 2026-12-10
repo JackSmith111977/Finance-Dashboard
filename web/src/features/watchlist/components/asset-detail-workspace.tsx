@@ -1,9 +1,16 @@
 "use client";
 
-import { ArrowLeft, BellRing, FileSpreadsheet, Layers, NotebookPen, RefreshCw } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, BellRing, FileSpreadsheet, Layers, NotebookPen } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
+import {
+  LoadingSpinnerRing,
+  ShimmerBlock,
+  SyncStatusPill,
+  TopLoadingBar,
+} from "@/components/ui/loading-feedback";
 import type { SegmentedOption } from "@/components/ui/segmented-control";
 import { ApiError } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
@@ -72,6 +79,7 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
     deleteTradeRecord: deleteDemoTradeRecord,
   } = useWatchlistDemoStore();
 
+  const queryClient = useQueryClient();
   const { isLiveApi } = useBackendAvailability();
   const detailQuery = useAssetDetailQuery(assetId, "5Y", isLiveApi);
   const liveGroupsQuery = useWatchlistsQuery(isLiveApi);
@@ -104,15 +112,15 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
     : demoSeed?.asset.asset_type === "INDEX";
 
   const liveTradesQuery = useAssetTradesQuery(assetId, isLiveApi && !isIndexAsset);
-  const liveUnadjustedKlineQuery = useAssetKlineQuery(
-    assetId,
-    { period: "1D", adjust: "none", include_intraday: false },
-    isLiveApi && !isIndexAsset,
-  );
   const liveValuationKlineQuery = useAssetKlineQuery(
     assetId,
-    { period: "1D", adjust: "none", include_valuation: true, include_intraday: false },
-    isLiveApi && !isEtfAsset,
+    {
+      period: "1D",
+      adjust: "none",
+      include_valuation: !isEtfAsset,
+      include_intraday: false,
+    },
+    isLiveApi && Boolean(liveDetail),
   );
 
   const demoUnadjustedBars = useMemo(
@@ -121,23 +129,75 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
   );
 
   const unadjustedDailyBars = useMemo(() => {
-    if (isLiveApi && liveUnadjustedKlineQuery.data) {
-      return adaptKlineBars(liveUnadjustedKlineQuery.data);
+    if (isLiveApi && liveValuationKlineQuery.data) {
+      return adaptKlineBars(liveValuationKlineQuery.data);
     }
     return demoUnadjustedBars;
-  }, [demoUnadjustedBars, isLiveApi, liveUnadjustedKlineQuery.data]);
+  }, [demoUnadjustedBars, isLiveApi, liveValuationKlineQuery.data]);
 
   const liveValuationPoints = useMemo(() => {
-    if (!isLiveApi || !liveValuationKlineQuery.data) return null;
+    if (!isLiveApi || isEtfAsset || !liveValuationKlineQuery.data) return null;
     return adaptKlineToValuationPoints(liveValuationKlineQuery.data);
-  }, [isLiveApi, liveValuationKlineQuery.data]);
+  }, [isEtfAsset, isLiveApi, liveValuationKlineQuery.data]);
 
   if (isLiveApi && detailQuery.isLoading) {
     return (
-      <div className="surface-card space-y-3 p-8 text-center">
-        <div className="inline-flex items-center gap-2 text-sm text-[var(--text-secondary)]">
-          <RefreshCw className="h-4 w-4 animate-spin" />
-          <span>正在加载标的 {assetId} 详情数据...</span>
+      <div className="space-y-4">
+        {/* 头部 1:1 骨架 */}
+        <section className="surface-card relative space-y-4 p-5">
+          <TopLoadingBar active />
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <ShimmerBlock className="h-6 w-28" />
+                <ShimmerBlock className="h-4 w-16 rounded-full" />
+              </div>
+              <ShimmerBlock className="h-3.5 w-44" />
+            </div>
+            <div className="flex items-center gap-2">
+              <ShimmerBlock className="h-8 w-20 rounded-full" />
+              <ShimmerBlock className="h-8 w-20 rounded-full" />
+            </div>
+          </div>
+          <div className="flex flex-wrap items-baseline gap-4 border-t border-[var(--hairline)] pt-4">
+            <ShimmerBlock className="h-8 w-28" />
+            <ShimmerBlock className="h-5 w-16 rounded-full" />
+            <ShimmerBlock className="h-4 w-36" />
+          </div>
+        </section>
+
+        {/* 主图 1:1 骨架 + 加载圆圈 */}
+        <section className="surface-card relative p-5">
+          <TopLoadingBar active />
+          <div className="flex items-center justify-between gap-3">
+            <ShimmerBlock className="h-8 w-64 rounded-full" />
+            <ShimmerBlock className="h-8 w-36 rounded-full" />
+          </div>
+          <ShimmerBlock className="mt-3 h-5 w-80" />
+          <div className="mt-3 flex aspect-[900/380] w-full items-center justify-center rounded-xl border border-[var(--hairline)] bg-[var(--surface-muted)]/20">
+            <LoadingSpinnerRing label="正在加载 K 线数据..." />
+          </div>
+        </section>
+
+        {/* 底部双栏估值/指标 1:1 骨架 */}
+        <div className="grid gap-4 lg:grid-cols-12">
+          <div className="surface-card relative p-5 lg:col-span-7">
+            <div className="flex items-center justify-between">
+              <ShimmerBlock className="h-5 w-32" />
+              <ShimmerBlock className="h-7 w-40 rounded-full" />
+            </div>
+            <div className="mt-4 flex aspect-[540/210] w-full items-center justify-center rounded-xl border border-[var(--hairline)] bg-[var(--surface-muted)]/20">
+              <LoadingSpinnerRing label="正在加载历史估值分位..." />
+            </div>
+          </div>
+          <div className="surface-card p-5 lg:col-span-5">
+            <ShimmerBlock className="h-5 w-32" />
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
+              {Array.from({ length: 8 }).map((_, idx) => (
+                <ShimmerBlock key={idx} className="h-14 w-full rounded-xl" />
+              ))}
+            </div>
+          </div>
         </div>
       </div>
     );
@@ -322,18 +382,17 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
     }
   };
 
-  const canRenderValuationBand =
-    !isEtf &&
-    ((liveValuationPoints !== null && liveValuationPoints.some((p) => p.pe_ttm || p.pb)) ||
-      Boolean(demoSeed?.peBaseRange));
-
   const renderMarketSection = (
     <div className="space-y-4">
       <InteractiveMarketChart
+        key={assetId}
         seed={chartSeed}
         targetBuyPrice={meta.target_buy_price}
         targetSellPrice={meta.target_sell_price}
         trades={assetTrades}
+        isParentSyncing={
+          resolved.freshness?.sync_status === "SYNCING" || (isLiveApi && detailQuery.isFetching)
+        }
         onQuickAddTrade={handleQuickAddFromChart}
         onEditTrade={(record) => setTradeModal({ open: true, editing: record })}
         onDeleteTrade={(tradeId) => {
@@ -355,37 +414,36 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
 
       <div className="grid gap-4 lg:grid-cols-12">
         <div className="lg:col-span-7">
-          {canRenderValuationBand ? (
-            <ValuationBandChart seed={chartSeed} externalPoints={liveValuationPoints} />
+          {!isEtf ? (
+            <ValuationBandChart
+              key={assetId}
+              seed={chartSeed}
+              externalPoints={liveValuationPoints}
+              isLiveApi={isLiveApi}
+              isLoading={
+                isLiveApi &&
+                (liveValuationKlineQuery.isLoading || liveValuationKlineQuery.isFetching)
+              }
+              isSyncing={isLiveApi && resolved.freshness?.sync_status === "SYNCING"}
+            />
           ) : (
             <div className="surface-card flex h-full flex-col justify-between p-5">
               <div>
-                <h2 className="text-[15px] font-semibold">
-                  {isEtf ? "资产类型适配说明（ETF）" : "历史估值分位带"}
-                </h2>
+                <h2 className="text-[15px] font-semibold">资产类型适配说明（ETF）</h2>
                 <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-                  {isEtf ? (
-                    <>
-                      场内 ETF 基金不直接计算单体市盈率（PE-TTM）与市净率（PB），系统已按{" "}
-                      <code className="font-mono-code">asset_type = ETF</code>{" "}
-                      自动隐藏个股估值分位卡。
-                    </>
-                  ) : (
-                    "暂未积累到足够的日度历史估值样本，完成历史同步后将自动绘制估值分位通道。"
-                  )}
+                  场内 ETF 基金不直接计算单体市盈率（PE-TTM）与市净率（PB），系统已按{" "}
+                  <code className="font-mono-code">asset_type = ETF</code> 自动隐藏个股估值分位卡。
                 </p>
               </div>
-              {isEtf ? (
-                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-dashed border-[var(--hairline)] pt-4 text-xs">
-                  <span className="text-[var(--text-muted)]">关联估值锚：</span>
-                  <Link
-                    href="/asset/000300.SSE"
-                    className="inline-flex items-center gap-1 rounded-full border border-[var(--hairline)] bg-[var(--surface-muted)] px-3 py-1 font-medium hover:text-[var(--text-primary)]"
-                  >
-                    查看沪深300（000300）指数估值与股息率 →
-                  </Link>
-                </div>
-              ) : null}
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-dashed border-[var(--hairline)] pt-4 text-xs">
+                <span className="text-[var(--text-muted)]">关联估值锚：</span>
+                <Link
+                  href="/asset/000300.SSE"
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--hairline)] bg-[var(--surface-muted)] px-3 py-1 font-medium hover:text-[var(--text-primary)]"
+                >
+                  查看沪深300（000300）指数估值与股息率 →
+                </Link>
+              </div>
             </div>
           )}
         </div>
@@ -513,9 +571,22 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
   return (
     <div className="space-y-4">
       {resolved.freshness?.sync_status === "SYNCING" ? (
-        <div className="flex items-center gap-2 rounded-xl border border-[var(--hairline)] bg-[var(--surface-muted)] px-4 py-2 text-xs text-[var(--text-secondary)]">
-          <RefreshCw className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" />
-          <span>该标的历史日线正在后台补齐中，系统将在数秒后自动刷新完整数据。</span>
+        <div className="relative flex flex-wrap items-center justify-between gap-2 overflow-hidden rounded-xl border border-[var(--hairline)] bg-[var(--surface-muted)] px-4 py-2 text-xs text-[var(--text-secondary)]">
+          <TopLoadingBar active />
+          <div className="flex items-center gap-2">
+            <SyncStatusPill label="后台补齐中" />
+            <span>该标的历史日线正在后台同步，系统将在数秒后自动刷新完整数据。</span>
+          </div>
+        </div>
+      ) : resolved.freshness?.sync_status === "DEFERRED" ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-700 dark:text-amber-300">
+          <span>
+            该标的近期日线拉取触发退避冷却（剩余约 {resolved.freshness.retry_after_sec ?? 60}{" "}
+            秒），已暂停自动轮询以免阻塞页面。
+          </span>
+          <Link href="/data-ops" className="font-medium underline hover:opacity-80">
+            前往数据中心运维 →
+          </Link>
         </div>
       ) : null}
 
@@ -534,9 +605,24 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
         tradeCount={assetTrades.length}
         tabOptions={tabOptions}
         resolvedTab={resolvedTab}
+        isRefreshing={
+          isLiveApi &&
+          (detailQuery.isFetching ||
+            liveValuationKlineQuery.isFetching ||
+            liveTradesQuery.isFetching)
+        }
         onChangeTab={setActiveTab}
         onSaveGroups={(ids) => {
           void handleSaveGroups(ids);
+        }}
+        onRefresh={() => {
+          if (!isLiveApi) return;
+          void Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["asset-detail", assetId] }),
+            queryClient.invalidateQueries({ queryKey: ["asset-kline", assetId] }),
+            queryClient.invalidateQueries({ queryKey: ["asset-intraday", assetId] }),
+            queryClient.invalidateQueries({ queryKey: ["asset-trades", assetId] }),
+          ]);
         }}
         onOpenMetaDrawer={() => setDrawerOpen(true)}
         onOpenAddTrade={() => openNewTradeModal()}

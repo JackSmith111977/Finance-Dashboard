@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { InlineSpinner } from "@/components/ui/loading-feedback";
 import { cn } from "@/lib/utils";
 
 import {
@@ -69,29 +70,53 @@ export function getRowSortNumeric(row: WatchlistRow, sortBy: string): number | n
   }
 }
 
+export interface WatchlistCellRenderOptions {
+  hasQuote?: boolean;
+  isSparklineLoading?: boolean;
+}
+
 /** 统一渲染自选表可排序/动态裁剪的数据单元格。 */
 export function renderWatchlistCell(
   col: WatchlistColumnDef,
   row: WatchlistRow,
   sparkline: number[],
+  options?: WatchlistCellRenderOptions,
 ) {
   const { asset, quote, metrics } = row;
   const pctNum = Number(quote.change_pct);
+  const hasQuote = options?.hasQuote ?? true;
+  const isSparklineLoading = options?.isSparklineLoading ?? false;
 
   if (col.id === "sparkline") {
     return (
       <td key={col.id} className="px-2 py-2 text-center">
         <Link
           href={`/asset/${encodeURIComponent(asset.asset_id)}`}
-          className="mx-auto block w-16 sm:w-20"
+          className="mx-auto flex h-7 w-16 items-center justify-center sm:w-20"
           title={`查看 ${asset.name} 详细行情与分时`}
         >
-          <MiniSparkline
-            values={sparkline}
-            prevClose={Number(quote.prev_close)}
-            isPositive={pctNum >= 0}
-            className="h-7 w-full overflow-visible"
-          />
+          {isSparklineLoading && sparkline.length < 2 ? (
+            <InlineSpinner className="h-3.5 w-3.5" label={`加载 ${asset.name} 分时`} />
+          ) : sparkline.length >= 2 ? (
+            <MiniSparkline
+              values={sparkline}
+              prevClose={Number(quote.prev_close)}
+              isPositive={pctNum >= 0}
+              className="h-7 w-full overflow-visible"
+            />
+          ) : (
+            <svg viewBox="0 0 132 38" className="h-7 w-full" aria-hidden="true">
+              <line
+                x1="0"
+                y1="19"
+                x2="132"
+                y2="19"
+                stroke="var(--tick)"
+                strokeWidth="1.2"
+                strokeDasharray="3 4"
+              />
+            </svg>
+          )}
         </Link>
       </td>
     );
@@ -103,7 +128,11 @@ export function renderWatchlistCell(
         key={col.id}
         className="num-tabular px-2.5 py-2 text-right font-semibold whitespace-nowrap"
       >
-        {formatAssetPrice(quote.close, asset.asset_type)}
+        {hasQuote ? (
+          formatAssetPrice(quote.close, asset.asset_type)
+        ) : (
+          <InlineSpinner className="ml-auto h-3 w-3" label="加载最新价" />
+        )}
       </td>
     );
   }
@@ -111,14 +140,18 @@ export function renderWatchlistCell(
   if (col.id === "change_pct") {
     return (
       <td key={col.id} className="num-tabular px-2.5 py-2 text-right whitespace-nowrap">
-        <span
-          className={cn(
-            "inline-block rounded-full px-2 py-0.5 text-xs font-medium",
-            getDeltaBadgeClass(quote.change_pct),
-          )}
-        >
-          {formatSignedPct(quote.change_pct)}
-        </span>
+        {hasQuote ? (
+          <span
+            className={cn(
+              "inline-block rounded-full px-2 py-0.5 text-xs font-medium",
+              getDeltaBadgeClass(quote.change_pct),
+            )}
+          >
+            {formatSignedPct(quote.change_pct)}
+          </span>
+        ) : (
+          <InlineSpinner className="ml-auto h-3 w-3" label="加载涨跌幅" />
+        )}
       </td>
     );
   }
@@ -129,7 +162,11 @@ export function renderWatchlistCell(
         key={col.id}
         className="num-tabular px-2.5 py-2 text-right whitespace-nowrap text-[var(--text-secondary)]"
       >
-        {formatCompactAmount(quote.amount)}
+        {hasQuote ? (
+          formatCompactAmount(quote.amount)
+        ) : (
+          <InlineSpinner className="ml-auto h-3 w-3" label="加载成交额" />
+        )}
       </td>
     );
   }
@@ -140,13 +177,27 @@ export function renderWatchlistCell(
         key={col.id}
         className="num-tabular px-2.5 py-2 text-right whitespace-nowrap text-[var(--text-secondary)]"
       >
-        {quote.pe_ttm ? `${formatDecimal(quote.pe_ttm, 1)}x` : "--"}
+        {!hasQuote ? (
+          <InlineSpinner className="ml-auto h-3 w-3" label="加载 PE" />
+        ) : quote.pe_ttm ? (
+          `${formatDecimal(quote.pe_ttm, 1)}x`
+        ) : (
+          "--"
+        )}
       </td>
     );
   }
 
   const item = metrics[col.id];
   const valStr = item?.value ?? null;
+
+  if (!hasQuote && valStr === null) {
+    return (
+      <td key={col.id} className="px-2.5 py-2 text-right whitespace-nowrap">
+        <InlineSpinner className="ml-auto h-3 w-3" label={`加载 ${col.label}`} />
+      </td>
+    );
+  }
 
   if (col.category === "VALUATION") {
     const zoneMeta = getValuationZoneMeta(item?.zone);

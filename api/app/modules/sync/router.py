@@ -2,16 +2,24 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, status
+from typing import Literal
+
+from fastapi import APIRouter, Query, status
 
 from app.core.database import DbSession
 from app.modules.sync.schemas import (
     BreakerStateDTO,
+    SyncLogsResponse,
     SyncStatusResponse,
     SyncTriggerRequest,
     SyncTriggerResponse,
 )
-from app.modules.sync.service import get_sync_status, reset_sync_breaker, trigger_sync
+from app.modules.sync.service import (
+    get_sync_logs,
+    get_sync_status,
+    reset_sync_breaker,
+    trigger_sync,
+)
 
 router = APIRouter(prefix="/sync", tags=["sync"])
 
@@ -38,6 +46,32 @@ async def api_trigger_sync(
 async def api_get_sync_status(db: DbSession) -> SyncStatusResponse:
     """返回同步面板所需全部水位与熔断信息。"""
     return get_sync_status(db)
+
+
+@router.get(
+    "/logs",
+    response_model=SyncLogsResponse,
+    summary="倒序查询结构化同步与告警日志（默认屏蔽常规 HTTP 探活噪声）",
+)
+async def api_get_sync_logs(
+    stream: Literal["app", "error"] = Query(default="app"),
+    level: Literal["ALL", "INFO", "WARNING", "ERROR"] = Query(default="ALL"),
+    category: Literal["ALL", "sync", "provider", "breaker", "http", "scheduler"] = Query(
+        default="ALL"
+    ),
+    exclude_routine_http: bool = Query(default=True),
+    q: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=300),
+) -> SyncLogsResponse:
+    """从已脱敏 JSONL 日志尾部检索核心同步、上游重试、熔断迁移与慢请求日志。"""
+    return get_sync_logs(
+        stream=stream,
+        level=level,
+        category=category,
+        exclude_routine_http=exclude_routine_http,
+        q=q,
+        limit=limit,
+    )
 
 
 @router.post(

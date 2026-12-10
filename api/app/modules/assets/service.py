@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Literal
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
+from app.core.database import SessionLocal
 from app.core.exceptions import NotFoundError
 from app.core.schemas import FreshnessMeta
-from app.modules.assets.models import Asset
+from app.modules.assets.models import Asset, SyncState
 from app.modules.assets.schemas import (
     AssetDetailMeta,
     AssetDetailResponse,
@@ -26,37 +29,80 @@ from app.modules.market.helpers import (
     user_meta_orm_to_dto,
 )
 from app.modules.market.models import DailyQuote
+from app.modules.sync.executor import (
+    get_l2_cooldown_remaining_sec,
+    singleflight,
+    sync_asset_daily_quotes,
+    sync_asset_valuation,
+)
 from app.modules.watchlist.models import UserAssetMeta, Watchlist, WatchlistItem
 from app.plugins.metrics import MetricContext, metric_registry
+from app.plugins.providers import akshare_provider
+
+CORE_DEFAULT_SEARCH_IDS: tuple[str, ...] = (
+    "000001.SSE",
+    "399001.SZSE",
+    "399006.SZSE",
+    "000300.SSE",
+    "000905.SSE",
+    "600519.SSE",
+    "510300.SSE",
+)
 
 
 def search_assets(
     db: Session,
     *,
-    q: str,
+    q: str = "",
     asset_types: list[str] | None = None,
     include_inactive: bool = False,
     limit: int = 20,
+    offset: int = 0,
     user_id: str = DEFAULT_USER_ID,
 ) -> AssetSearchResponse:
-    """仅检索本地 market.assets，匹配代码、名称与拼音并附带自选标记。"""
-    pattern = f"%{q.strip()}%"
-    conditions = [
-        or_(
-            Asset.symbol.ilike(pattern),
-            Asset.name.ilike(pattern),
-            Asset.pinyin.ilike(pattern),
+    """检索本地 market.assets：有关键字时匹配代码/名称/拼音，空关键字按自选优先返回稳定分页清单。"""
+    clean_q = q.strip()
+    conditions = []
+    if clean_q:
+        pattern = f"%{clean_q}%"
+        conditions.append(
+            or_(
+                Asset.symbol.ilike(pattern),
+                Asset.name.ilike(pattern),
+                Asset.pinyin.ilike(pattern),
+            )
         )
-    ]
     if asset_types:
         conditions.append(Asset.asset_type.in_(asset_types))
     if not include_inactive:
         conditions.append(Asset.is_active.is_(True))
 
     total = db.scalar(select(func.count()).select_from(Asset).where(*conditions)) or 0
-    rows = list(
-        db.scalars(select(Asset).where(*conditions).order_by(Asset.symbol.asc()).limit(limit)).all()
-    )
+    if clean_q:
+        stmt = (
+            select(Asset)
+            .where(*conditions)
+            .order_by(Asset.symbol.asc(), Asset.asset_id.asc())
+            .offset(offset)
+            .limit(limit)
+        )
+    else:
+        watched_subq = (
+            select(WatchlistItem.asset_id).where(WatchlistItem.user_id == user_id).distinct()
+        )
+        priority_expr = case(
+            (Asset.asset_id.in_(watched_subq), 0),
+            (Asset.asset_id.in_(CORE_DEFAULT_SEARCH_IDS), 1),
+            else_=2,
+        )
+        stmt = (
+            select(Asset)
+            .where(*conditions)
+            .order_by(priority_expr.asc(), Asset.symbol.asc(), Asset.asset_id.asc())
+            .offset(offset)
+            .limit(limit)
+        )
+    rows = list(db.scalars(stmt).all())
 
     asset_ids = [a.asset_id for a in rows]
     in_any_set: set[str] = set()
@@ -84,7 +130,8 @@ def search_assets(
         )
         for asset in rows
     ]
-    return AssetSearchResponse(items=items, total=total)
+    has_more = (offset + len(items)) < int(total)
+    return AssetSearchResponse(items=items, total=int(total), has_more=has_more)
 
 
 def get_asset_detail(
@@ -110,6 +157,37 @@ def get_asset_detail(
             .order_by(DailyQuote.trade_date.asc())
         ).all()
     )
+    daily_state = db.get(SyncState, (asset_id, "DAILY_QUOTE"))
+    cooldown_remaining = get_l2_cooldown_remaining_sec(daily_state, datetime.now(UTC))
+
+    if (
+        not quotes
+        and settings.enable_live_sync
+        and asset.asset_type in {"STOCK", "ETF", "INDEX"}
+        and cooldown_remaining == 0
+    ):
+
+        def _lazy_fetch() -> None:
+            with SessionLocal() as bg_db:
+                synced_quotes = sync_asset_daily_quotes(
+                    bg_db, akshare_provider, asset_id, force=False
+                )
+                if synced_quotes > 0:
+                    sync_asset_valuation(bg_db, akshare_provider, asset_id, force=False)
+
+        completed = singleflight.submit_and_wait(
+            (asset_id, "DAILY_QUOTE"),
+            _lazy_fetch,
+            timeout_sec=4.5,
+        )
+        if completed:
+            quotes = list(
+                db.scalars(
+                    select(DailyQuote)
+                    .where(DailyQuote.asset_id == asset_id)
+                    .order_by(DailyQuote.trade_date.asc())
+                ).all()
+            )
     watchlist_ids = list(
         db.scalars(
             select(WatchlistItem.watchlist_id)
@@ -146,23 +224,38 @@ def get_asset_detail(
     }
     triggered_alerts = evaluate_alerts_for_context(ctx, user_meta_dto.alert_rules)
 
-    latest_quote_dto = daily_quote_orm_to_dto(quotes[-1]) if quotes else None
-    freshness = (
-        FreshnessMeta(
+    prev_quote = quotes[-2] if len(quotes) >= 2 else None
+    latest_quote_dto = daily_quote_orm_to_dto(quotes[-1], prev_quote=prev_quote) if quotes else None
+    if quotes:
+        freshness = FreshnessMeta(
             source_mode="EOD",
             as_of=quotes[-1].trade_date,
             is_stale=False,
             sync_status="READY",
         )
-        if quotes
-        else FreshnessMeta(
-            source_mode="EOD",
-            as_of=None,
-            is_stale=False,
-            sync_status="SYNCING",
-            retry_after_sec=5,
+    else:
+        latest_state = db.scalar(
+            select(SyncState)
+            .where(SyncState.target_key == asset_id, SyncState.data_type == "DAILY_QUOTE")
+            .execution_options(populate_existing=True)
         )
-    )
+        deferred_sec = get_l2_cooldown_remaining_sec(latest_state, datetime.now(UTC))
+        if deferred_sec > 0:
+            freshness = FreshnessMeta(
+                source_mode="STALE_FALLBACK",
+                as_of=None,
+                is_stale=True,
+                sync_status="DEFERRED",
+                retry_after_sec=deferred_sec,
+            )
+        else:
+            freshness = FreshnessMeta(
+                source_mode="EOD",
+                as_of=None,
+                is_stale=False,
+                sync_status="SYNCING",
+                retry_after_sec=5,
+            )
 
     return AssetDetailResponse(
         asset=asset_orm_to_summary(asset),

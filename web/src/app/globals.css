@@ -134,6 +134,148 @@ body {
   border-color: var(--hairline);
 }
 
+/* ============================================================================
+ * Studio Minimal 数据加载与刷新反馈动效原语
+ * ============================================================================ */
+@keyframes finbench-beam-primary {
+  0% {
+    transform: translate3d(-110%, 0, 0) scaleX(0.35);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  55% {
+    transform: translate3d(95%, 0, 0) scaleX(0.85);
+    opacity: 1;
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(340%, 0, 0) scaleX(0.25);
+    opacity: 0;
+  }
+}
+
+@keyframes finbench-beam-secondary {
+  0%,
+  38% {
+    transform: translate3d(-110%, 0, 0) scaleX(0.2);
+    opacity: 0;
+  }
+  48% {
+    opacity: 0.75;
+  }
+  85% {
+    transform: translate3d(185%, 0, 0) scaleX(0.65);
+    opacity: 0.75;
+  }
+  100% {
+    transform: translate3d(340%, 0, 0) scaleX(0.2);
+    opacity: 0;
+  }
+}
+
+@keyframes finbench-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes finbench-breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes finbench-flash-up {
+  0% {
+    background-color: var(--up-soft);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes finbench-flash-down {
+  0% {
+    background-color: var(--down-soft);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.loading-beam-primary,
+.loading-beam-secondary {
+  position: absolute;
+  inset-y: 0;
+  left: 0;
+  width: 38%;
+  height: 100%;
+  transform-origin: left center;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--accent) 72%, transparent) 38%,
+    var(--accent) 62%,
+    transparent 100%
+  );
+  will-change: transform, opacity;
+}
+
+.loading-beam-primary {
+  animation: finbench-beam-primary 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.loading-beam-secondary {
+  animation: finbench-beam-secondary 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.shimmer-surface {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--surface-muted);
+}
+
+.shimmer-surface::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--text-primary) 5%, transparent) 50%,
+    transparent 100%
+  );
+  animation: finbench-shimmer 1.6s linear infinite;
+  will-change: transform;
+}
+
+.sync-breathe-dot {
+  animation: finbench-breathe 1.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-value-flash-up {
+  animation: finbench-flash-up 400ms var(--ease-out-expo) forwards;
+}
+
+.animate-value-flash-down {
+  animation: finbench-flash-down 400ms var(--ease-out-expo) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

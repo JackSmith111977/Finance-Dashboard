@@ -1,7 +1,14 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
+import { getCacheStaleTimes } from "@/lib/api/cache-policy";
 import {
   addWatchlistItemsApi,
   createAssetTradeApi,
@@ -14,12 +21,14 @@ import {
   fetchHealth,
   fetchMarketOverviewApi,
   fetchMetricsCatalogApi,
+  fetchSyncLogsApi,
   fetchSyncStatusApi,
   fetchWatchlistsApi,
   queryWatchlistApi,
   removeWatchlistItemApi,
   resetBreakerApi,
   searchAssetsApi,
+  type SyncLogsQueryParams,
   type SyncTriggerRequest,
   type TradeRecordCreateRequest,
   type TradeRecordUpdateRequest,
@@ -45,6 +54,7 @@ export const watchlistQueryKeys = {
     ["asset-intraday", assetId, params] as const,
   assetTrades: (assetId: string) => ["asset-trades", assetId] as const,
   syncStatus: ["sync-status"] as const,
+  syncLogs: (params: SyncLogsQueryParams) => ["sync-logs", params] as const,
 };
 
 /**
@@ -52,11 +62,13 @@ export const watchlistQueryKeys = {
  * 当后端离线或处于 degraded 时自动回退本地演示模式，保障页面零崩溃。
  */
 export function useBackendAvailability() {
+  const cachePolicy = getCacheStaleTimes();
   const healthQuery = useQuery({
     queryKey: watchlistQueryKeys.health,
     queryFn: fetchHealth,
     retry: 0,
-    staleTime: 30_000,
+    staleTime: cachePolicy.health,
+    gcTime: cachePolicy.gcTime,
     refetchOnWindowFocus: false,
   });
 
@@ -71,10 +83,13 @@ export function useBackendAvailability() {
 }
 
 export function useWatchlistsQuery(enabled: boolean) {
+  const cachePolicy = getCacheStaleTimes();
   return useQuery({
     queryKey: watchlistQueryKeys.watchlists,
     queryFn: fetchWatchlistsApi,
     enabled,
+    staleTime: cachePolicy.staticMeta,
+    gcTime: cachePolicy.gcTime,
   });
 }
 
@@ -82,11 +97,21 @@ export function useWatchlistQuery(
   request: WatchlistQueryRequest,
   options: { enabled: boolean; refetchInterval?: number | false },
 ) {
+  const cachePolicy = getCacheStaleTimes();
   return useQuery({
     queryKey: watchlistQueryKeys.watchlistQuery(request),
     queryFn: () => queryWatchlistApi(request),
     enabled: options.enabled,
-    refetchInterval: options.refetchInterval ?? false,
+    staleTime: cachePolicy.watchlist,
+    gcTime: cachePolicy.gcTime,
+    placeholderData: keepPreviousData,
+    refetchInterval: (query) => {
+      const freshness = query.state.data?.freshness;
+      if (freshness?.sync_status === "SYNCING") {
+        return (freshness.retry_after_sec ?? 3) * 1000;
+      }
+      return options.refetchInterval ?? false;
+    },
   });
 }
 
@@ -94,20 +119,32 @@ export function useMarketOverviewQuery(
   assetIds: string[] | undefined,
   options: { enabled: boolean; refetchInterval?: number | false },
 ) {
+  const cachePolicy = getCacheStaleTimes();
   return useQuery({
     queryKey: watchlistQueryKeys.marketOverview(assetIds),
     queryFn: () => fetchMarketOverviewApi(assetIds),
     enabled: options.enabled,
-    refetchInterval: options.refetchInterval ?? false,
+    staleTime: cachePolicy.overview,
+    gcTime: cachePolicy.gcTime,
+    placeholderData: keepPreviousData,
+    refetchInterval: (query) => {
+      const freshness = query.state.data?.freshness;
+      if (freshness?.sync_status === "SYNCING") {
+        return (freshness.retry_after_sec ?? 3) * 1000;
+      }
+      return options.refetchInterval ?? false;
+    },
   });
 }
 
 export function useMetricsCatalogQuery(enabled: boolean) {
+  const cachePolicy = getCacheStaleTimes();
   return useQuery({
     queryKey: watchlistQueryKeys.metricsCatalog("ALL"),
     queryFn: () => fetchMetricsCatalogApi(),
     enabled,
-    staleTime: 5 * 60_000,
+    staleTime: cachePolicy.staticMeta,
+    gcTime: cachePolicy.gcTime,
   });
 }
 
@@ -116,12 +153,45 @@ export function useAssetSearchQuery(
   assetType: "ALL" | "STOCK" | "ETF" | "INDEX",
   enabled: boolean,
 ) {
+  const cachePolicy = getCacheStaleTimes();
   const trimmed = q.trim();
   const assetTypes = assetType === "ALL" ? undefined : assetType;
   return useQuery({
     queryKey: watchlistQueryKeys.assetSearch(trimmed, assetTypes),
-    queryFn: () => searchAssetsApi({ q: trimmed, asset_types: assetTypes, limit: 20 }),
-    enabled: enabled && trimmed.length > 0,
+    queryFn: () => searchAssetsApi({ q: trimmed || undefined, asset_types: assetTypes, limit: 20 }),
+    enabled,
+    staleTime: cachePolicy.staticMeta,
+    gcTime: cachePolicy.gcTime,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useInfiniteAssetSearchQuery(
+  q: string,
+  assetType: "ALL" | "STOCK" | "ETF" | "INDEX",
+  enabled: boolean,
+  pageSize = 60,
+) {
+  const cachePolicy = getCacheStaleTimes();
+  const trimmed = q.trim();
+  const assetTypes = assetType === "ALL" ? undefined : assetType;
+  return useInfiniteQuery({
+    queryKey: ["asset-search-infinite", trimmed, assetTypes ?? "ALL", pageSize] as const,
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      searchAssetsApi({
+        q: trimmed || undefined,
+        asset_types: assetTypes,
+        limit: pageSize,
+        offset: pageParam,
+      }),
+    getNextPageParam: (lastPage, allPages) => {
+      if (!lastPage.has_more) return undefined;
+      return allPages.reduce((acc, page) => acc + (page.items?.length ?? 0), 0);
+    },
+    enabled,
+    staleTime: cachePolicy.staticMeta,
+    gcTime: cachePolicy.gcTime,
   });
 }
 
@@ -130,6 +200,7 @@ export function useAssetDetailQuery(
   valuationWindow: "3Y" | "5Y" | "10Y" | "ALL",
   enabled: boolean,
 ) {
+  const cachePolicy = getCacheStaleTimes();
   return useQuery({
     queryKey: watchlistQueryKeys.assetDetail(assetId, valuationWindow),
     queryFn: () =>
@@ -138,6 +209,8 @@ export function useAssetDetailQuery(
         valuation_window: valuationWindow,
       }),
     enabled: enabled && Boolean(assetId),
+    staleTime: cachePolicy.assetDetail,
+    gcTime: cachePolicy.gcTime,
     refetchInterval: (query) => {
       const freshness = query.state.data?.freshness;
       if (freshness?.sync_status === "SYNCING") {
@@ -160,10 +233,13 @@ export function useAssetKlineQuery(
   },
   enabled: boolean,
 ) {
+  const cachePolicy = getCacheStaleTimes();
   return useQuery({
     queryKey: watchlistQueryKeys.assetKline(assetId, params),
     queryFn: () => fetchAssetKlineApi(assetId, params),
     enabled: enabled && Boolean(assetId),
+    staleTime: cachePolicy.kline,
+    gcTime: cachePolicy.gcTime,
   });
 }
 
@@ -172,18 +248,24 @@ export function useAssetIntradayQuery(
   params: { range?: "1D" | "5D"; period?: 1 | 5 | 15 | 30 | 60 },
   enabled: boolean,
 ) {
+  const cachePolicy = getCacheStaleTimes();
   return useQuery({
     queryKey: watchlistQueryKeys.assetIntraday(assetId, params),
     queryFn: () => fetchAssetIntradayApi(assetId, params),
     enabled: enabled && Boolean(assetId),
+    staleTime: cachePolicy.intraday,
+    gcTime: cachePolicy.gcTime,
   });
 }
 
 export function useAssetTradesQuery(assetId: string, enabled: boolean) {
+  const cachePolicy = getCacheStaleTimes();
   return useQuery({
     queryKey: watchlistQueryKeys.assetTrades(assetId),
     queryFn: () => fetchAssetTradesApi(assetId),
     enabled: enabled && Boolean(assetId),
+    staleTime: cachePolicy.staticMeta,
+    gcTime: cachePolicy.gcTime,
   });
 }
 
@@ -192,7 +274,23 @@ export function useSyncStatusQuery(enabled: boolean) {
     queryKey: watchlistQueryKeys.syncStatus,
     queryFn: fetchSyncStatusApi,
     enabled,
-    refetchInterval: 15_000,
+    staleTime: 2_000,
+    placeholderData: keepPreviousData,
+    refetchInterval: (query) => ((query.state.data?.running_jobs?.length ?? 0) > 0 ? 2500 : 15_000),
+  });
+}
+
+export function useSyncLogsQuery(
+  params: SyncLogsQueryParams,
+  options: { enabled: boolean; autoRefresh: boolean },
+) {
+  return useQuery({
+    queryKey: watchlistQueryKeys.syncLogs(params),
+    queryFn: () => fetchSyncLogsApi(params),
+    enabled: options.enabled,
+    staleTime: 2_000,
+    placeholderData: keepPreviousData,
+    refetchInterval: options.autoRefresh ? 5000 : false,
   });
 }
 
@@ -294,6 +392,7 @@ export function useTriggerSyncMutation() {
     mutationFn: (body: SyncTriggerRequest) => triggerSyncApi(body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: watchlistQueryKeys.syncStatus });
+      void qc.invalidateQueries({ queryKey: ["sync-logs"] });
       void qc.invalidateQueries({ queryKey: ["watchlist-query"] });
       void qc.invalidateQueries({ queryKey: ["market-overview"] });
     },

@@ -2,7 +2,13 @@
 
 import { useMemo, useRef, useState } from "react";
 
+import {
+  LoadingSpinnerRing,
+  SyncStatusPill,
+  TopLoadingBar,
+} from "@/components/ui/loading-feedback";
 import { useChartTheme } from "@/lib/charts/use-chart-theme";
+import { cn } from "@/lib/utils";
 
 import { adaptIntradayResponse, adaptKlineBars } from "../api/adapters";
 import { useAssetIntradayQuery, useAssetKlineQuery, useBackendAvailability } from "../api/hooks";
@@ -42,6 +48,7 @@ interface InteractiveMarketChartProps {
   targetBuyPrice: string | null;
   targetSellPrice: string | null;
   trades?: TradeRecord[];
+  isParentSyncing?: boolean;
   onQuickAddTrade?: (presetDate: string, presetPrice: string) => void;
   onEditTrade?: (record: TradeRecord) => void;
   onDeleteTrade?: (tradeId: string) => void;
@@ -55,6 +62,7 @@ export function InteractiveMarketChart({
   targetBuyPrice,
   targetSellPrice,
   trades = [],
+  isParentSyncing = false,
   onQuickAddTrade,
   onEditTrade,
   onDeleteTrade,
@@ -110,6 +118,7 @@ export function InteractiveMarketChart({
     mode,
     adjust,
     decimals,
+    isLiveApi,
     externalKlineBars,
     externalIntradayData,
   });
@@ -280,28 +289,48 @@ export function InteractiveMarketChart({
     ? (vp.klineBars[activePopoverGroup.barIdx]?.close.toFixed(decimals) ?? "")
     : "";
 
+  const activeQuery = isIntradayMode ? intradayQuery : klineQuery;
+  const isChartLoading = isLiveApi && activeQuery.isLoading;
+  const isChartFetching = isLiveApi && activeQuery.isFetching;
+  const showChartSpinner =
+    isLiveApi &&
+    (isChartLoading ||
+      (isChartFetching && vp.barsCount === 0) ||
+      (isParentSyncing && vp.barsCount === 0));
+  const showChartDim = isChartFetching && vp.barsCount > 0;
+
   return (
-    <div className="surface-card p-5">
-      <ChartToolbar
-        mode={mode}
-        adjust={adjust}
-        isIntraday={vp.isIntraday}
-        isIndex={isIndex}
-        tradesCount={trades.length}
-        showTradeMarkers={showTradeMarkers}
-        isViewModified={vp.isViewModified}
-        onChangeMode={(next) => {
-          setMode(next);
-          setTradePopover(null);
-          vp.resetForMode(next);
-        }}
-        onChangeAdjust={(next) => {
-          setAdjust(next);
-          vp.resetPanOnly();
-        }}
-        onToggleTradeMarkers={() => setShowTradeMarkers((v) => !v)}
-        onResetViewport={vp.resetViewport}
-      />
+    <div className="surface-card relative p-5">
+      <TopLoadingBar active={isChartFetching || isParentSyncing} />
+
+      <div className="relative">
+        <ChartToolbar
+          mode={mode}
+          adjust={adjust}
+          isIntraday={vp.isIntraday}
+          isIndex={isIndex}
+          tradesCount={trades.length}
+          showTradeMarkers={showTradeMarkers}
+          isViewModified={vp.isViewModified}
+          onChangeMode={(next) => {
+            setMode(next);
+            setTradePopover(null);
+            vp.resetForMode(next);
+          }}
+          onChangeAdjust={(next) => {
+            setAdjust(next);
+            setTradePopover(null);
+            vp.resetPanOnly();
+          }}
+          onToggleTradeMarkers={() => setShowTradeMarkers((v) => !v)}
+          onResetViewport={vp.resetViewport}
+        />
+        {isChartFetching ? (
+          <div className="mt-2 flex justify-end lg:mt-0 lg:mb-1">
+            <SyncStatusPill label="拉取图表数据" />
+          </div>
+        ) : null}
+      </div>
 
       <ChartHudReadout
         assetType={seed.asset.asset_type}
@@ -332,48 +361,71 @@ export function InteractiveMarketChart({
           />
 
           <div className="min-w-0 flex-1">
-            <div ref={canvasWrapRef} className="relative">
-              <ChartSvgCanvas
-                chartTheme={chartTheme}
-                mode={mode}
-                isIntraday={vp.isIntraday}
-                isIndex={isIndex}
-                decimals={decimals}
-                intradayData={vp.intradayData}
-                intradayBars={vp.intradayBars}
-                klineBars={vp.klineBars}
-                ma5={vp.ma5}
-                ma20={vp.ma20}
-                ma60={vp.ma60}
-                showMa5={showMa5}
-                showMa20={showMa20}
-                showMa60={showMa60}
-                barsCount={vp.barsCount}
-                windowStartIdx={vp.windowStartIdx}
-                activeIdx={vp.activeIdx}
-                minPrice={vp.minPrice}
-                maxPrice={vp.maxPrice}
-                maxVol={vp.maxVol}
-                buyTargetNum={buyTargetNum}
-                sellTargetNum={sellTargetNum}
-                yTicks={vp.yTicks}
-                xTickIndices={vp.xTickIndices}
-                hoverIdx={vp.hoverIdx}
-                rawCursorPrice={vp.rawCursorPrice}
-                isPanning={vp.isPanning}
-                klineCursorInspection={vp.klineCursorInspection}
-                showTradeMarkers={!isIndex && showTradeMarkers}
-                tradeMarkersMap={tradeMarkersMap}
-                selectedTradeBarDate={activePopoverGroup?.barDate ?? null}
-                onSelectTradeGroup={handleSelectTradeBadge}
-                priceToY={vp.priceToY}
-                idxToX={vp.idxToX}
-                onMouseDown={vp.handleSvgMouseDown}
-                onMouseMove={vp.handleMouseMove}
-                onContextMenu={handleSvgContextMenu}
-                onMouseLeave={vp.clearHover}
-                onDoubleClick={vp.resetViewport}
-              />
+            <div
+              ref={canvasWrapRef}
+              className={cn(
+                "relative transition-opacity duration-150",
+                showChartDim && "opacity-65",
+              )}
+            >
+              {showChartSpinner ? (
+                <div className="relative flex aspect-[900/380] w-full items-center justify-center rounded-xl border border-[var(--hairline)] bg-[var(--surface-muted)]/20">
+                  <div
+                    className="pointer-events-none absolute inset-x-4 top-6 bottom-12 flex flex-col justify-between opacity-50"
+                    aria-hidden="true"
+                  >
+                    <div className="border-t border-dashed border-[var(--hairline)]" />
+                    <div className="border-t border-dashed border-[var(--hairline)]" />
+                    <div className="border-t border-dashed border-[var(--hairline)]" />
+                    <div className="border-t border-dashed border-[var(--hairline)]" />
+                  </div>
+                  <LoadingSpinnerRing
+                    label={isIntradayMode ? "正在加载分时数据..." : "正在加载 K 线数据..."}
+                  />
+                </div>
+              ) : (
+                <ChartSvgCanvas
+                  chartTheme={chartTheme}
+                  mode={mode}
+                  isIntraday={vp.isIntraday}
+                  isIndex={isIndex}
+                  decimals={decimals}
+                  intradayData={vp.intradayData}
+                  intradayBars={vp.intradayBars}
+                  klineBars={vp.klineBars}
+                  ma5={vp.ma5}
+                  ma20={vp.ma20}
+                  ma60={vp.ma60}
+                  showMa5={showMa5}
+                  showMa20={showMa20}
+                  showMa60={showMa60}
+                  barsCount={vp.barsCount}
+                  windowStartIdx={vp.windowStartIdx}
+                  activeIdx={vp.activeIdx}
+                  minPrice={vp.minPrice}
+                  maxPrice={vp.maxPrice}
+                  maxVol={vp.maxVol}
+                  buyTargetNum={buyTargetNum}
+                  sellTargetNum={sellTargetNum}
+                  yTicks={vp.yTicks}
+                  xTickIndices={vp.xTickIndices}
+                  hoverIdx={vp.hoverIdx}
+                  rawCursorPrice={vp.rawCursorPrice}
+                  isPanning={vp.isPanning}
+                  klineCursorInspection={vp.klineCursorInspection}
+                  showTradeMarkers={!isIndex && showTradeMarkers}
+                  tradeMarkersMap={tradeMarkersMap}
+                  selectedTradeBarDate={activePopoverGroup?.barDate ?? null}
+                  onSelectTradeGroup={handleSelectTradeBadge}
+                  priceToY={vp.priceToY}
+                  idxToX={vp.idxToX}
+                  onMouseDown={vp.handleSvgMouseDown}
+                  onMouseMove={vp.handleMouseMove}
+                  onContextMenu={handleSvgContextMenu}
+                  onMouseLeave={vp.clearHover}
+                  onDoubleClick={vp.resetViewport}
+                />
+              )}
 
               {tooltipRect && vp.klineCursorInspection && vp.activeKlineBar ? (
                 <KlineCursorTooltip

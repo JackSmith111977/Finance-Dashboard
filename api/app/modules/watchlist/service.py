@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
-from datetime import date
+import logging
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
+from typing import Literal, cast
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
+from app.core.database import SessionLocal
 from app.core.exceptions import AppError, ConflictError, NotFoundError, ValidationAppError
+from app.core.logging import log_event
 from app.core.schemas import FreshnessMeta
-from app.modules.assets.models import Asset
+from app.modules.assets.models import Asset, SyncState
 from app.modules.market.helpers import (
     DEFAULT_USER_ID,
     DailyQuoteDTO,
@@ -22,6 +27,13 @@ from app.modules.market.helpers import (
     user_meta_orm_to_dto,
 )
 from app.modules.market.models import DailyQuote
+from app.modules.sync.executor import (
+    get_l2_cooldown_remaining_sec,
+    probe_market_latest_trade_date,
+    singleflight,
+    sync_asset_daily_quotes,
+    sync_asset_valuation,
+)
 from app.modules.watchlist.models import UserAssetMeta, Watchlist, WatchlistItem
 from app.modules.watchlist.schemas import (
     UserAssetMetaDTO,
@@ -36,7 +48,10 @@ from app.modules.watchlist.schemas import (
     WatchlistUpdateRequest,
 )
 from app.plugins.metrics import MetricContext, metric_registry
-from app.plugins.providers import intraday_cache
+from app.plugins.providers import akshare_provider, intraday_cache
+
+logger = logging.getLogger("app.watchlist")
+AssetTypeLiteral = Literal["STOCK", "ETF", "INDEX"]
 
 BASE_QUOTE_NUMERIC_FIELDS: frozenset[str] = frozenset(
     {
@@ -460,6 +475,50 @@ def _resolve_field_decimal(
     return item.value if item is not None else None
 
 
+def _schedule_watchlist_daily_sync(asset_id: str) -> None:
+    """后台异步单飞补齐单只自选标的日线与估值，避免阻塞自选列表查询。"""
+
+    def _run() -> None:
+        with SessionLocal() as bg_db:
+            synced = sync_asset_daily_quotes(bg_db, akshare_provider, asset_id, force=False)
+            if synced > 0:
+                sync_asset_valuation(bg_db, akshare_provider, asset_id, force=False)
+
+    singleflight.submit_dedup((asset_id, "DAILY_QUOTE"), _run)
+
+
+def _schedule_watchlist_intraday_warmup(
+    asset_id: str,
+    asset_type: AssetTypeLiteral,
+    pre_close: Decimal | None,
+) -> None:
+    """后台异步单飞预热单只标的分时缩略缓存；上游失败时写入短空缓存防止轮询死循环。"""
+    cache_key = f"{asset_id}:{asset_type}"
+
+    def _run() -> None:
+        if intraday_cache.get(cache_key) is not None:
+            return
+        try:
+            akshare_provider.fetch_intraday(
+                asset_id,
+                asset_type=asset_type,
+                pre_close=pre_close,
+                use_cache=True,
+            )
+        except Exception as exc:  # noqa: BLE001
+            intraday_cache.set(cache_key, [], ttl_sec=60)
+            log_event(
+                logger,
+                logging.WARNING,
+                "sync.intraday.warmup_failed",
+                f"自选分时缩略预热失败，写入空缓存降级: {asset_id} ({exc})",
+                asset_id=asset_id,
+                asset_type=asset_type,
+            )
+
+    singleflight.submit_dedup((asset_id, "INTRADAY"), _run)
+
+
 def query_watchlist(
     db: Session,
     payload: WatchlistQueryRequest,
@@ -533,9 +592,28 @@ def query_watchlist(
     filter_asset_types = {t.upper() for t in payload.asset_types} if payload.asset_types else None
     filter_tags = {t.strip() for t in payload.tags if t.strip()} if payload.tags else None
 
+    now = datetime.now(UTC)
+    latest_market_date: date | None = (
+        probe_market_latest_trade_date(akshare_provider) if settings.enable_live_sync else None
+    )
+    sync_state_map: dict[str, SyncState] = (
+        {
+            s.target_key: s
+            for s in db.scalars(
+                select(SyncState).where(
+                    SyncState.target_key.in_(asset_ids),
+                    SyncState.data_type == "DAILY_QUOTE",
+                )
+            ).all()
+        }
+        if settings.enable_live_sync
+        else {}
+    )
+
     rows_with_order: list[tuple[WatchlistQueryRow, int, dict[str, MetricValueDTO]]] = []
     latest_date: date | None = None
     has_sparkline = False
+    has_background_sync = False
 
     for aid in asset_ids:
         asset = assets_map.get(aid)
@@ -561,7 +639,19 @@ def query_watchlist(
             if latest_date is None or quotes[-1].trade_date > latest_date:
                 latest_date = quotes[-1].trade_date
 
-        quote_dto = daily_quote_orm_to_dto(quotes[-1]) if quotes else None
+        if settings.enable_live_sync and asset.asset_type in {"STOCK", "ETF", "INDEX"}:
+            daily_state = sync_state_map.get(aid)
+            is_stale_daily = (not quotes) or (
+                latest_market_date is not None and quotes[-1].trade_date < latest_market_date
+            )
+            if daily_state is not None and daily_state.status == "RUNNING":
+                has_background_sync = True
+            elif is_stale_daily and get_l2_cooldown_remaining_sec(daily_state, now) == 0:
+                _schedule_watchlist_daily_sync(aid)
+                has_background_sync = True
+
+        prev_quote = quotes[-2] if len(quotes) >= 2 else None
+        quote_dto = daily_quote_orm_to_dto(quotes[-1], prev_quote=prev_quote) if quotes else None
         ctx = MetricContext(
             asset_id=aid,
             asset_type=asset.asset_type,
@@ -597,10 +687,22 @@ def query_watchlist(
         if payload.include_intraday:
             cached_intraday = intraday_cache.get(f"{aid}:{asset.asset_type}")
             if cached_intraday is not None:
-                has_sparkline = True
+                if cached_intraday:
+                    has_sparkline = True
                 sparkline_out = [
                     Decimal(str(b["price"])) for b in cached_intraday if b.get("price") is not None
                 ]
+            elif settings.enable_live_sync and asset.asset_type in {"STOCK", "ETF", "INDEX"}:
+                pre_close_val = (
+                    (quote_dto.prev_close or quote_dto.close) if quote_dto is not None else None
+                )
+                _schedule_watchlist_intraday_warmup(
+                    aid,
+                    cast(AssetTypeLiteral, asset.asset_type),
+                    pre_close_val,
+                )
+                sparkline_out = None
+                has_background_sync = True
             else:
                 sparkline_out = []
 
@@ -635,11 +737,21 @@ def query_watchlist(
         non_null_items.sort(key=lambda pair: pair[0], reverse=reverse_sort)
         sorted_rows = [pair[1] for pair in non_null_items] + null_items
 
-    freshness = FreshnessMeta(
-        source_mode="INTRADAY_CACHE" if has_sparkline else "EOD",
-        as_of=latest_date,
-        is_stale=False,
-        sync_status="READY",
+    freshness = (
+        FreshnessMeta(
+            source_mode="INTRADAY_CACHE" if has_sparkline else "EOD",
+            as_of=latest_date,
+            is_stale=False,
+            sync_status="SYNCING",
+            retry_after_sec=3,
+        )
+        if has_background_sync
+        else FreshnessMeta(
+            source_mode="INTRADAY_CACHE" if has_sparkline else "EOD",
+            as_of=latest_date,
+            is_stale=False,
+            sync_status="READY",
+        )
     )
     return WatchlistQueryResponse(
         items=sorted_rows,

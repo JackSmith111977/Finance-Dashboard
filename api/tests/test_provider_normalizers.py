@@ -42,7 +42,7 @@ class _MockAKShare:
         self.fail_sina = False
         self.fail_tx = False
 
-    def stock_zh_a_daily(
+    def stock_zh_a_hist_sina(
         self, *, symbol: str, start_date: str = "", end_date: str = "", adjust: str = ""
     ) -> list[dict[str, Any]]:
         self.calls.append(f"sina:{symbol}:{adjust}")
@@ -84,7 +84,7 @@ class _MockAKShare:
             }
         ]
 
-    def stock_zh_a_hist(
+    def stock_zh_a_hist_em(
         self,
         *,
         symbol: str,
@@ -260,3 +260,173 @@ def test_akshare_provider_failover_and_adj_factor_redline(tmp_path) -> None:
     ]
     setup_logging(enable_file_handlers=False)
     assert "provider.fallback" in events
+
+
+def test_cn_market_intraday_ttl_schedule() -> None:
+    """校验交易时段感知动态 TTL：盘中 60s、午休至 12:55、盘后及周末延长至 6 小时。"""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from app.plugins.providers.intraday_cache import compute_cn_market_intraday_ttl
+
+    cn_tz = ZoneInfo("Asia/Shanghai")
+    # 2026-12-10 周四盘中 10:30
+    assert compute_cn_market_intraday_ttl(datetime(2026, 12, 10, 10, 30, tzinfo=cn_tz)) == 60
+    # 周四午休 12:00 -> 距 12:55 约 55 分钟 (3300s)
+    assert compute_cn_market_intraday_ttl(datetime(2026, 12, 10, 12, 0, tzinfo=cn_tz)) == 3300
+    # 周四盘后 16:00 -> 6 小时 (21600s)
+    assert compute_cn_market_intraday_ttl(datetime(2026, 12, 10, 16, 0, tzinfo=cn_tz)) == 21600
+    # 周六 -> 6 小时
+    assert compute_cn_market_intraday_ttl(datetime(2026, 12, 12, 10, 30, tzinfo=cn_tz)) == 21600
+
+
+def test_derive_missing_daily_changes_and_ex_dividend_protection() -> None:
+    """校验跨常规日、跨除权日（因子跳变防假暴跌）与增量前置日推导的 prev_close 与 change_pct。"""
+    from app.modules.market.kline_engine import DailyQuoteRecord
+    from app.plugins.providers import derive_missing_daily_changes
+
+    raw_records = [
+        DailyQuoteRecord(
+            trade_date=date(2026, 3, 2),
+            close=Decimal("20.0000"),
+            adj_factor=Decimal("1.000000"),
+        ),
+        DailyQuoteRecord(
+            trade_date=date(2026, 3, 3),
+            close=Decimal("20.5000"),
+            adj_factor=Decimal("1.000000"),
+        ),
+        # 10 送 10 除权日：收盘价 10.25 对应因子翻倍为 2.0，真实涨幅应为 0%
+        DailyQuoteRecord(
+            trade_date=date(2026, 3, 4),
+            close=Decimal("10.2500"),
+            adj_factor=Decimal("2.000000"),
+        ),
+    ]
+    derived = derive_missing_daily_changes(raw_records)
+    assert derived[0].pre_close is None
+    assert derived[0].pct_change is None
+    assert derived[1].pre_close == Decimal("20.0000")
+    assert derived[1].pct_change == Decimal("0.025000")
+    assert derived[2].pre_close == Decimal("10.2500")
+    assert derived[2].pct_change == Decimal("0.000000")
+
+    # 增量窗口仅包含单日时，结合库中前一日 prior_quote 同样能推导出前收与涨跌幅
+    incremental = derive_missing_daily_changes(
+        [
+            DailyQuoteRecord(
+                trade_date=date(2026, 3, 5),
+                close=Decimal("10.7625"),
+                adj_factor=Decimal("2.000000"),
+            )
+        ],
+        prior_quote=(Decimal("10.2500"), Decimal("2.000000")),
+    )
+    assert incremental[0].pre_close == Decimal("10.2500")
+    assert incremental[0].pct_change == Decimal("0.050000")
+
+
+def test_market_activity_legu_and_overview_snapshot_fallback() -> None:
+    """校验乐咕全市场涨平跌解析、沪深两市成交额日期对齐、缓存复用与单通道故障降级。"""
+    from app.plugins.providers import normalize_market_activity_legu
+
+    parsed = normalize_market_activity_legu(
+        [
+            {"item": "上涨", "value": 4362.0},
+            {"item": "平盘", "value": 113.0},
+            {"item": "下跌", "value": 747.0},
+            {"item": "统计日期", "value": "2026-12-10 15:00:00"},
+        ]
+    )
+    assert parsed == {
+        "up_count": 4362,
+        "flat_count": 113,
+        "down_count": 747,
+        "as_of_date": "2026-12-10",
+    }
+
+    class _OverviewMockAK:
+        def __init__(self) -> None:
+            self.legu_calls = 0
+            self.tx_calls = 0
+            self.em_calls = 0
+            self.fail_legu = False
+            self.fail_tx = False
+
+        def stock_market_activity_legu(self) -> list[dict[str, Any]]:
+            self.legu_calls += 1
+            if self.fail_legu:
+                raise TimeoutError("legu timeout")
+            return [
+                {"item": "上涨", "value": 3200},
+                {"item": "平盘", "value": 100},
+                {"item": "下跌", "value": 1800},
+                {"item": "统计日期", "value": "2026-12-10 15:00:00"},
+            ]
+
+        def stock_zh_a_hist_tx(
+            self,
+            *,
+            symbol: str,
+            start_date: str = "",
+            end_date: str = "",
+            adjust: str = "",
+        ) -> list[dict[str, Any]]:
+            _ = (start_date, end_date, adjust)
+            self.tx_calls += 1
+            if self.fail_tx:
+                raise TimeoutError("tx timeout")
+            if symbol == "sh000001":
+                return [
+                    {"date": "2026-12-09", "amount": 600000000000},
+                    {"date": "2026-12-10", "amount": 800000000000},
+                ]
+            return [
+                {"date": "2026-12-09", "amount": 700000000000},
+                {"date": "2026-12-10", "amount": 900000000000},
+            ]
+
+        def index_zh_daily_em(
+            self, *, symbol: str, start_date: str = "", end_date: str = ""
+        ) -> list[dict[str, Any]]:
+            _ = (start_date, end_date)
+            self.em_calls += 1
+            if symbol == "sh000001":
+                return [{"date": "2026-12-10", "amount": 810000000000}]
+            return [{"date": "2026-12-10", "amount": 910000000000}]
+
+    clock = _FakeClock()
+    breakers = BreakerRegistry(
+        clock_fn=clock,
+        sleep_fn=lambda _s: None,
+        jitter_fn=lambda _a, _b: 0.0,
+        apply_request_jitter=False,
+    )
+    cache = IntradayCache(default_ttl_sec=6 * 3600, clock_fn=clock)
+    mock_ak = _OverviewMockAK()
+    provider = AKShareProvider(breakers=breakers, cache=cache, akshare_module=mock_ak)
+
+    snap1 = provider.fetch_market_overview_snapshot(use_cache=True)
+    assert snap1["up_count"] == 3200
+    assert snap1["flat_count"] == 100
+    assert snap1["down_count"] == 1800
+    assert snap1["total_amount"] == Decimal("1700000000000.0000")
+    assert snap1["as_of_date"] == "2026-12-10"
+    assert mock_ak.tx_calls == 2
+    assert mock_ak.em_calls == 0
+
+    # 命中缓存不再触发上游请求
+    snap2 = provider.fetch_market_overview_snapshot(use_cache=True)
+    assert snap2 == snap1
+    assert mock_ak.legu_calls == 1
+
+    # tx 失败时回退至 em_push2；且 legu 同时失败构成半成功降级（仅缓存 60s 而非 6h）
+    cache.clear()
+    mock_ak.fail_tx = True
+    mock_ak.fail_legu = True
+    snap3 = provider.fetch_market_overview_snapshot(use_cache=True)
+    assert snap3["up_count"] is None
+    assert snap3["total_amount"] == Decimal("1720000000000.0000")
+    assert mock_ak.em_calls == 2
+    clock.advance(61.0)
+    assert cache.get("CN_MARKET:OVERVIEW_SNAPSHOT") is None

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import importlib
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Literal
@@ -339,3 +341,134 @@ def compute_intraday_vwap(
         )
 
     return output
+
+
+def to_pinyin_initials(name: str) -> str:
+    """提取证券简称的大写拼音首字母缩写（例如 贵州茅台 -> GZMT）。"""
+    clean = name.strip()
+    if not clean:
+        return ""
+    try:
+        pypinyin = importlib.import_module("pypinyin")
+        letters = pypinyin.lazy_pinyin(clean, style=pypinyin.Style.FIRST_LETTER)
+        initials = "".join(ch for token in letters for ch in str(token) if ch.isalnum())
+        return initials.upper()[:64]
+    except Exception:  # noqa: BLE001
+        return "".join(ch for ch in clean if ch.isascii() and ch.isalnum()).upper()[:64]
+
+
+def compute_adj_aware_prev_close_and_pct(
+    *,
+    close: Decimal,
+    adj_factor: Decimal,
+    existing_prev_close: Decimal | None,
+    existing_change_pct: Decimal | None,
+    prior_close: Decimal | None,
+    prior_adj_factor: Decimal | None,
+) -> tuple[Decimal | None, Decimal | None]:
+    """基于前一日收盘价与前后复权因子比值推导除权安全的昨收价与日涨跌幅。"""
+    effective_prev = existing_prev_close
+    if effective_prev is None and prior_close is not None and prior_close > ZERO:
+        prev_adj = prior_adj_factor if prior_adj_factor and prior_adj_factor > ZERO else ONE
+        curr_adj = adj_factor if adj_factor > ZERO else ONE
+        if prev_adj != curr_adj:
+            effective_prev = (prior_close * prev_adj / curr_adj).quantize(
+                PRICE_QUANT, rounding=ROUND_HALF_UP
+            )
+        else:
+            effective_prev = prior_close.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+
+    effective_pct = existing_change_pct
+    if effective_pct is None and effective_prev is not None and effective_prev > ZERO:
+        effective_pct = ((close - effective_prev) / effective_prev).quantize(
+            PCT_QUANT, rounding=ROUND_HALF_UP
+        )
+
+    return effective_prev, effective_pct
+
+
+def derive_missing_daily_changes(
+    records: Sequence[DailyQuoteRecord],
+    *,
+    prior_quote: tuple[Decimal, Decimal] | None = None,
+) -> list[DailyQuoteRecord]:
+    """按交易日升序补齐 Sina 等无昨收/涨跌幅数据源缺失的 prev_close 与 change_pct。"""
+    if not records:
+        return []
+
+    ordered = sorted(records, key=lambda r: r.trade_date)
+    prev_close_val: Decimal | None = prior_quote[0] if prior_quote is not None else None
+    prev_adj_val: Decimal | None = prior_quote[1] if prior_quote is not None else None
+
+    result: list[DailyQuoteRecord] = []
+    for rec in ordered:
+        effective_prev, effective_pct = compute_adj_aware_prev_close_and_pct(
+            close=rec.close,
+            adj_factor=rec.adj_factor,
+            existing_prev_close=rec.pre_close,
+            existing_change_pct=rec.pct_change,
+            prior_close=prev_close_val,
+            prior_adj_factor=prev_adj_val,
+        )
+        if effective_prev != rec.pre_close or effective_pct != rec.pct_change:
+            result.append(
+                replace(
+                    rec,
+                    pre_close=effective_prev,
+                    pct_change=effective_pct,
+                )
+            )
+        else:
+            result.append(rec)
+
+        prev_close_val = rec.close
+        prev_adj_val = rec.adj_factor
+
+    return result
+
+
+def normalize_market_activity_legu(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """解析乐咕乐咕全市场赚钱效应数据，提取涨/平/跌家数与统计日期。"""
+    item_map: dict[str, Any] = {}
+    for row in rows:
+        name = _pick_first(row, ("item", "项目"))
+        if name is None:
+            continue
+        key = str(name).strip()
+        if key:
+            item_map[key] = _pick_first(row, ("value", "数值", "值"))
+
+    def _to_int(val: Any) -> int | None:
+        dec = to_decimal(val)
+        return int(dec) if dec is not None else None
+
+    up_count = _to_int(item_map.get("上涨"))
+    flat_count = _to_int(item_map.get("平盘"))
+    down_count = _to_int(item_map.get("下跌"))
+    if up_count is None and flat_count is None and down_count is None:
+        return None
+
+    stat_dt = parse_trade_date(item_map.get("统计日期"))
+    return {
+        "up_count": max(0, up_count or 0),
+        "flat_count": max(0, flat_count or 0),
+        "down_count": max(0, down_count or 0),
+        "as_of_date": stat_dt.isoformat() if stat_dt is not None else None,
+    }
+
+
+def normalize_stock_valuation_row(row: Mapping[str, Any]) -> dict[str, Any] | None:
+    """将东财 stock_value_em 单行估值数据清洗为标准日期与 Decimal 映射。"""
+    dt = parse_trade_date(_pick_first(row, ("数据日期", "trade_date", "date")))
+    if dt is None:
+        return None
+    return {
+        "trade_date": dt,
+        "pe_ttm": to_decimal(_pick_first(row, ("PE(TTM)", "pe_ttm"))),
+        "pb": to_decimal(_pick_first(row, ("市净率", "pb"))),
+        "ps_ttm": to_decimal(_pick_first(row, ("市销率", "ps_ttm"))),
+        "total_market_cap": to_decimal(_pick_first(row, ("总市值", "total_market_cap"))),
+        "circulating_market_cap": to_decimal(
+            _pick_first(row, ("流通市值", "circulating_market_cap"))
+        ),
+    }

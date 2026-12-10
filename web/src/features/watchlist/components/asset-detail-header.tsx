@@ -6,6 +6,7 @@ import {
   BookmarkCheck,
   Check,
   FolderPlus,
+  RefreshCw,
   SlidersHorizontal,
 } from "lucide-react";
 import Link from "next/link";
@@ -52,8 +53,10 @@ interface AssetDetailHeaderProps {
   tradeCount: number;
   tabOptions: SegmentedOption<DetailTab>[];
   resolvedTab: DetailTab;
+  isRefreshing?: boolean;
   onChangeTab: (tab: DetailTab) => void;
   onSaveGroups: (targetGroupIds: number[]) => void;
+  onRefresh?: () => void;
   onOpenMetaDrawer: () => void;
   onOpenAddTrade: () => void;
 }
@@ -70,8 +73,10 @@ export function AssetDetailHeader({
   tradeCount,
   tabOptions,
   resolvedTab,
+  isRefreshing = false,
   onChangeTab,
   onSaveGroups,
+  onRefresh,
   onOpenMetaDrawer,
   onOpenAddTrade,
 }: AssetDetailHeaderProps) {
@@ -161,6 +166,20 @@ export function AssetDetailHeader({
               >
                 <ArrowLeftRight className="h-3.5 w-3.5" />
                 <span>记一笔买卖{tradeCount > 0 ? ` (${tradeCount})` : ""}</span>
+              </button>
+            ) : null}
+
+            {onRefresh ? (
+              <button
+                type="button"
+                onClick={onRefresh}
+                disabled={isRefreshing}
+                title="强制穿透缓存刷新当前标的全部行情与图表"
+                style={{ borderRadius: "var(--radius-control)" }}
+                className="inline-flex items-center gap-1.5 border border-[var(--hairline)] bg-[var(--surface)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-60"
+              >
+                <RefreshCw className={cn("h-3.5 w-3.5", isRefreshing && "animate-spin")} />
+                <span>刷新</span>
               </button>
             ) : null}
 

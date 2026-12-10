@@ -6,19 +6,23 @@ import sqlalchemy as sa
 from sqlalchemy import MetaData, create_engine, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 import app.modules.assets  # noqa: F401
 import app.modules.market  # noqa: F401
 import app.modules.watchlist  # noqa: F401
+from app.core.config import settings
 from app.core.database import Base, get_db
 from app.main import create_app
 
 
-def create_sqlite_test_session() -> Session:
-    """创建零网络 SQLite 内存数据库并初始化 7 张业务表。"""
+def create_sqlite_test_session_factory() -> sessionmaker[Session]:
+    """创建零网络 SQLite 内存数据库会话工厂并初始化 7 张业务表。"""
     engine = create_engine(
         "sqlite:///:memory:",
         future=True,
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
         execution_options={"schema_translate_map": {"market": None, "workspace": None}},
     )
 
@@ -41,17 +45,23 @@ def create_sqlite_test_session() -> Session:
                 cloned.indexes.discard(idx)
 
     test_metadata.create_all(engine)
-    session_factory = sessionmaker(
+    return sessionmaker(
         bind=engine,
         autocommit=False,
         autoflush=False,
         expire_on_commit=False,
     )
-    return session_factory()
+
+
+def create_sqlite_test_session() -> Session:
+    """创建零网络 SQLite 内存数据库单次测试会话。"""
+    return create_sqlite_test_session_factory()()
 
 
 def build_test_app_with_db(db: Session):
-    """构建覆盖 get_db 依赖为内存测试会话的 FastAPI 应用。"""
+    """构建覆盖 get_db 依赖为内存测试会话的 FastAPI 应用（关闭实时外网与后台调度）。"""
+    settings.enable_scheduler = False
+    settings.enable_live_sync = False
     app = create_app()
 
     async def _override_get_db() -> Session:

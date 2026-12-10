@@ -28,6 +28,7 @@ class AssetSearchResponse(BaseModel):
 
     items: list[AssetSearchItem] = Field(default_factory=list)
     total: int
+    has_more: bool = False
 
 
 class AssetDetailMeta(BaseModel):

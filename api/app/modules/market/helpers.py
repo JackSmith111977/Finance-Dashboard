@@ -14,6 +14,7 @@ from app.modules.market.kline_engine import DailyQuoteRecord
 from app.modules.market.models import DailyQuote
 from app.modules.watchlist.models import UserAssetMeta
 from app.plugins.metrics import AlertEvaluator, AlertRuleConfig, MetricContext, metric_registry
+from app.plugins.providers.normalizers import compute_adj_aware_prev_close_and_pct
 
 DEFAULT_USER_ID = "default"
 AlertSourceApi = Literal["TARGET_BUY", "TARGET_SELL", "RULE"]
@@ -132,13 +133,25 @@ def daily_quote_orm_to_record(quote: DailyQuote) -> DailyQuoteRecord:
     )
 
 
-def daily_quote_orm_to_dto(quote: DailyQuote) -> DailyQuoteDTO:
-    """将 DailyQuote ORM 行转换为 REST API 响应对象。"""
+def daily_quote_orm_to_dto(
+    quote: DailyQuote,
+    *,
+    prev_quote: DailyQuote | None = None,
+) -> DailyQuoteDTO:
+    """将 DailyQuote ORM 行转换为 REST API 响应对象（支持基于前收动态推导缺失涨跌幅）。"""
+    effective_prev, effective_pct = compute_adj_aware_prev_close_and_pct(
+        close=quote.close,
+        adj_factor=quote.adj_factor,
+        existing_prev_close=quote.prev_close,
+        existing_change_pct=quote.change_pct,
+        prior_close=prev_quote.close if prev_quote is not None else None,
+        prior_adj_factor=prev_quote.adj_factor if prev_quote is not None else None,
+    )
     return DailyQuoteDTO(
         trade_date=quote.trade_date.isoformat(),
         close=quote.close,
-        prev_close=quote.prev_close,
-        change_pct=quote.change_pct,
+        prev_close=effective_prev,
+        change_pct=effective_pct,
         volume=quote.volume,
         amount=quote.amount,
         turnover_rate=quote.turnover_rate,

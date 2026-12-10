@@ -20,6 +20,12 @@ export type WatchlistQueryResponse = ApiSchemas["WatchlistQueryResponse"];
 export type SyncTriggerRequest = ApiSchemas["SyncTriggerRequest"];
 export type SyncTriggerResponse = ApiSchemas["SyncTriggerResponse"];
 export type SyncStatusResponse = ApiSchemas["SyncStatusResponse"];
+export type SyncRunningJobDTO = ApiSchemas["SyncRunningJobDTO"];
+export type SyncFailureItemDTO = ApiSchemas["SyncFailureItemDTO"];
+export type SyncCompletedItemDTO = ApiSchemas["SyncCompletedItemDTO"];
+export type ScheduledJobDTO = ApiSchemas["ScheduledJobDTO"];
+export type LogEntryDTO = ApiSchemas["LogEntryDTO"];
+export type SyncLogsResponse = ApiSchemas["SyncLogsResponse"];
 export type BreakerStateDTO = ApiSchemas["BreakerStateDTO"];
 export type TradeRecordDTO = ApiSchemas["TradeRecordDTO"];
 export type TradeRecordListResponse = ApiSchemas["TradeRecordListResponse"];
@@ -121,10 +127,11 @@ export function fetchHealth(): Promise<HealthResponse> {
 }
 
 export function searchAssetsApi(params: {
-  q: string;
+  q?: string;
   asset_types?: string;
   include_inactive?: boolean;
   limit?: number;
+  offset?: number;
 }): Promise<AssetSearchResponse> {
   return apiFetch<AssetSearchResponse>(`/api/v1/assets/search${buildQueryString(params)}`);
 }
@@ -267,8 +274,29 @@ export function triggerSyncApi(body: SyncTriggerRequest): Promise<SyncTriggerRes
   });
 }
 
+export interface SyncLogsQueryParams {
+  stream?: "app" | "error";
+  level?: "ALL" | "INFO" | "WARNING" | "ERROR";
+  category?: "ALL" | "sync" | "provider" | "breaker" | "http" | "scheduler";
+  exclude_routine_http?: boolean;
+  q?: string;
+  limit?: number;
+}
+
 export function fetchSyncStatusApi(): Promise<SyncStatusResponse> {
   return apiFetch<SyncStatusResponse>("/api/v1/sync/status");
+}
+
+export function fetchSyncLogsApi(params?: SyncLogsQueryParams): Promise<SyncLogsResponse> {
+  const qs = buildQueryString({
+    stream: params?.stream,
+    level: params?.level,
+    category: params?.category,
+    exclude_routine_http: params?.exclude_routine_http,
+    q: params?.q,
+    limit: params?.limit,
+  });
+  return apiFetch<SyncLogsResponse>(`/api/v1/sync/logs${qs}`);
 }
 
 export function resetBreakerApi(domain: string): Promise<BreakerStateDTO> {

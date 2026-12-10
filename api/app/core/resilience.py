@@ -102,6 +102,9 @@ def classify_upstream_exception(exc: Exception, *, domain: str) -> UpstreamError
     ):
         return UpstreamError("INVALID_TARGET", domain, msg, status_code=status_code)
 
+    if isinstance(exc, (AttributeError, TypeError, KeyError, NameError)):
+        return UpstreamError("INVALID_TARGET", domain, msg, status_code=status_code)
+
     if isinstance(exc, (TimeoutError, ConnectionError)) or status_code in (500, 502, 503, 504):
         return UpstreamError("TRANSIENT", domain, msg, status_code=status_code)
 
@@ -155,7 +158,8 @@ class DomainCircuitBreaker:
         self._opened_at: float | None = None
         self._half_open_probe_in_flight = False
         self._has_completed_first_call = False
-        self._lock = threading.RLock()
+        self._exec_lock = threading.RLock()
+        self._state_lock = threading.RLock()
         self._clock_fn = clock_fn
         self._sleep_fn = sleep_fn
         self._jitter_fn = jitter_fn or random.uniform
@@ -185,8 +189,8 @@ class DomainCircuitBreaker:
         return max(0, int(math.ceil(remaining))) if remaining > 0 else 0
 
     def snapshot(self) -> BreakerSnapshot:
-        """返回线程安全的熔断器当前状态快照。"""
-        with self._lock:
+        """返回线程安全的熔断器当前状态快照（不阻塞于进行中的外部请求）。"""
+        with self._state_lock:
             now = self._clock_fn()
             return BreakerSnapshot(
                 domain=self.domain,
@@ -197,7 +201,7 @@ class DomainCircuitBreaker:
 
     def reset(self, *, reason: str = "manual_reset") -> BreakerSnapshot:
         """手工重置熔断器至 CLOSED 并恢复初始冷却窗口。"""
-        with self._lock:
+        with self._state_lock:
             prev = self.state
             self.consecutive_failures = 0
             self.current_cooldown_sec = self.initial_cooldown_sec
@@ -305,8 +309,19 @@ class DomainCircuitBreaker:
         asset_id: str = "",
     ) -> T:
         """在域名串行锁保护下执行一次受熔断与 L1 微重试守卫的上游请求。"""
-        with self._lock:
-            is_probe = self._prepare_gate_locked()
+        with self._state_lock:
+            if self.state == "OPEN":
+                remaining = self._compute_cooldown_remaining_locked(self._clock_fn())
+                if remaining > 0:
+                    raise UpstreamError(
+                        "RATE_LIMITED",
+                        self.domain,
+                        f"域名 {self.domain} 处于 OPEN 熔断状态，剩余冷却 {remaining}s",
+                    )
+
+        with self._exec_lock:
+            with self._state_lock:
+                is_probe = self._prepare_gate_locked()
             self._apply_pacing_locked()
 
             max_attempts = 1 if is_probe else 1 + len(L1_RETRY_BASE_DELAYS)
@@ -346,11 +361,13 @@ class DomainCircuitBreaker:
                             self._sleep_fn(delay)
                         continue
 
-                    self._handle_failure_locked(err, is_probe=is_probe)
+                    with self._state_lock:
+                        self._handle_failure_locked(err, is_probe=is_probe)
                     raise err from exc
 
                 elapsed_ms = max(0, int((self._clock_fn() - started_at) * 1000))
-                self._handle_success_locked(is_probe=is_probe)
+                with self._state_lock:
+                    self._handle_success_locked(is_probe=is_probe)
                 log_event(
                     logger,
                     logging.INFO,
@@ -366,7 +383,8 @@ class DomainCircuitBreaker:
                 return result
 
             if last_error is not None:
-                self._handle_failure_locked(last_error, is_probe=is_probe)
+                with self._state_lock:
+                    self._handle_failure_locked(last_error, is_probe=is_probe)
                 raise last_error
             raise RuntimeError("unreachable execute state")
 

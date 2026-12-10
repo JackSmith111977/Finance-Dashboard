@@ -25,6 +25,7 @@ interface UseChartViewportParams {
   mode: ChartMode;
   adjust: AdjustMode;
   decimals: number;
+  isLiveApi?: boolean;
   externalKlineBars?: KlineBar[] | null;
   externalIntradayData?: { prevClose: number; bars: IntradayBar[] } | null;
 }
@@ -37,6 +38,7 @@ export function useChartViewport({
   mode,
   adjust,
   decimals,
+  isLiveApi = false,
   externalKlineBars,
   externalIntradayData,
 }: UseChartViewportParams) {
@@ -66,11 +68,14 @@ export function useChartViewport({
 
   const intradayData = useMemo(() => {
     if (!isIntraday) return null;
+    if (isLiveApi) {
+      return externalIntradayData ?? null;
+    }
     if (externalIntradayData && externalIntradayData.bars.length > 0) {
       return externalIntradayData;
     }
     return generateDemoIntradayBars(seed, mode === "intraday_1d" ? "1D" : "5D");
-  }, [externalIntradayData, isIntraday, mode, seed]);
+  }, [externalIntradayData, isIntraday, isLiveApi, mode, seed]);
 
   const allKlineSeries = useMemo(() => {
     if (isIntraday) {
@@ -81,8 +86,9 @@ export function useChartViewport({
         ma60: [] as Array<number | null>,
       };
     }
-    const bars =
-      externalKlineBars !== undefined && externalKlineBars !== null
+    const bars = isLiveApi
+      ? (externalKlineBars ?? [])
+      : externalKlineBars !== undefined && externalKlineBars !== null
         ? externalKlineBars
         : resampleKlineBars(generateDemoDailyBars(seed, adjust), mode);
     const closes = bars.map((b) => b.close);
@@ -92,7 +98,7 @@ export function useChartViewport({
       ma20: calcMA(closes, 20),
       ma60: calcMA(closes, 60),
     };
-  }, [adjust, externalKlineBars, isIntraday, mode, seed]);
+  }, [adjust, externalKlineBars, isIntraday, isLiveApi, mode, seed]);
 
   const totalSeriesLen = isIntraday ? (intradayData?.bars.length ?? 0) : allKlineSeries.bars.length;
   const defaultBars = getDefaultVisibleBarsForMode(mode);
