@@ -95,6 +95,7 @@ export interface WatchlistGroup {
   is_default: boolean;
   sort_order: number;
   asset_ids: string[];
+  item_count?: number;
 }
 
 export interface MetricCatalogItem {

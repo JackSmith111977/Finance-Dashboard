@@ -4,6 +4,8 @@ import { useMemo, useRef, useState } from "react";
 
 import { useChartTheme } from "@/lib/charts/use-chart-theme";
 
+import { adaptIntradayResponse, adaptKlineBars } from "../api/adapters";
+import { useAssetIntradayQuery, useAssetKlineQuery, useBackendAvailability } from "../api/hooks";
 import type { TradeRecord } from "../mock-data";
 import { AxisDensityWheel } from "./market-chart/axis-density-wheel";
 import { ChartHudReadout } from "./market-chart/chart-hud-readout";
@@ -71,7 +73,46 @@ export function InteractiveMarketChart({
 
   const isIndex = seed.asset.asset_type === "INDEX";
   const decimals = seed.asset.asset_type === "ETF" ? 3 : 2;
-  const vp = useChartViewport({ seed, mode, adjust, decimals });
+  const isIntradayMode = mode === "intraday_1d" || mode === "intraday_5d";
+  const { isLiveApi } = useBackendAvailability();
+
+  const klineQuery = useAssetKlineQuery(
+    seed.asset.asset_id,
+    {
+      period: isIntradayMode ? "1D" : mode,
+      adjust,
+      include_intraday: true,
+    },
+    isLiveApi && !isIntradayMode,
+  );
+
+  const intradayQuery = useAssetIntradayQuery(
+    seed.asset.asset_id,
+    {
+      range: mode === "intraday_5d" ? "5D" : "1D",
+      period: 1,
+    },
+    isLiveApi && isIntradayMode,
+  );
+
+  const externalKlineBars = useMemo(() => {
+    if (!isLiveApi || isIntradayMode || !klineQuery.data) return null;
+    return adaptKlineBars(klineQuery.data);
+  }, [isIntradayMode, isLiveApi, klineQuery.data]);
+
+  const externalIntradayData = useMemo(() => {
+    if (!isLiveApi || !isIntradayMode || !intradayQuery.data) return null;
+    return adaptIntradayResponse(intradayQuery.data);
+  }, [intradayQuery.data, isIntradayMode, isLiveApi]);
+
+  const vp = useChartViewport({
+    seed,
+    mode,
+    adjust,
+    decimals,
+    externalKlineBars,
+    externalIntradayData,
+  });
 
   const canShowTargets = vp.isIntraday || adjust !== "hfq";
   const parsedBuyTarget =

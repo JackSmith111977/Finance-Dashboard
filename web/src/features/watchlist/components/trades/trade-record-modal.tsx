@@ -3,6 +3,7 @@
 import { AlertTriangle, X } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { ApiError } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 
 import type { AssetSummary, KlineBar, TradeRecord, TradeSide } from "../../mock-data";
@@ -23,7 +24,11 @@ interface TradeRecordModalProps {
   presetDate?: string | null;
   presetPrice?: string | null;
   onClose: () => void;
-  onSave: (input: TradeRecordInput, editingId?: string) => void;
+  onSave: (
+    input: TradeRecordInput,
+    editingId?: string,
+    confirmOutOfRange?: boolean,
+  ) => void | Promise<void>;
 }
 
 /**
@@ -58,6 +63,8 @@ export function TradeRecordModal({
   const [fee, setFee] = useState(editingRecord?.fee ?? "");
   const [note, setNote] = useState(editingRecord?.note ?? "");
   const [confirmOutOfRange, setConfirmOutOfRange] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [serverNeedsConfirm, setServerNeedsConfirm] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const validation = useMemo(
@@ -77,10 +84,11 @@ export function TradeRecordModal({
   const applyQuickPrice = (val: number) => {
     setPrice(val.toFixed(decimals));
     setConfirmOutOfRange(false);
+    setServerNeedsConfirm(false);
     setErrorMsg(null);
   };
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (validation.level === "HARD_BLOCK") {
       setErrorMsg(validation.message);
@@ -93,7 +101,7 @@ export function TradeRecordModal({
       return;
     }
 
-    if (validation.level === "SOFT_WARN" && !confirmOutOfRange) {
+    if ((validation.level === "SOFT_WARN" || serverNeedsConfirm) && !confirmOutOfRange) {
       setErrorMsg("当前价格超出当日未复权区间，请先勾选下方特殊成交价二次确认后再保存");
       return;
     }
@@ -116,18 +124,34 @@ export function TradeRecordModal({
       }
     }
 
-    onSave(
-      {
-        side,
-        trade_date: tradeDate.trim(),
-        price: priceNum.toFixed(4),
-        quantity: qtyTrimmed ? String(Number(qtyTrimmed)) : null,
-        fee: feeTrimmed ? Number(feeTrimmed).toFixed(2) : null,
-        note: note.trim() || null,
-      },
-      editingRecord?.id,
-    );
-    onClose();
+    setSubmitting(true);
+    setErrorMsg(null);
+    try {
+      await onSave(
+        {
+          side,
+          trade_date: tradeDate.trim(),
+          price: priceNum.toFixed(4),
+          quantity: qtyTrimmed ? String(Number(qtyTrimmed)) : null,
+          fee: feeTrimmed ? Number(feeTrimmed).toFixed(2) : null,
+          note: note.trim() || null,
+        },
+        editingRecord?.id,
+        confirmOutOfRange,
+      );
+      onClose();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.errorCode === "PRICE_OUT_OF_DAILY_RANGE") {
+          setServerNeedsConfirm(true);
+        }
+        setErrorMsg(err.formatWithTrace());
+      } else {
+        setErrorMsg(err instanceof Error ? err.message : "保存买卖记录失败");
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -205,6 +229,7 @@ export function TradeRecordModal({
                 onChange={(e) => {
                   setTradeDate(e.target.value);
                   setConfirmOutOfRange(false);
+                  setServerNeedsConfirm(false);
                   setErrorMsg(null);
                 }}
                 className="num-tabular w-full rounded-xl border border-[var(--hairline)] bg-[var(--surface)] px-3 py-2 text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
@@ -223,6 +248,7 @@ export function TradeRecordModal({
                 onChange={(e) => {
                   setPrice(e.target.value);
                   setConfirmOutOfRange(false);
+                  setServerNeedsConfirm(false);
                   setErrorMsg(null);
                 }}
                 placeholder="例如 1498.20"
@@ -271,11 +297,13 @@ export function TradeRecordModal({
             </p>
           )}
 
-          {validation.level === "SOFT_WARN" && validation.message ? (
+          {(validation.level === "SOFT_WARN" && validation.message) || serverNeedsConfirm ? (
             <div className="space-y-2 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-[11px] text-amber-800 dark:text-amber-300">
               <div className="flex items-start gap-2">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span>{validation.message}</span>
+                <span>
+                  {validation.message ?? "后端校验提示该成交价超出当日未复权区间，请确认后继续"}
+                </span>
               </div>
               <label className="flex cursor-pointer items-center gap-2 font-medium">
                 <input
@@ -362,10 +390,10 @@ export function TradeRecordModal({
           </button>
           <button
             type="submit"
-            disabled={validation.level === "HARD_BLOCK"}
+            disabled={submitting || validation.level === "HARD_BLOCK"}
             className="rounded-xl bg-[var(--accent)] px-4 py-1.5 font-medium text-[var(--accent-foreground)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
           >
-            {editingRecord ? "保存修改" : "保存记录"}
+            {submitting ? "保存中..." : editingRecord ? "保存修改" : "保存记录"}
           </button>
         </div>
       </form>

@@ -6,6 +6,8 @@ import { useMemo, useState } from "react";
 
 import { cn } from "@/lib/utils";
 
+import { adaptMarketOverview } from "../../api/adapters";
+import { useBackendAvailability, useMarketOverviewQuery } from "../../api/hooks";
 import {
   formatCompactAmount,
   formatDecimal,
@@ -73,11 +75,41 @@ function OverviewSlotContent({
  * 大盘信息区（第一行两市涨平跌与成交额 + 第二行固定 5 槽位指数，支持卡片内直接关闭移除与加号添加指标）。
  */
 export function MarketOverviewStrip() {
-  const { overviewSlots, clearOverviewSlot, setOverviewSlot } = useWatchlistDemoStore();
+  const { overviewSlots, intradayPollingEnabled, clearOverviewSlot, setOverviewSlot } =
+    useWatchlistDemoStore();
+  const { isLiveApi } = useBackendAvailability();
 
   const [isEditing, setIsEditing] = useState(false);
   const [addingSlotIndex, setAddingSlotIndex] = useState<number | null>(null);
-  const overview = useMemo(() => getDemoMarketOverview(), []);
+  const demoOverview = useMemo(() => getDemoMarketOverview(), []);
+
+  const validSlotIds = useMemo(
+    () => overviewSlots.filter((id): id is string => Boolean(id)),
+    [overviewSlots],
+  );
+  const liveOverviewQuery = useMarketOverviewQuery(undefined, {
+    enabled: isLiveApi,
+    refetchInterval: intradayPollingEnabled ? 60_000 : false,
+  });
+
+  const overview = useMemo(() => {
+    if (isLiveApi && liveOverviewQuery.data && (liveOverviewQuery.data.indices?.length ?? 0) > 0) {
+      return adaptMarketOverview(liveOverviewQuery.data);
+    }
+    return demoOverview;
+  }, [demoOverview, isLiveApi, liveOverviewQuery.data]);
+
+  // 在线模式下将默认 slot 规范化匹配后端实际指数 ID（如 000001.SSE 与 CN_INDEX:000001 兼容映射）
+  const normalizedSlots = useMemo(() => {
+    const liveIds = overview.indices.map((i) => i.asset.asset_id);
+    const liveBySymbol = new Map(overview.indices.map((i) => [i.asset.symbol, i.asset.asset_id]));
+    return overviewSlots.map((slot) => {
+      if (!slot) return null;
+      if (liveIds.includes(slot)) return slot;
+      const sym = slot.includes(":") ? slot.split(":")[1] : slot.split(".")[0];
+      return liveBySymbol.get(sym) ?? slot;
+    });
+  }, [overview.indices, overviewSlots]);
 
   const indexMap = useMemo(
     () => new Map(overview.indices.map((item) => [item.asset.asset_id, item])),
@@ -85,8 +117,8 @@ export function MarketOverviewStrip() {
   );
 
   const occupiedIds = useMemo(
-    () => new Set(overviewSlots.filter((id): id is string => Boolean(id))),
-    [overviewSlots],
+    () => new Set(normalizedSlots.filter((id): id is string => Boolean(id)).concat(validSlotIds)),
+    [normalizedSlots, validSlotIds],
   );
 
   const { up_count, flat_count, down_count } = overview.breadth;
@@ -160,7 +192,7 @@ export function MarketOverviewStrip() {
 
       {/* 第二行：固定 5 个等宽指标槽位 */}
       <div className="grid h-[112px] w-full grid-cols-5">
-        {overviewSlots.map((assetId, slotIdx) => {
+        {normalizedSlots.map((assetId, slotIdx) => {
           const item = assetId ? indexMap.get(assetId) : undefined;
 
           return (

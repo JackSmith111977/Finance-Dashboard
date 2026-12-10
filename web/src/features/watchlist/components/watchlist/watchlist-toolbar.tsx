@@ -106,7 +106,9 @@ export function WatchlistToolbar({
               )}
             >
               <span>{group.name}</span>
-              <span className="num-tabular opacity-75">{group.asset_ids.length}</span>
+              <span className="num-tabular opacity-75">
+                {group.item_count ?? group.asset_ids.length}
+              </span>
               {alertCount > 0 ? (
                 <span
                   title={`${alertCount} 只触发提醒`}

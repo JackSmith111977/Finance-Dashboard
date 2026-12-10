@@ -3,12 +3,28 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { ApiError } from "@/lib/api/client";
+
+import {
+  adaptWatchlistGroup,
+  adaptWatchlistQueryResponse,
+  serializeAlertRulesForApi,
+} from "../api/adapters";
+import {
+  useBackendAvailability,
+  useCreateWatchlistMutation,
+  useRemoveWatchlistItemMutation,
+  useUpdateAssetMetaMutation,
+  useWatchlistQuery,
+  useWatchlistsQuery,
+} from "../api/hooks";
 import {
   buildWatchlistRow,
   findAssetSeed,
   getAssetIntradaySparkline,
   type AssetTag,
   type CompareOp,
+  type UserAssetMeta,
 } from "../mock-data";
 import { useWatchlistDemoStore } from "../use-watchlist-demo-store";
 import { AssetMetaDrawer } from "./asset-meta-drawer";
@@ -30,6 +46,14 @@ import {
 import { WatchlistTable } from "./watchlist/watchlist-table";
 import { WatchlistToolbar } from "./watchlist/watchlist-toolbar";
 
+const BASE_NON_METRIC_COLUMN_IDS = new Set([
+  "sparkline",
+  "close",
+  "change_pct",
+  "amount",
+  "pe_ttm",
+]);
+
 function compareValues(actual: number, op: CompareOp, threshold: number): boolean {
   switch (op) {
     case "<=":
@@ -44,30 +68,38 @@ function compareValues(actual: number, op: CompareOp, threshold: number): boolea
 }
 
 /**
- * 自选观测工作台（页面 1 编排壳：大盘双行卡 + 分组筛选列排工具条 + 自适应自选表）。
+ * 自选观测工作台（支持后端实时 REST 联调并在离线/未初始化时自动回退本地演示模式）。
  */
 export function WatchlistWorkspace() {
   const router = useRouter();
   const {
-    groups,
-    activeGroupId,
+    groups: demoGroups,
+    activeGroupId: demoActiveGroupId,
     userAssetMeta,
     watchlistColumnOrder,
     enabledWatchlistColumns,
     intradayPollingEnabled,
-    setActiveGroupId,
+    setActiveGroupId: setDemoActiveGroupId,
     setIntradayPollingEnabled,
     toggleWatchlistColumn,
     reorderWatchlistColumns,
     resetWatchlistColumns,
-    createGroup,
+    createGroup: createDemoGroup,
     toggleAssetInGroup,
     removeAssetFromAllGroups,
-    updateAssetMeta,
+    updateAssetMeta: updateDemoAssetMeta,
   } = useWatchlistDemoStore();
+
+  const { isLiveApi } = useBackendAvailability();
+  const liveGroupsQuery = useWatchlistsQuery(isLiveApi);
+  const createWatchlistMutation = useCreateWatchlistMutation();
+  const removeWatchlistItemMutation = useRemoveWatchlistItemMutation();
+  const updateAssetMetaMutation = useUpdateAssetMetaMutation();
 
   const tableCardRef = useRef<HTMLElement | null>(null);
   const [tableContainerWidth, setTableContainerWidth] = useState<number | null>(null);
+  const [liveActiveGroupId, setLiveActiveGroupId] = useState<number | null | undefined>(undefined);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const [filterOpen, setFilterOpen] = useState(false);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("ALL");
@@ -96,6 +128,25 @@ export function WatchlistWorkspace() {
       observer?.disconnect();
     };
   }, []);
+
+  const liveGroups = useMemo(() => {
+    if (!isLiveApi || !liveGroupsQuery.data) return [];
+    return (liveGroupsQuery.data.items ?? []).map((g) => ({
+      ...adaptWatchlistGroup(g),
+      item_count: g.item_count ?? 0,
+    }));
+  }, [isLiveApi, liveGroupsQuery.data]);
+
+  const groups = isLiveApi ? liveGroups : demoGroups;
+
+  const resolvedActiveGroupId = useMemo<number | null>(() => {
+    if (!isLiveApi) return demoActiveGroupId;
+    if (liveActiveGroupId === null) return null;
+    if (liveActiveGroupId !== undefined && liveGroups.some((g) => g.id === liveActiveGroupId)) {
+      return liveActiveGroupId;
+    }
+    return liveGroups.find((g) => g.is_default)?.id ?? liveGroups[0]?.id ?? null;
+  }, [demoActiveGroupId, isLiveApi, liveActiveGroupId, liveGroups]);
 
   const orderedColumnDefs = useMemo(
     () =>
@@ -143,11 +194,52 @@ export function WatchlistWorkspace() {
     return map;
   }, [orderedEnabledColumns]);
 
-  const baseRows = useMemo(() => {
+  const liveQueryPayload = useMemo(() => {
+    const metrics = orderedEnabledColumns
+      .map((c) => c.id)
+      .filter((id) => !BASE_NON_METRIC_COLUMN_IDS.has(id));
+    const filters = conditions
+      .filter((c) => c.value.trim() !== "" && !Number.isNaN(Number(c.value)))
+      .map((c) => ({ metric: c.metric, op: c.op, value: c.value.trim() }));
+
+    return {
+      watchlist_id: resolvedActiveGroupId,
+      asset_types: typeFilter === "ALL" ? undefined : [typeFilter],
+      tags: selectedTags.length > 0 ? selectedTags : undefined,
+      only_triggered_alerts: onlyAlerts,
+      metrics,
+      filters,
+      sort_by: sortBy === "manual" ? "sort_order" : sortBy,
+      sort_order: sortOrder,
+      include_intraday: true,
+    };
+  }, [
+    conditions,
+    onlyAlerts,
+    orderedEnabledColumns,
+    resolvedActiveGroupId,
+    selectedTags,
+    sortBy,
+    sortOrder,
+    typeFilter,
+  ]);
+
+  const liveWatchlistQuery = useWatchlistQuery(liveQueryPayload, {
+    enabled: isLiveApi,
+    refetchInterval: intradayPollingEnabled ? 60_000 : false,
+  });
+
+  const adaptedLiveResult = useMemo(() => {
+    if (!isLiveApi || !liveWatchlistQuery.data) return null;
+    return adaptWatchlistQueryResponse(liveWatchlistQuery.data);
+  }, [isLiveApi, liveWatchlistQuery.data]);
+
+  const demoBaseRows = useMemo(() => {
+    if (isLiveApi) return [];
     const assetIds =
-      activeGroupId === null
-        ? Array.from(new Set(groups.flatMap((g) => g.asset_ids)))
-        : (groups.find((g) => g.id === activeGroupId)?.asset_ids ?? []);
+      demoActiveGroupId === null
+        ? Array.from(new Set(demoGroups.flatMap((g) => g.asset_ids)))
+        : (demoGroups.find((g) => g.id === demoActiveGroupId)?.asset_ids ?? []);
 
     return assetIds
       .map((id) => findAssetSeed(id))
@@ -156,22 +248,11 @@ export function WatchlistWorkspace() {
         row: buildWatchlistRow(seed, userAssetMeta[seed.asset.asset_id]),
         sparkline: getAssetIntradaySparkline(seed),
       }));
-  }, [activeGroupId, groups, userAssetMeta]);
+  }, [demoActiveGroupId, demoGroups, isLiveApi, userAssetMeta]);
 
-  const allAvailableTags = useMemo(() => {
-    const map = new Map<string, AssetTag>();
-    baseRows.forEach(({ row }) =>
-      row.meta.tags.forEach((tag) => {
-        if (!map.has(tag.label)) {
-          map.set(tag.label, tag);
-        }
-      }),
-    );
-    return Array.from(map.values());
-  }, [baseRows]);
-
-  const filteredRows = useMemo(() => {
-    const passed = baseRows.filter(({ row }) => {
+  const demoFilteredRows = useMemo(() => {
+    if (isLiveApi) return [];
+    const passed = demoBaseRows.filter(({ row }) => {
       if (typeFilter !== "ALL" && row.asset.asset_type !== typeFilter) return false;
       if (onlyAlerts && row.triggered_alerts.length === 0) return false;
       if (selectedTags.length > 0 && !row.meta.tags.some((t) => selectedTags.includes(t.label))) {
@@ -198,7 +279,34 @@ export function WatchlistWorkspace() {
       if (bv === null) return -1;
       return sortOrder === "asc" ? av - bv : bv - av;
     });
-  }, [baseRows, conditions, onlyAlerts, selectedTags, sortBy, sortOrder, typeFilter]);
+  }, [
+    conditions,
+    demoBaseRows,
+    isLiveApi,
+    onlyAlerts,
+    selectedTags,
+    sortBy,
+    sortOrder,
+    typeFilter,
+  ]);
+
+  const filteredRows = useMemo(
+    () => (isLiveApi ? (adaptedLiveResult?.rows ?? []) : demoFilteredRows),
+    [adaptedLiveResult?.rows, demoFilteredRows, isLiveApi],
+  );
+
+  const allAvailableTags = useMemo(() => {
+    const map = new Map<string, AssetTag>();
+    const sourceRows = isLiveApi ? filteredRows : demoBaseRows;
+    sourceRows.forEach(({ row }) =>
+      row.meta.tags.forEach((tag) => {
+        if (!map.has(tag.label)) {
+          map.set(tag.label, tag);
+        }
+      }),
+    );
+    return Array.from(map.values());
+  }, [demoBaseRows, filteredRows, isLiveApi]);
 
   const toggleSort = (colKey: string) => {
     if (sortBy !== colKey) {
@@ -211,19 +319,87 @@ export function WatchlistWorkspace() {
     }
   };
 
-  const drawerSeed = drawerAssetId ? findAssetSeed(drawerAssetId) : undefined;
-  const drawerRow = drawerSeed
-    ? buildWatchlistRow(drawerSeed, userAssetMeta[drawerSeed.asset.asset_id])
-    : null;
+  const drawerRow = useMemo(() => {
+    if (!drawerAssetId) return null;
+    const found = filteredRows.find((r) => r.row.asset.asset_id === drawerAssetId)?.row;
+    if (found) return found;
+    if (isLiveApi) return null;
+    const seed = findAssetSeed(drawerAssetId);
+    return seed ? buildWatchlistRow(seed, userAssetMeta[seed.asset.asset_id]) : null;
+  }, [drawerAssetId, filteredRows, isLiveApi, userAssetMeta]);
 
   const alertPopoverRow = alertPopover
-    ? (baseRows.find((r) => r.row.asset.asset_id === alertPopover.assetId)?.row ?? null)
+    ? (filteredRows.find((r) => r.row.asset.asset_id === alertPopover.assetId)?.row ?? null)
     : null;
 
-  const totalUniqueWatched = useMemo(
-    () => new Set(groups.flatMap((g) => g.asset_ids)).size,
-    [groups],
-  );
+  const totalUniqueWatched = useMemo(() => {
+    if (!isLiveApi) {
+      return new Set(demoGroups.flatMap((g) => g.asset_ids)).size;
+    }
+    if (resolvedActiveGroupId === null) {
+      return filteredRows.length;
+    }
+    return liveGroups.reduce((acc, g) => acc + (g.item_count ?? 0), 0);
+  }, [demoGroups, filteredRows.length, isLiveApi, liveGroups, resolvedActiveGroupId]);
+
+  const handleCreateGroup = async (name: string) => {
+    setActionError(null);
+    if (!isLiveApi) {
+      createDemoGroup(name);
+      return;
+    }
+    try {
+      const created = await createWatchlistMutation.mutateAsync({ name: name.trim() });
+      setLiveActiveGroupId(created.id);
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.formatWithTrace() : "新建分组失败");
+    }
+  };
+
+  const handleRemoveAsset = async (assetId: string) => {
+    setActionError(null);
+    if (!isLiveApi) {
+      if (demoActiveGroupId !== null) {
+        toggleAssetInGroup(demoActiveGroupId, assetId);
+      } else {
+        removeAssetFromAllGroups(assetId);
+      }
+      return;
+    }
+    try {
+      const targetGroupIds =
+        resolvedActiveGroupId !== null ? [resolvedActiveGroupId] : liveGroups.map((g) => g.id);
+      await Promise.all(
+        targetGroupIds.map((gid) =>
+          removeWatchlistItemMutation.mutateAsync({ watchlistId: gid, assetId }),
+        ),
+      );
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.formatWithTrace() : "移出标的失败");
+    }
+  };
+
+  const handleSaveMeta = async (assetId: string, nextMeta: UserAssetMeta) => {
+    setActionError(null);
+    if (!isLiveApi) {
+      updateDemoAssetMeta(assetId, nextMeta);
+      return;
+    }
+    try {
+      await updateAssetMetaMutation.mutateAsync({
+        assetId,
+        body: {
+          tags: nextMeta.tags,
+          note: nextMeta.note,
+          target_buy_price: nextMeta.target_buy_price || null,
+          target_sell_price: nextMeta.target_sell_price || null,
+          alert_rules: serializeAlertRulesForApi(nextMeta.alert_rules),
+        },
+      });
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.formatWithTrace() : "保存观测设定失败");
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -232,7 +408,7 @@ export function WatchlistWorkspace() {
       <section ref={tableCardRef} className="surface-card relative w-full">
         <WatchlistToolbar
           groups={groups}
-          activeGroupId={activeGroupId}
+          activeGroupId={resolvedActiveGroupId}
           totalUniqueWatched={totalUniqueWatched}
           userAssetMeta={userAssetMeta}
           intradayPollingEnabled={intradayPollingEnabled}
@@ -245,14 +421,39 @@ export function WatchlistWorkspace() {
           fittedColumnsCount={fittedColumns.length}
           fittedColumnIdSet={fittedColumnIdSet}
           enabledPriorityMap={enabledPriorityMap}
-          onSelectGroup={setActiveGroupId}
-          onCreateGroup={createGroup}
+          onSelectGroup={(gid) => {
+            if (isLiveApi) setLiveActiveGroupId(gid);
+            else setDemoActiveGroupId(gid);
+          }}
+          onCreateGroup={(name) => {
+            void handleCreateGroup(name);
+          }}
           onTogglePolling={setIntradayPollingEnabled}
           onToggleFilterOpen={() => setFilterOpen((v) => !v)}
           onToggleColumn={toggleWatchlistColumn}
           onReorderColumns={reorderWatchlistColumns}
           onResetColumns={resetWatchlistColumns}
         />
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--hairline)] bg-[var(--surface-muted)]/35 px-4 py-1.5 text-[11px] text-[var(--text-muted)]">
+          <div className="flex items-center gap-2">
+            <span
+              className={
+                isLiveApi
+                  ? "inline-block h-1.5 w-1.5 rounded-full bg-emerald-500"
+                  : "inline-block h-1.5 w-1.5 rounded-full bg-amber-500"
+              }
+            />
+            <span>
+              {isLiveApi
+                ? `后端实时联调${adaptedLiveResult?.freshness.as_of ? ` · 截至 ${adaptedLiveResult.freshness.as_of}` : ""}`
+                : "离线演示模式（未检测到可用 PostgreSQL / API，操作暂存本地会话）"}
+            </span>
+          </div>
+          {actionError ? (
+            <span className="font-medium text-rose-600 dark:text-rose-400">{actionError}</span>
+          ) : null}
+        </div>
 
         {filterOpen ? (
           <WatchlistFilterBar
@@ -298,17 +499,13 @@ export function WatchlistWorkspace() {
           enabledColumnsCount={orderedEnabledColumns.length}
           sortBy={sortBy}
           sortOrder={sortOrder}
-          activeGroupId={activeGroupId}
+          activeGroupId={resolvedActiveGroupId}
           alertPopover={alertPopover}
           onToggleSort={toggleSort}
           onToggleAlertPopover={setAlertPopover}
           onOpenMetaDrawer={setDrawerAssetId}
           onRemoveAsset={(assetId) => {
-            if (activeGroupId !== null) {
-              toggleAssetInGroup(activeGroupId, assetId);
-            } else {
-              removeAssetFromAllGroups(assetId);
-            }
+            void handleRemoveAsset(assetId);
           }}
         />
       </section>
@@ -335,7 +532,9 @@ export function WatchlistWorkspace() {
         quote={drawerRow?.quote ?? null}
         meta={drawerRow?.meta ?? null}
         onClose={() => setDrawerAssetId(null)}
-        onSave={updateAssetMeta}
+        onSave={(id, nextMeta) => {
+          void handleSaveMeta(id, nextMeta);
+        }}
       />
     </div>
   );

@@ -5,6 +5,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   generateDemoDailyBars,
   generateDemoIntradayBars,
+  type IntradayBar,
+  type KlineBar,
   resampleKlineBars,
 } from "../../mock-data";
 import {
@@ -23,12 +25,21 @@ interface UseChartViewportParams {
   mode: ChartMode;
   adjust: AdjustMode;
   decimals: number;
+  externalKlineBars?: KlineBar[] | null;
+  externalIntradayData?: { prevClose: number; bars: IntradayBar[] } | null;
 }
 
 /**
  * 封装主行情图表的横纵无级缩放、2D 左键平移、坐标映射及 K 线单柱上下界严格夹紧反算。
  */
-export function useChartViewport({ seed, mode, adjust, decimals }: UseChartViewportParams) {
+export function useChartViewport({
+  seed,
+  mode,
+  adjust,
+  decimals,
+  externalKlineBars,
+  externalIntradayData,
+}: UseChartViewportParams) {
   const [visibleBars, setVisibleBars] = useState(65);
   const [yScale, setYScale] = useState(0.85);
   const [panOffsetBars, setPanOffsetBars] = useState(0);
@@ -55,8 +66,11 @@ export function useChartViewport({ seed, mode, adjust, decimals }: UseChartViewp
 
   const intradayData = useMemo(() => {
     if (!isIntraday) return null;
+    if (externalIntradayData && externalIntradayData.bars.length > 0) {
+      return externalIntradayData;
+    }
     return generateDemoIntradayBars(seed, mode === "intraday_1d" ? "1D" : "5D");
-  }, [isIntraday, mode, seed]);
+  }, [externalIntradayData, isIntraday, mode, seed]);
 
   const allKlineSeries = useMemo(() => {
     if (isIntraday) {
@@ -67,8 +81,10 @@ export function useChartViewport({ seed, mode, adjust, decimals }: UseChartViewp
         ma60: [] as Array<number | null>,
       };
     }
-    const daily = generateDemoDailyBars(seed, adjust);
-    const bars = resampleKlineBars(daily, mode);
+    const bars =
+      externalKlineBars !== undefined && externalKlineBars !== null
+        ? externalKlineBars
+        : resampleKlineBars(generateDemoDailyBars(seed, adjust), mode);
     const closes = bars.map((b) => b.close);
     return {
       bars,
@@ -76,7 +92,7 @@ export function useChartViewport({ seed, mode, adjust, decimals }: UseChartViewp
       ma20: calcMA(closes, 20),
       ma60: calcMA(closes, 60),
     };
-  }, [adjust, isIntraday, mode, seed]);
+  }, [adjust, externalKlineBars, isIntraday, mode, seed]);
 
   const totalSeriesLen = isIntraday ? (intradayData?.bars.length ?? 0) : allKlineSeries.bars.length;
   const defaultBars = getDefaultVisibleBarsForMode(mode);

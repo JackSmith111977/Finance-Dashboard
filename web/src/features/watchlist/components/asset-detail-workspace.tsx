@@ -1,12 +1,33 @@
 "use client";
 
-import { ArrowLeft, BellRing, FileSpreadsheet, Layers, NotebookPen } from "lucide-react";
+import { ArrowLeft, BellRing, FileSpreadsheet, Layers, NotebookPen, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import type { SegmentedOption } from "@/components/ui/segmented-control";
+import { ApiError } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 
+import {
+  adaptDetailResponse,
+  adaptKlineBars,
+  adaptKlineToValuationPoints,
+  adaptTradeRecord,
+  adaptWatchlistGroup,
+  serializeAlertRulesForApi,
+} from "../api/adapters";
+import {
+  useAssetDetailQuery,
+  useAssetKlineQuery,
+  useAssetTradesQuery,
+  useBackendAvailability,
+  useCreateTradeMutation,
+  useDeleteTradeMutation,
+  useSetAssetGroupsMutation,
+  useUpdateAssetMetaMutation,
+  useUpdateTradeMutation,
+  useWatchlistsQuery,
+} from "../api/hooks";
 import { formatAssetPrice, formatPercentile, formatSignedPct, getDeltaTextClass } from "../format";
 import {
   buildWatchlistRow,
@@ -14,8 +35,9 @@ import {
   findAssetSeed,
   generateDemoDailyBars,
   type TradeRecord,
+  type UserAssetMeta,
 } from "../mock-data";
-import { useWatchlistDemoStore } from "../use-watchlist-demo-store";
+import { type TradeRecordInput, useWatchlistDemoStore } from "../use-watchlist-demo-store";
 import { AssetDetailHeader, type DetailTab, getReportTemplateLabel } from "./asset-detail-header";
 import { AssetMetaDrawer } from "./asset-meta-drawer";
 import { DraggableTagStrip } from "./asset-tag-strip";
@@ -36,38 +58,99 @@ interface AssetDetailWorkspaceProps {
 }
 
 /**
- * 标的详细页 Demo（页面 2：个股 / ETF / 指数统一详情视图，含 K 线 B/S 标注与个人买卖记录管理）。
+ * 标的详细页工作台（自动支持后端实时联调与离线演示回退，涵盖复权 K 线、分时、估值分位与三层买卖校验）。
  */
 export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
   const {
-    groups,
+    groups: demoGroups,
     userAssetMeta,
-    tradeRecords,
-    setAssetGroups,
-    updateAssetMeta,
-    addTradeRecord,
-    updateTradeRecord,
-    deleteTradeRecord,
+    tradeRecords: demoTradeRecords,
+    setAssetGroups: setDemoAssetGroups,
+    updateAssetMeta: updateDemoAssetMeta,
+    addTradeRecord: addDemoTradeRecord,
+    updateTradeRecord: updateDemoTradeRecord,
+    deleteTradeRecord: deleteDemoTradeRecord,
   } = useWatchlistDemoStore();
+
+  const { isLiveApi } = useBackendAvailability();
+  const detailQuery = useAssetDetailQuery(assetId, "5Y", isLiveApi);
+  const liveGroupsQuery = useWatchlistsQuery(isLiveApi);
+
+  const setAssetGroupsMutation = useSetAssetGroupsMutation();
+  const updateAssetMetaMutation = useUpdateAssetMetaMutation();
+  const createTradeMutation = useCreateTradeMutation(assetId);
+  const updateTradeMutation = useUpdateTradeMutation(assetId);
+  const deleteTradeMutation = useDeleteTradeMutation(assetId);
 
   const [activeTab, setActiveTab] = useState<DetailTab>("market");
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [tradeModal, setTradeModal] = useState<TradeModalState>({
     open: false,
     editing: null,
   });
 
-  const seed = findAssetSeed(assetId);
-  const unadjustedDailyBars = useMemo(
-    () => (seed ? generateDemoDailyBars(seed, "none") : []),
-    [seed],
+  const demoSeed = findAssetSeed(assetId);
+  const liveDetail = useMemo(
+    () => (isLiveApi && detailQuery.data ? adaptDetailResponse(detailQuery.data) : null),
+    [detailQuery.data, isLiveApi],
   );
-  if (!seed) {
+
+  const isEtfAsset = liveDetail
+    ? liveDetail.asset.asset_type === "ETF"
+    : demoSeed?.asset.asset_type === "ETF";
+  const isIndexAsset = liveDetail
+    ? liveDetail.asset.asset_type === "INDEX"
+    : demoSeed?.asset.asset_type === "INDEX";
+
+  const liveTradesQuery = useAssetTradesQuery(assetId, isLiveApi && !isIndexAsset);
+  const liveUnadjustedKlineQuery = useAssetKlineQuery(
+    assetId,
+    { period: "1D", adjust: "none", include_intraday: false },
+    isLiveApi && !isIndexAsset,
+  );
+  const liveValuationKlineQuery = useAssetKlineQuery(
+    assetId,
+    { period: "1D", adjust: "none", include_valuation: true, include_intraday: false },
+    isLiveApi && !isEtfAsset,
+  );
+
+  const demoUnadjustedBars = useMemo(
+    () => (demoSeed && !isLiveApi ? generateDemoDailyBars(demoSeed, "none") : []),
+    [demoSeed, isLiveApi],
+  );
+
+  const unadjustedDailyBars = useMemo(() => {
+    if (isLiveApi && liveUnadjustedKlineQuery.data) {
+      return adaptKlineBars(liveUnadjustedKlineQuery.data);
+    }
+    return demoUnadjustedBars;
+  }, [demoUnadjustedBars, isLiveApi, liveUnadjustedKlineQuery.data]);
+
+  const liveValuationPoints = useMemo(() => {
+    if (!isLiveApi || !liveValuationKlineQuery.data) return null;
+    return adaptKlineToValuationPoints(liveValuationKlineQuery.data);
+  }, [isLiveApi, liveValuationKlineQuery.data]);
+
+  if (isLiveApi && detailQuery.isLoading) {
+    return (
+      <div className="surface-card space-y-3 p-8 text-center">
+        <div className="inline-flex items-center gap-2 text-sm text-[var(--text-secondary)]">
+          <RefreshCw className="h-4 w-4 animate-spin" />
+          <span>正在加载标的 {assetId} 详情数据...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if ((isLiveApi && !liveDetail) || (!isLiveApi && !demoSeed)) {
     return (
       <div className="surface-card space-y-4 p-8 text-center">
         <h1 className="text-lg font-semibold">未找到标的：{assetId}</h1>
         <p className="text-xs text-[var(--text-muted)]">
-          请确认标的代码或使用左上角全局搜索查找支持标的。
+          {isLiveApi && detailQuery.error instanceof ApiError
+            ? detailQuery.error.formatWithTrace()
+            : "请确认标的代码或使用左上角全局搜索查找支持标的。"}
         </p>
         <div>
           <Link
@@ -82,10 +165,29 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
     );
   }
 
-  const row = buildWatchlistRow(seed, userAssetMeta[assetId]);
-  const { asset, quote, meta, metrics, triggered_alerts } = row;
-  const assetTrades = tradeRecords[assetId] ?? [];
-  const memberGroupIds = groups.filter((g) => g.asset_ids.includes(assetId)).map((g) => g.id);
+  const demoRow = demoSeed ? buildWatchlistRow(demoSeed, userAssetMeta[assetId]) : null;
+  const resolved = liveDetail ?? {
+    asset: demoRow!.asset,
+    quote: demoRow!.quote,
+    meta: demoRow!.meta,
+    metrics: demoRow!.metrics,
+    triggered_alerts: demoRow!.triggered_alerts,
+    watchlist_ids: demoGroups.filter((g) => g.asset_ids.includes(assetId)).map((g) => g.id),
+    freshness: null,
+  };
+
+  const { asset, quote, meta, metrics, triggered_alerts, watchlist_ids: memberGroupIds } = resolved;
+  const groups =
+    isLiveApi && liveGroupsQuery.data
+      ? (liveGroupsQuery.data.items ?? []).map((g) => adaptWatchlistGroup(g))
+      : demoGroups;
+
+  const assetTrades =
+    isLiveApi && liveTradesQuery.data
+      ? (liveTradesQuery.data.items ?? []).map(adaptTradeRecord)
+      : (demoTradeRecords[assetId] ?? []);
+
+  const chartSeed = demoSeed ?? { asset, quote, baseMetrics: metrics };
 
   const isStock = asset.asset_type === "STOCK";
   const isEtf = asset.asset_type === "ETF";
@@ -132,16 +234,111 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
     openNewTradeModal(presetDate, resolvedPrice);
   };
 
+  const handleSaveGroups = async (targetGroupIds: number[]) => {
+    setActionError(null);
+    if (!isLiveApi) {
+      setDemoAssetGroups(assetId, targetGroupIds);
+      return;
+    }
+    try {
+      await setAssetGroupsMutation.mutateAsync({
+        assetId,
+        currentGroupIds: memberGroupIds,
+        targetGroupIds,
+      });
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.formatWithTrace() : "更新所属分组失败");
+    }
+  };
+
+  const handleSaveMeta = async (_id: string, nextMeta: UserAssetMeta) => {
+    setActionError(null);
+    if (!isLiveApi) {
+      updateDemoAssetMeta(assetId, nextMeta);
+      return;
+    }
+    try {
+      await updateAssetMetaMutation.mutateAsync({
+        assetId,
+        body: {
+          tags: nextMeta.tags,
+          note: nextMeta.note,
+          target_buy_price: nextMeta.target_buy_price || null,
+          target_sell_price: nextMeta.target_sell_price || null,
+          alert_rules: serializeAlertRulesForApi(nextMeta.alert_rules),
+        },
+      });
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.formatWithTrace() : "保存观测设定失败");
+    }
+  };
+
+  const handleSaveTrade = async (
+    input: TradeRecordInput,
+    editingId?: string,
+    confirmOutOfRange?: boolean,
+  ) => {
+    if (!isLiveApi) {
+      if (editingId) updateDemoTradeRecord(assetId, editingId, input);
+      else addDemoTradeRecord(assetId, input);
+      return;
+    }
+    if (editingId) {
+      await updateTradeMutation.mutateAsync({
+        tradeId: Number(editingId),
+        body: {
+          side: input.side,
+          trade_date: input.trade_date,
+          price: input.price,
+          quantity: input.quantity,
+          fee: input.fee,
+          note: input.note,
+          confirm_out_of_range: Boolean(confirmOutOfRange),
+        },
+      });
+    } else {
+      await createTradeMutation.mutateAsync({
+        side: input.side,
+        trade_date: input.trade_date,
+        price: input.price,
+        quantity: input.quantity,
+        fee: input.fee,
+        note: input.note,
+        confirm_out_of_range: Boolean(confirmOutOfRange),
+      });
+    }
+  };
+
+  const handleDeleteTrade = async (tradeId: string) => {
+    setActionError(null);
+    if (!isLiveApi) {
+      deleteDemoTradeRecord(assetId, tradeId);
+      return;
+    }
+    try {
+      await deleteTradeMutation.mutateAsync(Number(tradeId));
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.formatWithTrace() : "删除买卖记录失败");
+    }
+  };
+
+  const canRenderValuationBand =
+    !isEtf &&
+    ((liveValuationPoints !== null && liveValuationPoints.some((p) => p.pe_ttm || p.pb)) ||
+      Boolean(demoSeed?.peBaseRange));
+
   const renderMarketSection = (
     <div className="space-y-4">
       <InteractiveMarketChart
-        seed={seed}
+        seed={chartSeed}
         targetBuyPrice={meta.target_buy_price}
         targetSellPrice={meta.target_sell_price}
         trades={assetTrades}
         onQuickAddTrade={handleQuickAddFromChart}
         onEditTrade={(record) => setTradeModal({ open: true, editing: record })}
-        onDeleteTrade={(tradeId) => deleteTradeRecord(assetId, tradeId)}
+        onDeleteTrade={(tradeId) => {
+          void handleDeleteTrade(tradeId);
+        }}
       />
 
       {!isIndex ? (
@@ -150,32 +347,45 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
           records={assetTrades}
           onAdd={() => openNewTradeModal()}
           onEdit={(record) => setTradeModal({ open: true, editing: record })}
-          onDelete={(tradeId) => deleteTradeRecord(assetId, tradeId)}
+          onDelete={(tradeId) => {
+            void handleDeleteTrade(tradeId);
+          }}
         />
       ) : null}
 
       <div className="grid gap-4 lg:grid-cols-12">
         <div className="lg:col-span-7">
-          {!isEtf && seed.peBaseRange ? (
-            <ValuationBandChart seed={seed} />
+          {canRenderValuationBand ? (
+            <ValuationBandChart seed={chartSeed} externalPoints={liveValuationPoints} />
           ) : (
             <div className="surface-card flex h-full flex-col justify-between p-5">
               <div>
-                <h2 className="text-[15px] font-semibold">资产类型适配说明（ETF）</h2>
+                <h2 className="text-[15px] font-semibold">
+                  {isEtf ? "资产类型适配说明（ETF）" : "历史估值分位带"}
+                </h2>
                 <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-                  场内 ETF 基金不直接计算单体市盈率（PE-TTM）与市净率（PB），系统已按{" "}
-                  <code className="font-mono-code">asset_type = ETF</code> 自动隐藏个股估值分位卡。
+                  {isEtf ? (
+                    <>
+                      场内 ETF 基金不直接计算单体市盈率（PE-TTM）与市净率（PB），系统已按{" "}
+                      <code className="font-mono-code">asset_type = ETF</code>{" "}
+                      自动隐藏个股估值分位卡。
+                    </>
+                  ) : (
+                    "暂未积累到足够的日度历史估值样本，完成历史同步后将自动绘制估值分位通道。"
+                  )}
                 </p>
               </div>
-              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-dashed border-[var(--hairline)] pt-4 text-xs">
-                <span className="text-[var(--text-muted)]">关联估值锚：</span>
-                <Link
-                  href="/asset/CN_INDEX%3A000300"
-                  className="inline-flex items-center gap-1 rounded-full border border-[var(--hairline)] bg-[var(--surface-muted)] px-3 py-1 font-medium hover:text-[var(--text-primary)]"
-                >
-                  查看沪深300（000300）指数估值与股息率 →
-                </Link>
-              </div>
+              {isEtf ? (
+                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-dashed border-[var(--hairline)] pt-4 text-xs">
+                  <span className="text-[var(--text-muted)]">关联估值锚：</span>
+                  <Link
+                    href="/asset/000300.SSE"
+                    className="inline-flex items-center gap-1 rounded-full border border-[var(--hairline)] bg-[var(--surface-muted)] px-3 py-1 font-medium hover:text-[var(--text-primary)]"
+                  >
+                    查看沪深300（000300）指数估值与股息率 →
+                  </Link>
+                </div>
+              ) : null}
             </div>
           )}
         </div>
@@ -302,6 +512,19 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
 
   return (
     <div className="space-y-4">
+      {resolved.freshness?.sync_status === "SYNCING" ? (
+        <div className="flex items-center gap-2 rounded-xl border border-[var(--hairline)] bg-[var(--surface-muted)] px-4 py-2 text-xs text-[var(--text-secondary)]">
+          <RefreshCw className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" />
+          <span>该标的历史日线正在后台补齐中，系统将在数秒后自动刷新完整数据。</span>
+        </div>
+      ) : null}
+
+      {actionError ? (
+        <div className="rounded-xl border border-rose-500/35 bg-rose-500/12 px-4 py-2 text-xs font-medium text-rose-600 dark:text-rose-400">
+          {actionError}
+        </div>
+      ) : null}
+
       <AssetDetailHeader
         asset={asset}
         quote={quote}
@@ -312,7 +535,9 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
         tabOptions={tabOptions}
         resolvedTab={resolvedTab}
         onChangeTab={setActiveTab}
-        onSaveGroups={(ids) => setAssetGroups(assetId, ids)}
+        onSaveGroups={(ids) => {
+          void handleSaveGroups(ids);
+        }}
         onOpenMetaDrawer={() => setDrawerOpen(true)}
         onOpenAddTrade={() => openNewTradeModal()}
       />
@@ -351,7 +576,9 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
         quote={quote}
         meta={meta}
         onClose={() => setDrawerOpen(false)}
-        onSave={updateAssetMeta}
+        onSave={(id, nextMeta) => {
+          void handleSaveMeta(id, nextMeta);
+        }}
       />
 
       {tradeModal.open ? (
@@ -365,10 +592,7 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
           presetDate={tradeModal.presetDate}
           presetPrice={tradeModal.presetPrice}
           onClose={() => setTradeModal({ open: false, editing: null })}
-          onSave={(input, editingId) => {
-            if (editingId) updateTradeRecord(assetId, editingId, input);
-            else addTradeRecord(assetId, input);
-          }}
+          onSave={handleSaveTrade}
         />
       ) : null}
     </div>

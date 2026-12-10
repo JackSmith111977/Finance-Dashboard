@@ -2,21 +2,42 @@
 
 import { ArrowRight, Check, Plus, Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { SegmentedControl, type SegmentedOption } from "@/components/ui/segmented-control";
+import { ApiError } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 
+import { adaptAssetSummary, adaptWatchlistGroup } from "../api/adapters";
+import {
+  useAssetDetailQuery,
+  useAssetSearchQuery,
+  useBackendAvailability,
+  useSetAssetGroupsMutation,
+  useWatchlistsQuery,
+} from "../api/hooks";
 import {
   formatAssetPrice,
   formatSignedPct,
   getAssetTypeLabel,
   getDeltaBadgeClass,
 } from "../format";
-import { DEMO_ASSET_SEEDS, type AssetType } from "../mock-data";
+import {
+  DEMO_ASSET_SEEDS,
+  type AssetSummary,
+  type AssetType,
+  type DailyQuoteSnapshot,
+} from "../mock-data";
 import { useWatchlistDemoStore } from "../use-watchlist-demo-store";
 
 type SearchTypeFilter = "ALL" | AssetType;
+
+interface SearchCandidate {
+  asset: AssetSummary;
+  quote: DailyQuoteSnapshot | null;
+  inAnyWatchlist: boolean;
+  inDefaultWatchlist: boolean;
+}
 
 const TYPE_FILTER_OPTIONS: SegmentedOption<SearchTypeFilter>[] = [
   { value: "ALL", label: "全部" },
@@ -32,18 +53,50 @@ interface GlobalSearchModalProps {
 
 function GlobalSearchBody({ onClose }: { onClose: () => void }) {
   const router = useRouter();
-  const groups = useWatchlistDemoStore((s) => s.groups);
-  const setAssetGroups = useWatchlistDemoStore((s) => s.setAssetGroups);
+  const demoGroups = useWatchlistDemoStore((s) => s.groups);
+  const setDemoAssetGroups = useWatchlistDemoStore((s) => s.setAssetGroups);
+
+  const { isLiveApi } = useBackendAvailability();
+  const liveGroupsQuery = useWatchlistsQuery(isLiveApi);
+  const setAssetGroupsMutation = useSetAssetGroupsMutation();
 
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<SearchTypeFilter>("ALL");
   const [activeIndex, setActiveIndex] = useState(0);
   const [pickingAssetId, setPickingAssetId] = useState<string | null>(null);
-  const [draftGroupIds, setDraftGroupIds] = useState<number[]>([]);
+  const [draftOverrideIds, setDraftOverrideIds] = useState<number[] | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(query.trim());
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  const liveSearchQuery = useAssetSearchQuery(
+    debouncedQuery,
+    typeFilter,
+    isLiveApi && debouncedQuery.length > 0,
+  );
+
+  const pickingDetailQuery = useAssetDetailQuery(
+    pickingAssetId ?? "",
+    "5Y",
+    isLiveApi && Boolean(pickingAssetId),
+  );
+
+  const groups = useMemo(() => {
+    if (isLiveApi && liveGroupsQuery.data) {
+      return (liveGroupsQuery.data.items ?? []).map((g) => adaptWatchlistGroup(g));
+    }
+    return demoGroups;
+  }, [demoGroups, isLiveApi, liveGroupsQuery.data]);
 
   const assetGroupIdsMap = useMemo(() => {
     const map = new Map<string, number[]>();
-    groups.forEach((g) => {
+    demoGroups.forEach((g) => {
       g.asset_ids.forEach((id) => {
         const list = map.get(id);
         if (list) list.push(g.id);
@@ -51,9 +104,18 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
       });
     });
     return map;
-  }, [groups]);
+  }, [demoGroups]);
 
-  const results = useMemo(() => {
+  const results = useMemo<SearchCandidate[]>(() => {
+    if (isLiveApi && debouncedQuery.length > 0) {
+      return (liveSearchQuery.data?.items ?? []).map((item) => ({
+        asset: adaptAssetSummary(item),
+        quote: null,
+        inAnyWatchlist: item.in_any_watchlist ?? false,
+        inDefaultWatchlist: item.in_default_watchlist ?? false,
+      }));
+    }
+
     const q = query.trim().toLowerCase();
     return DEMO_ASSET_SEEDS.filter((seed) => {
       if (typeFilter !== "ALL" && seed.asset.asset_type !== typeFilter) return false;
@@ -63,8 +125,18 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
         seed.asset.name.toLowerCase().includes(q) ||
         seed.asset.pinyin.toLowerCase().includes(q)
       );
-    }).slice(0, 12);
-  }, [query, typeFilter]);
+    })
+      .slice(0, 12)
+      .map((seed) => {
+        const gids = assetGroupIdsMap.get(seed.asset.asset_id) ?? [];
+        return {
+          asset: seed.asset,
+          quote: seed.quote,
+          inAnyWatchlist: gids.length > 0,
+          inDefaultWatchlist: gids.includes(1),
+        };
+      });
+  }, [assetGroupIdsMap, debouncedQuery, isLiveApi, liveSearchQuery.data, query, typeFilter]);
 
   const safeIndex = Math.min(activeIndex, Math.max(0, results.length - 1));
 
@@ -88,6 +160,8 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
       onClose();
     }
   };
+
+  const liveCurrentPickingGroupIds = pickingDetailQuery.data?.watchlist_ids ?? [];
 
   return (
     <div
@@ -134,23 +208,56 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
         <span className="text-[11px] text-[var(--text-muted)]">↑↓ 选择 · Enter 直达详细页</span>
       </div>
 
+      {saveError ? (
+        <div className="border-b border-[var(--hairline)] bg-rose-500/10 px-4 py-1.5 text-[11px] text-rose-600 dark:text-rose-400">
+          {saveError}
+        </div>
+      ) : null}
+
       <div className="max-h-80 overflow-y-auto p-2">
-        {results.length === 0 ? (
+        {isLiveApi && debouncedQuery.length > 0 && liveSearchQuery.isLoading ? (
+          <div className="py-10 text-center text-xs text-[var(--text-muted)]">正在检索标的...</div>
+        ) : results.length === 0 ? (
           <div className="py-10 text-center text-xs text-[var(--text-muted)]">
             未找到匹配标的，请尝试其他代码或拼音缩写
           </div>
         ) : (
-          results.map((seed, idx) => {
-            const { asset, quote } = seed;
-            const memberGroupIds = assetGroupIdsMap.get(asset.asset_id) ?? [];
-            const inWatchlist = memberGroupIds.length > 0;
+          results.map((candidate, idx) => {
+            const { asset, quote, inAnyWatchlist } = candidate;
+            const demoMemberIds = assetGroupIdsMap.get(asset.asset_id) ?? [];
+            const inWatchlist = isLiveApi ? inAnyWatchlist : demoMemberIds.length > 0;
             const isPicking = pickingAssetId === asset.asset_id;
             const active = idx === safeIndex;
 
+            const currentPickingIds = isLiveApi ? liveCurrentPickingGroupIds : demoMemberIds;
+            const draftGroupIds = draftOverrideIds ?? currentPickingIds;
+
             const toggleDraftGroup = (groupId: number) => {
-              setDraftGroupIds((prev) =>
-                prev.includes(groupId) ? prev.filter((id) => id !== groupId) : [...prev, groupId],
-              );
+              const next = draftGroupIds.includes(groupId)
+                ? draftGroupIds.filter((id) => id !== groupId)
+                : [...draftGroupIds, groupId];
+              setDraftOverrideIds(next);
+            };
+
+            const handleSaveGroups = async () => {
+              setSaveError(null);
+              if (!isLiveApi) {
+                setDemoAssetGroups(asset.asset_id, draftGroupIds);
+                setPickingAssetId(null);
+                setDraftOverrideIds(null);
+                return;
+              }
+              try {
+                await setAssetGroupsMutation.mutateAsync({
+                  assetId: asset.asset_id,
+                  currentGroupIds: currentPickingIds,
+                  targetGroupIds: draftGroupIds,
+                });
+                setPickingAssetId(null);
+                setDraftOverrideIds(null);
+              } catch (err) {
+                setSaveError(err instanceof ApiError ? err.formatWithTrace() : "保存自选分组失败");
+              }
             };
 
             return (
@@ -186,19 +293,21 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
                         ) : null}
                       </div>
                     </div>
-                    <div className="num-tabular flex items-center gap-2 text-right">
-                      <span className="text-xs font-medium">
-                        {formatAssetPrice(quote.close, asset.asset_type)}
-                      </span>
-                      <span
-                        className={cn(
-                          "rounded-full px-2 py-0.5 text-[11px] font-medium",
-                          getDeltaBadgeClass(quote.change_pct),
-                        )}
-                      >
-                        {formatSignedPct(quote.change_pct)}
-                      </span>
-                    </div>
+                    {quote ? (
+                      <div className="num-tabular flex items-center gap-2 text-right">
+                        <span className="text-xs font-medium">
+                          {formatAssetPrice(quote.close, asset.asset_type)}
+                        </span>
+                        <span
+                          className={cn(
+                            "rounded-full px-2 py-0.5 text-[11px] font-medium",
+                            getDeltaBadgeClass(quote.change_pct),
+                          )}
+                        >
+                          {formatSignedPct(quote.change_pct)}
+                        </span>
+                      </div>
+                    ) : null}
                   </button>
 
                   <div className="flex shrink-0 items-center gap-1.5">
@@ -207,8 +316,9 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
                       onClick={() => {
                         if (isPicking) {
                           setPickingAssetId(null);
+                          setDraftOverrideIds(null);
                         } else {
-                          setDraftGroupIds(memberGroupIds);
+                          setDraftOverrideIds(isLiveApi ? null : demoMemberIds);
                           setPickingAssetId(asset.asset_id);
                         }
                       }}
@@ -224,7 +334,7 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
                       {inWatchlist ? (
                         <>
                           <Check className="h-3 w-3" />
-                          <span>已选 {memberGroupIds.length} 组</span>
+                          <span>{isLiveApi ? "已加自选" : `已选 ${demoMemberIds.length} 组`}</span>
                         </>
                       ) : (
                         <>
@@ -274,21 +384,30 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
                     <div className="flex shrink-0 items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => setPickingAssetId(null)}
+                        onClick={() => {
+                          setPickingAssetId(null);
+                          setDraftOverrideIds(null);
+                        }}
                         className="rounded-lg px-2 py-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                       >
                         取消
                       </button>
                       <button
                         type="button"
-                        disabled={!inWatchlist && draftGroupIds.length === 0}
+                        disabled={
+                          setAssetGroupsMutation.isPending ||
+                          (!inWatchlist && draftGroupIds.length === 0)
+                        }
                         onClick={() => {
-                          setAssetGroups(asset.asset_id, draftGroupIds);
-                          setPickingAssetId(null);
+                          void handleSaveGroups();
                         }}
                         className="rounded-lg bg-[var(--accent)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-foreground)] transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
                       >
-                        {inWatchlist ? "保存分组" : "确认加入"}
+                        {setAssetGroupsMutation.isPending
+                          ? "保存中..."
+                          : inWatchlist
+                            ? "保存分组"
+                            : "确认加入"}
                       </button>
                     </div>
                   </div>

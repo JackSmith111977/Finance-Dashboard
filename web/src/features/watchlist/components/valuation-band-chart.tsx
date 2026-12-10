@@ -6,7 +6,11 @@ import { SegmentedControl, type SegmentedOption } from "@/components/ui/segmente
 import { useChartTheme } from "@/lib/charts/use-chart-theme";
 
 import { formatDecimal, formatPercentile, getValuationZoneMeta } from "../format";
-import { generateDemoValuationHistory, type ValuationZone } from "../mock-data";
+import {
+  generateDemoValuationHistory,
+  type ValuationPoint,
+  type ValuationZone,
+} from "../mock-data";
 import type { ChartAssetSeedInput } from "./interactive-market-chart";
 
 type ValuationWindow = "3Y" | "5Y" | "10Y" | "ALL";
@@ -29,6 +33,19 @@ interface ValuationBandChartProps {
     peBaseRange?: [number, number];
     pbBaseRange?: [number, number];
   };
+  externalPoints?: ValuationPoint[] | null;
+}
+
+function filterPointsByWindow(
+  points: ValuationPoint[],
+  windowType: ValuationWindow,
+): ValuationPoint[] {
+  if (windowType === "ALL" || points.length === 0) return points;
+  const years = windowType === "3Y" ? 3 : windowType === "5Y" ? 5 : 10;
+  const latest = points[points.length - 1].trade_date;
+  const latestYear = Number(latest.slice(0, 4));
+  const cutoff = `${latestYear - years}${latest.slice(4)}`;
+  return points.filter((p) => p.trade_date >= cutoff);
 }
 
 function calcPercentile(values: number[], current: number): number {
@@ -54,12 +71,17 @@ function resolveZone(pct: number): ValuationZone {
  *
  * 按 data-sync.md 真实边界标注有效起始年份（自 2018-01 逐日估值）。
  */
-export function ValuationBandChart({ seed }: ValuationBandChartProps) {
+export function ValuationBandChart({ seed, externalPoints }: ValuationBandChartProps) {
   const chartTheme = useChartTheme();
   const [windowType, setWindowType] = useState<ValuationWindow>("5Y");
   const [metricKey, setMetricKey] = useState<ValuationMetricKey>("pe_ttm");
 
-  const points = useMemo(() => generateDemoValuationHistory(seed, windowType), [seed, windowType]);
+  const points = useMemo(() => {
+    if (externalPoints && externalPoints.length > 0) {
+      return filterPointsByWindow(externalPoints, windowType);
+    }
+    return generateDemoValuationHistory(seed, windowType);
+  }, [externalPoints, seed, windowType]);
 
   const series = useMemo(() => {
     const valid = points
