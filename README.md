@@ -28,9 +28,13 @@
 ```text
 finance-dashboard/
 ├── README.md         # 项目说明与快速开始
+├── start.bat         # Windows 一键极速启动（生产模式：自动清旧进程/顺延冲突端口/启 DB+API+Web）
+├── start-dev.bat     # Windows 一键开发启动（后端热重载 + Next.js Turbopack）
+├── stop.bat          # Windows 一键清理前后端进程树（支持传参 -StopDb 一并停止数据库）
+├── scripts/          # 跨模式 PowerShell 进程/端口/环境自愈控制脚本
 ├── .env.example      # 环境变量模板（本地复制为 .env）
 ├── .editorconfig     # 统一缩进与换行规范
-├── .gitattributes    # 跨平台 LF 换行约定
+├── .gitattributes    # 跨平台 LF/CRLF 换行约定
 ├── .githooks/        # 轻量 pre-commit 防泄露/增量检查与 commit-msg 校验
 ├── docs/             # 架构设计、工程规范与模块文档（含 draw.io 源文件与 PNG）
 ├── web/              # Next.js (App Router) 前端工程与多皮肤主题引擎
@@ -38,6 +42,17 @@ finance-dashboard/
 ```
 
 ## 快速开始
+
+### 0. Windows 一键启动与停止（日常自用推荐）
+
+完成一次环境初始化（`cp .env.example .env`、`cd api && uv sync`、`cd web && pnpm install`）并确保 Docker Desktop 已安装后，直接双击项目根目录脚本即可：
+
+- **日常极速启动（推荐）**：双击 [start.bat](start.bat)（或运行 `powershell -File scripts\start.ps1`）
+  - 自动清理此前遗留的旧项目进程树，避免重复启动冲突；
+  - 若默认端口（`3000` / `8000`）被第三方无关程序占用，**不误杀外部程序**并自动顺延至可用端口，同时自动联动更新前后端代理地址；
+  - 自动检查/启动 PostgreSQL 容器与 `alembic upgrade head` 迁移，智能按源码变动按需 `next build` 后启动后台服务并自动打开浏览器。
+- **开发调试启动**：双击 [start-dev.bat](start-dev.bat)（启用 `uvicorn --reload` 与 `next dev --turbopack`）。
+- **一键停止清理**：双击 [stop.bat](stop.bat) 彻底终止项目前后端进程树；如需连同数据库一起停止，可运行 `stop.bat -StopDb`。
 
 ### 1. 基础环境要求
 - **Node.js 20+** 与 **pnpm**
