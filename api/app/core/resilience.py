@@ -30,6 +30,24 @@ DOMAIN_INITIAL_COOLDOWNS: dict[str, int] = {
     "legulegu": 300,
 }
 
+DOMAIN_CONCURRENCY_LIMITS: dict[str, int] = {
+    "sina": 4,
+    "tx": 3,
+    "legulegu": 2,
+    "em_datacenter": 2,
+    "csindex": 2,
+    "em_push2": 1,
+}
+
+DOMAIN_PACING_RANGES: dict[str, tuple[float, float]] = {
+    "sina": (0.12, 0.30),
+    "tx": (0.15, 0.35),
+    "legulegu": (0.20, 0.45),
+    "em_datacenter": (0.30, 0.60),
+    "csindex": (0.30, 0.60),
+    "em_push2": (0.80, 1.50),
+}
+
 MAX_COOLDOWN_SEC = 3600
 CONSECUTIVE_FAILURE_THRESHOLD = 5
 L1_RETRY_BASE_DELAYS: tuple[float, ...] = (1.5, 3.0)
@@ -138,13 +156,15 @@ class BreakerSnapshot:
 
 
 class DomainCircuitBreaker:
-    """单域名串行限频、L1 微重试与三态熔断器。"""
+    """按域名容忍度差异化并发限流、令牌桶错峰节流、L1 微重试与三态熔断器。"""
 
     def __init__(
         self,
         domain: str,
         initial_cooldown_sec: int,
         *,
+        max_concurrency: int | None = None,
+        pacing_range: tuple[float, float] | None = None,
         clock_fn: Callable[[], float] = time.monotonic,
         sleep_fn: Callable[[float], None] = time.sleep,
         jitter_fn: Callable[[float, float], float] | None = None,
@@ -153,12 +173,25 @@ class DomainCircuitBreaker:
         self.domain = domain
         self.initial_cooldown_sec = initial_cooldown_sec
         self.current_cooldown_sec = initial_cooldown_sec
+        resolved_concurrency = (
+            max_concurrency
+            if max_concurrency is not None
+            else DOMAIN_CONCURRENCY_LIMITS.get(domain, 1)
+        )
+        self.max_concurrency = max(1, resolved_concurrency)
+        self.pacing_range = (
+            pacing_range
+            if pacing_range is not None
+            else DOMAIN_PACING_RANGES.get(domain, REQUEST_PACING_JITTER_RANGE)
+        )
         self.state: BreakerStateEnum = "CLOSED"
         self.consecutive_failures = 0
         self._opened_at: float | None = None
         self._half_open_probe_in_flight = False
         self._has_completed_first_call = False
-        self._exec_lock = threading.RLock()
+        self._next_dispatch_at = 0.0
+        self._exec_sem = threading.BoundedSemaphore(self.max_concurrency)
+        self._pacing_lock = threading.Lock()
         self._state_lock = threading.RLock()
         self._clock_fn = clock_fn
         self._sleep_fn = sleep_fn
@@ -243,15 +276,22 @@ class DomainCircuitBreaker:
 
         return False
 
-    def _apply_pacing_locked(self) -> None:
-        """在同域请求间施加 0.8~1.5s 随机防封间隔（首次调用免等待）。"""
-        if not self._has_completed_first_call:
-            self._has_completed_first_call = True
-            return
-        if self._apply_request_jitter:
-            delay = self._jitter_fn(*REQUEST_PACING_JITTER_RANGE)
-            if delay > 0:
-                self._sleep_fn(delay)
+    def _apply_pacing(self) -> None:
+        """按域名令牌桶错峰发车（仅首次免等，并在锁外睡眠避免阻塞其他并发槽）。"""
+        wait_sec = 0.0
+        with self._pacing_lock:
+            now = self._clock_fn()
+            if not self._has_completed_first_call:
+                self._has_completed_first_call = True
+                self._next_dispatch_at = now
+                return
+            if self._apply_request_jitter:
+                delay = max(0.0, self._jitter_fn(*self.pacing_range))
+                slot = max(now, self._next_dispatch_at) + delay
+                self._next_dispatch_at = slot
+                wait_sec = max(0.0, slot - now)
+        if wait_sec > 0:
+            self._sleep_fn(wait_sec)
 
     def _handle_success_locked(self, *, is_probe: bool) -> None:
         self.consecutive_failures = 0
@@ -319,10 +359,10 @@ class DomainCircuitBreaker:
                         f"域名 {self.domain} 处于 OPEN 熔断状态，剩余冷却 {remaining}s",
                     )
 
-        with self._exec_lock:
+        with self._exec_sem:
             with self._state_lock:
                 is_probe = self._prepare_gate_locked()
-            self._apply_pacing_locked()
+            self._apply_pacing()
 
             max_attempts = 1 if is_probe else 1 + len(L1_RETRY_BASE_DELAYS)
             last_error: UpstreamError | None = None

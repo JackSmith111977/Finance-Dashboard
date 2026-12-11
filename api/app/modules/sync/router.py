@@ -30,7 +30,7 @@ router = APIRouter(prefix="/sync", tags=["sync"])
     status_code=status.HTTP_202_ACCEPTED,
     summary="手动触发资产清单或自选池异步同步",
 )
-async def api_trigger_sync(
+def api_trigger_sync(
     payload: SyncTriggerRequest,
     db: DbSession,
 ) -> SyncTriggerResponse:
@@ -43,7 +43,7 @@ async def api_trigger_sync(
     response_model=SyncStatusResponse,
     summary="查询数据同步最新交易日水位、运行任务及 6 域名熔断状态",
 )
-async def api_get_sync_status(db: DbSession) -> SyncStatusResponse:
+def api_get_sync_status(db: DbSession) -> SyncStatusResponse:
     """返回同步面板所需全部水位与熔断信息。"""
     return get_sync_status(db)
 
@@ -53,7 +53,7 @@ async def api_get_sync_status(db: DbSession) -> SyncStatusResponse:
     response_model=SyncLogsResponse,
     summary="倒序查询结构化同步与告警日志（默认屏蔽常规 HTTP 探活噪声）",
 )
-async def api_get_sync_logs(
+def api_get_sync_logs(
     stream: Literal["app", "error"] = Query(default="app"),
     level: Literal["ALL", "INFO", "WARNING", "ERROR"] = Query(default="ALL"),
     category: Literal["ALL", "sync", "provider", "breaker", "http", "scheduler"] = Query(
@@ -79,6 +79,6 @@ async def api_get_sync_logs(
     response_model=BreakerStateDTO,
     summary="手动重置指定外部数据源域名熔断器",
 )
-async def api_reset_breaker(domain: str) -> BreakerStateDTO:
+def api_reset_breaker(domain: str) -> BreakerStateDTO:
     """将指定域名桶恢复为 CLOSED；未知域名返回 404 BREAKER_DOMAIN_NOT_FOUND。"""
     return reset_sync_breaker(domain)

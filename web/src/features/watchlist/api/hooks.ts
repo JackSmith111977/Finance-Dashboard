@@ -72,7 +72,10 @@ export function useBackendAvailability() {
     refetchOnWindowFocus: false,
   });
 
-  const isLiveApi = healthQuery.data?.status === "ok";
+  // 乐观假定在线，避免页面首屏所有业务查询被 /health 串行卡住；探活明确失败或降级再回退 Demo 模式
+  const isOffline =
+    healthQuery.isError || (healthQuery.isSuccess && healthQuery.data?.status !== "ok");
+  const isLiveApi = !isOffline;
   return {
     isLiveApi,
     health: healthQuery.data ?? null,
@@ -108,7 +111,7 @@ export function useWatchlistQuery(
     refetchInterval: (query) => {
       const freshness = query.state.data?.freshness;
       if (freshness?.sync_status === "SYNCING") {
-        return (freshness.retry_after_sec ?? 3) * 1000;
+        return Math.max(1500, (freshness.retry_after_sec ?? 2) * 1000);
       }
       return options.refetchInterval ?? false;
     },
@@ -130,7 +133,7 @@ export function useMarketOverviewQuery(
     refetchInterval: (query) => {
       const freshness = query.state.data?.freshness;
       if (freshness?.sync_status === "SYNCING") {
-        return (freshness.retry_after_sec ?? 3) * 1000;
+        return Math.max(1500, (freshness.retry_after_sec ?? 2) * 1000);
       }
       return options.refetchInterval ?? false;
     },
@@ -214,7 +217,7 @@ export function useAssetDetailQuery(
     refetchInterval: (query) => {
       const freshness = query.state.data?.freshness;
       if (freshness?.sync_status === "SYNCING") {
-        return (freshness.retry_after_sec ?? 5) * 1000;
+        return Math.max(1500, (freshness.retry_after_sec ?? 2) * 1000);
       }
       return false;
     },
@@ -240,6 +243,13 @@ export function useAssetKlineQuery(
     enabled: enabled && Boolean(assetId),
     staleTime: cachePolicy.kline,
     gcTime: cachePolicy.gcTime,
+    refetchInterval: (query) => {
+      const freshness = query.state.data?.freshness;
+      if (freshness?.sync_status === "SYNCING") {
+        return Math.max(1500, (freshness.retry_after_sec ?? 2) * 1000);
+      }
+      return false;
+    },
   });
 }
 

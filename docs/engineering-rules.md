@@ -172,7 +172,8 @@
 | **HTTP 入口** | `http.request` / `http.slow_request` | `INFO` / `WARNING` | `method, path, status_code, elapsed_ms`（`> 1000ms` 升 `WARNING`；`/health` 降 `DEBUG`） |
 | **数据源调用** | `provider.call` / `provider.retry` / `provider.fallback` | `INFO` / `WARNING` | `provider, domain, data_type, asset_id, rows, elapsed_ms, attempt, error_class, fallback_to` |
 | **域名熔断器** | `breaker.transition` | `WARNING` / `INFO` | `domain, from_state, to_state, cooldown_sec, reason`（仅状态跃迁时打点） |
-| **同步任务与修复** | `sync.job.start` / `sync.job.done` / `sync.adj_factor.repaired` | `INFO` / `WARNING` | `scope, total, ok, failed, skipped, elapsed_ms` / `asset_id, old_factor, new_factor` |
+| **同步任务与修复** | `sync.job.start` / `sync.job.finish` / `sync.adj_factor.repaired` | `INFO` / `WARNING` | `scope, total, ok, failed, skipped, elapsed_ms` / `asset_id, old_factor, new_factor` |
+| **降级与预热告警** | `sync.spot_batch.failed` / `market.overview.spot_turnover_fallback` / `sync.probe.failed` / `sync.intraday.warmup_failed` | `WARNING` | `asset_id, asset_type, count, provider`（批量快照空缓存降级、两市成交额回退日线、最新交易日探测失败、分时预热空缓存降级） |
 | **写操作审计** | `audit.write` | `INFO` | `actor`（`web` / `mcp` / `scheduler`）, `user_id, action, target` |
 
 - **前端轻量配合（`web/`）**：API 请求封装层统一捕获响应头 `X-Trace-Id`，失败提示展示 `error_code` + `trace_id`；开发环境输出带模块前缀的控制台日志，不引入重型第三方埋点 SDK。

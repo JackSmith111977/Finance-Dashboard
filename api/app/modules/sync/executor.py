@@ -46,15 +46,27 @@ ONE = Decimal("1.000000")
 ADJ_EPSILON = Decimal("0.000001")
 
 
-class SingleflightCoordinator:
-    """按 (target_key, data_type) 去重并发请求并提供后台短等分发池。"""
+_FAST_TASK_TYPES: frozenset[str] = frozenset({"INTRADAY", "OVERVIEW_SNAPSHOT", "BATCH_SPOT"})
 
-    def __init__(self, *, max_workers: int = 2) -> None:
-        self._lock = threading.Lock()
+
+class SingleflightCoordinator:
+    """按 (target_key, data_type) 去重并发请求，并将轻量实时池与重同步池隔离调度。"""
+
+    def __init__(
+        self,
+        *,
+        max_workers: int = 8,
+        heavy_workers: int = 3,
+    ) -> None:
+        self._lock = threading.RLock()
         self._in_flight: dict[tuple[str, str], Future[Any]] = {}
-        self._executor = ThreadPoolExecutor(
+        self._fast_executor = ThreadPoolExecutor(
             max_workers=max_workers,
-            thread_name_prefix="sync-exec",
+            thread_name_prefix="sync-fast",
+        )
+        self._heavy_executor = ThreadPoolExecutor(
+            max_workers=heavy_workers,
+            thread_name_prefix="sync-heavy",
         )
 
     def submit_dedup(
@@ -62,22 +74,24 @@ class SingleflightCoordinator:
         key: tuple[str, str],
         fn: Callable[[], Any],
     ) -> Future[Any]:
-        """若同 key 正在执行则复用既有 Future，否则提交至后台工作池。"""
+        """若同 key 正在执行则复用既有 Future，否则按轻/重任务分发对应线程池。"""
         with self._lock:
             existing = self._in_flight.get(key)
             if existing is not None and not existing.done():
                 return existing
 
-            fut = self._executor.submit(fn)
+            pool = self._fast_executor if key[1] in _FAST_TASK_TYPES else self._heavy_executor
+            fut = pool.submit(fn)
             self._in_flight[key] = fut
 
-            def _cleanup(_: Future[Any]) -> None:
-                with self._lock:
-                    if self._in_flight.get(key) is fut:
-                        self._in_flight.pop(key, None)
+        def _cleanup(done_fut: Future[Any]) -> None:
+            with self._lock:
+                if self._in_flight.get(key) is done_fut:
+                    self._in_flight.pop(key, None)
 
-            fut.add_done_callback(_cleanup)
-            return fut
+        # 在释放 _lock 后注册完成回调，避免任务微秒级结束时同步触发回调造成重入锁风险
+        fut.add_done_callback(_cleanup)
+        return fut
 
     def submit_and_wait(
         self,
@@ -100,6 +114,7 @@ class SingleflightCoordinator:
 singleflight = SingleflightCoordinator()
 
 _latest_date_lock = threading.Lock()
+_probe_fetch_lock = threading.Lock()
 _cached_latest_trade_date: tuple[date, float] | None = None
 _PROBE_TTL_SEC = 15 * 60
 
@@ -109,7 +124,7 @@ def probe_market_latest_trade_date(
     *,
     force_refresh: bool = False,
 ) -> date | None:
-    """轻量探测上证指数最近 10 日行情以获得市场最新交易日（TTL 15 分钟）。"""
+    """轻量探测上证指数最近 10 日行情以获得市场最新交易日（TTL 15 分钟，带防惊群双重加锁）。"""
     global _cached_latest_trade_date
     now_mono = time.monotonic()
     with _latest_date_lock:
@@ -120,30 +135,40 @@ def probe_market_latest_trade_date(
         ):
             return _cached_latest_trade_date[0]
 
-    today = date.today()
-    start = (today - timedelta(days=15)).isoformat()
-    try:
-        rows = provider.fetch_daily_quote_records(
-            "000001.SSE",
-            start,
-            today.isoformat(),
-            asset_type="INDEX",
-        )
-    except Exception as exc:  # noqa: BLE001
-        log_event(
-            logger,
-            logging.WARNING,
-            "sync.probe.failed",
-            f"探测最新交易日失败，跳过水位过滤: {exc}",
-        )
-        return None
+    with _probe_fetch_lock:
+        now_mono = time.monotonic()
+        with _latest_date_lock:
+            if (
+                not force_refresh
+                and _cached_latest_trade_date is not None
+                and (now_mono - _cached_latest_trade_date[1]) < _PROBE_TTL_SEC
+            ):
+                return _cached_latest_trade_date[0]
 
-    if not rows:
-        return None
-    latest = max(r.trade_date for r in rows)
-    with _latest_date_lock:
-        _cached_latest_trade_date = (latest, time.monotonic())
-    return latest
+        today = date.today()
+        start = (today - timedelta(days=15)).isoformat()
+        try:
+            rows = provider.fetch_daily_quote_records(
+                "000001.SSE",
+                start,
+                today.isoformat(),
+                asset_type="INDEX",
+            )
+        except Exception as exc:  # noqa: BLE001
+            log_event(
+                logger,
+                logging.WARNING,
+                "sync.probe.failed",
+                f"探测最新交易日失败，跳过水位过滤: {exc}",
+            )
+            return None
+
+        if not rows:
+            return None
+        latest = max(r.trade_date for r in rows)
+        with _latest_date_lock:
+            _cached_latest_trade_date = (latest, time.monotonic())
+        return latest
 
 
 def get_l2_cooldown_remaining_sec(
@@ -792,3 +817,57 @@ def warmup_intraday_cache(
 
     singleflight.submit_dedup((asset_id, "INTRADAY"), _run)
     return None
+
+
+def warmup_batch_spot_cache(
+    asset_specs: Sequence[tuple[str, AssetTypeLiteral]],
+    *,
+    provider: AKShareProvider = akshare_provider,
+    wait_timeout_sec: float = 2.5,
+) -> dict[str, dict[str, Any]]:
+    """一次性按单飞批量拉取多只标的的当日实时报价快照，并读取本地 SPOT 缓存结果。"""
+    if not asset_specs:
+        return {}
+
+    missing: list[tuple[str, AssetTypeLiteral]] = []
+    cached_out: dict[str, dict[str, Any]] = {}
+    for asset_id, asset_type in asset_specs:
+        cached = intraday_cache.get(f"SPOT:{asset_id}")
+        if cached:
+            cached_out[asset_id] = dict(cached[0])
+        elif asset_type in {"STOCK", "ETF", "INDEX"}:
+            missing.append((asset_id, asset_type))
+
+    if not missing:
+        return cached_out
+
+    batch_key = (
+        ",".join(sorted(aid for aid, _ in missing)),
+        "BATCH_SPOT",
+    )
+
+    def _run() -> None:
+        try:
+            fetched = provider.fetch_realtime_quotes_batch(missing, use_cache=True)
+            for aid, _ in missing:
+                if aid not in fetched and intraday_cache.get(f"SPOT:{aid}") is None:
+                    intraday_cache.set(f"SPOT:{aid}", [], ttl_sec=30)
+        except Exception as exc:  # noqa: BLE001
+            for aid, _ in missing:
+                if intraday_cache.get(f"SPOT:{aid}") is None:
+                    intraday_cache.set(f"SPOT:{aid}", [], ttl_sec=30)
+            log_event(
+                logger,
+                logging.WARNING,
+                "sync.spot_batch.failed",
+                f"批量实时快照拉取失败，写入短空缓存降级: {exc}",
+                count=len(missing),
+            )
+
+    singleflight.submit_and_wait(batch_key, _run, timeout_sec=wait_timeout_sec)
+
+    for aid, _ in missing:
+        cached = intraday_cache.get(f"SPOT:{aid}")
+        if cached:
+            cached_out[aid] = dict(cached[0])
+    return cached_out

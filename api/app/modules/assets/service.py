@@ -27,6 +27,7 @@ from app.modules.market.helpers import (
     daily_quote_orm_to_record,
     daily_quote_record_to_dto,
     evaluate_alerts_for_context,
+    synthesize_virtual_today_from_spot,
     synthesize_virtual_today_record,
     user_meta_orm_to_dto,
 )
@@ -39,6 +40,7 @@ from app.modules.sync.executor import (
     singleflight,
     sync_asset_daily_quotes,
     sync_asset_valuation,
+    warmup_batch_spot_cache,
     warmup_intraday_cache,
 )
 from app.modules.watchlist.models import UserAssetMeta, Watchlist, WatchlistItem
@@ -221,30 +223,34 @@ def get_asset_detail(
     prev_quote = quotes[-2] if len(quotes) >= 2 else None
     latest_quote_dto = daily_quote_orm_to_dto(quotes[-1], prev_quote=prev_quote) if quotes else None
 
+    cached_spot = intraday_cache.get(f"SPOT:{asset_id}")
+    spot_data = dict(cached_spot[0]) if cached_spot else None
     cached_intraday = intraday_cache.get(f"{asset_id}:{asset.asset_type}")
-    if (
-        cached_intraday is None
-        and quotes
-        and settings.enable_live_sync
-        and asset.asset_type in {"STOCK", "ETF", "INDEX"}
-    ):
-        pre_close_val = (
-            (latest_quote_dto.prev_close or latest_quote_dto.close)
-            if latest_quote_dto is not None
-            else None
-        )
-        cached_intraday = warmup_intraday_cache(
-            asset_id,
-            asset_type=cast(AssetTypeLiteral, asset.asset_type),
-            pre_close=pre_close_val,
-            wait_timeout_sec=2.5,
-        )
+
+    if quotes and settings.enable_live_sync and asset.asset_type in {"STOCK", "ETF", "INDEX"}:
+        typed_atype = cast(AssetTypeLiteral, asset.asset_type)
+        if spot_data is None:
+            spots = warmup_batch_spot_cache([(asset_id, typed_atype)], wait_timeout_sec=2.0)
+            spot_data = spots.get(asset_id)
+        if cached_intraday is None:
+            pre_close_val = (
+                (latest_quote_dto.prev_close or latest_quote_dto.close)
+                if latest_quote_dto is not None
+                else None
+            )
+            warmup_intraday_cache(
+                asset_id,
+                asset_type=typed_atype,
+                pre_close=pre_close_val,
+                wait_timeout_sec=None if spot_data is not None else 2.5,
+            )
+            cached_intraday = intraday_cache.get(f"{asset_id}:{asset.asset_type}")
 
     records = [daily_quote_orm_to_record(q) for q in quotes]
-    virtual_today = synthesize_virtual_today_record(
-        cached_intraday,
-        quotes[-1] if quotes else None,
-    )
+    latest_db_quote = quotes[-1] if quotes else None
+    virtual_today = synthesize_virtual_today_from_spot(
+        spot_data, latest_db_quote
+    ) or synthesize_virtual_today_record(cached_intraday, latest_db_quote)
     if virtual_today is not None:
         virtual_rec, bar_utc = virtual_today
         records.append(virtual_rec)

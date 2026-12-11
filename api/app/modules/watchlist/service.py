@@ -26,6 +26,7 @@ from app.modules.market.helpers import (
     daily_quote_record_to_dto,
     evaluate_alerts_for_context,
     extract_latest_day_intraday_bars,
+    synthesize_virtual_today_from_spot,
     synthesize_virtual_today_record,
     user_meta_orm_to_dto,
 )
@@ -36,6 +37,7 @@ from app.modules.sync.executor import (
     singleflight,
     sync_asset_daily_quotes,
     sync_asset_valuation,
+    warmup_batch_spot_cache,
 )
 from app.modules.watchlist.models import UserAssetMeta, Watchlist, WatchlistItem
 from app.modules.watchlist.schemas import (
@@ -620,6 +622,7 @@ def query_watchlist(
     has_virtual_today = False
     has_background_sync = False
 
+    filtered_candidates: list[tuple[str, Asset, UserAssetMetaDTO]] = []
     for aid in asset_ids:
         asset = assets_map.get(aid)
         if asset is None:
@@ -632,14 +635,34 @@ def query_watchlist(
             asset_tag_labels = {t.label for t in user_meta_dto.tags}
             if not (asset_tag_labels & filter_tags):
                 continue
+        filtered_candidates.append((aid, asset, user_meta_dto))
 
-        quotes = list(
-            db.scalars(
-                select(DailyQuote)
-                .where(DailyQuote.asset_id == aid)
-                .order_by(DailyQuote.trade_date.asc())
-            ).all()
-        )
+    candidate_ids = [aid for aid, _, _ in filtered_candidates]
+    quotes_by_asset: dict[str, list[DailyQuote]] = {aid: [] for aid in candidate_ids}
+    if candidate_ids:
+        for q in db.scalars(
+            select(DailyQuote)
+            .where(DailyQuote.asset_id.in_(candidate_ids))
+            .order_by(DailyQuote.asset_id.asc(), DailyQuote.trade_date.asc())
+        ).all():
+            quotes_by_asset[q.asset_id].append(q)
+
+    spot_specs: list[tuple[str, AssetTypeLiteral]] = [
+        (aid, cast(AssetTypeLiteral, asset.asset_type))
+        for aid, asset, _ in filtered_candidates
+        if asset.asset_type in {"STOCK", "ETF", "INDEX"}
+    ]
+    spot_map: dict[str, dict[str, object]] = {}
+    if settings.enable_live_sync and spot_specs:
+        spot_map = warmup_batch_spot_cache(spot_specs, wait_timeout_sec=2.5)
+    else:
+        for aid, _ in spot_specs:
+            cached_spot = intraday_cache.get(f"SPOT:{aid}")
+            if cached_spot:
+                spot_map[aid] = dict(cached_spot[0])
+
+    for aid, asset, user_meta_dto in filtered_candidates:
+        quotes = quotes_by_asset.get(aid, [])
         if quotes:
             if latest_date is None or quotes[-1].trade_date > latest_date:
                 latest_date = quotes[-1].trade_date
@@ -680,10 +703,10 @@ def query_watchlist(
 
         records = [daily_quote_orm_to_record(q) for q in quotes]
         quote_dto = base_quote_dto
-        virtual_today = synthesize_virtual_today_record(
-            cached_intraday,
-            quotes[-1] if quotes else None,
-        )
+        latest_db_quote = quotes[-1] if quotes else None
+        virtual_today = synthesize_virtual_today_from_spot(
+            spot_map.get(aid), latest_db_quote
+        ) or synthesize_virtual_today_record(cached_intraday, latest_db_quote)
         if virtual_today is not None:
             virtual_rec, bar_utc = virtual_today
             records.append(virtual_rec)
@@ -778,7 +801,7 @@ def query_watchlist(
             as_of_time=latest_as_of_time,
             is_stale=False,
             sync_status="SYNCING",
-            retry_after_sec=3,
+            retry_after_sec=2,
         )
         if has_background_sync
         else FreshnessMeta(

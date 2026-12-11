@@ -40,7 +40,7 @@ router = APIRouter(tags=["watchlist"])
     response_model=WatchlistListResponse,
     summary="获取当前用户全部自选分组列表（按 sort_order 升序）",
 )
-async def api_list_watchlists(db: DbSession) -> WatchlistListResponse:
+def api_list_watchlists(db: DbSession) -> WatchlistListResponse:
     """返回自选分组清单及组内标的数。"""
     return list_watchlists(db)
 
@@ -51,7 +51,7 @@ async def api_list_watchlists(db: DbSession) -> WatchlistListResponse:
     status_code=status.HTTP_201_CREATED,
     summary="新建自选分组（同用户下禁止重名）",
 )
-async def api_create_watchlist(
+def api_create_watchlist(
     payload: WatchlistCreateRequest,
     db: DbSession,
 ) -> WatchlistGroupDTO:
@@ -64,7 +64,7 @@ async def api_create_watchlist(
     status_code=status.HTTP_200_OK,
     summary="批量重排自选分组顺序",
 )
-async def api_reorder_watchlists(
+def api_reorder_watchlists(
     payload: WatchlistReorderRequest,
     db: DbSession,
 ) -> dict[str, bool]:
@@ -78,7 +78,7 @@ async def api_reorder_watchlists(
     response_model=WatchlistGroupDTO,
     summary="局部更新自选分组名称、备注或切换默认分组",
 )
-async def api_update_watchlist(
+def api_update_watchlist(
     watchlist_id: int,
     payload: WatchlistUpdateRequest,
     db: DbSession,
@@ -92,7 +92,7 @@ async def api_update_watchlist(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="删除指定非默认自选分组（保留用户观测元信息）",
 )
-async def api_delete_watchlist(
+def api_delete_watchlist(
     watchlist_id: int,
     db: DbSession,
 ) -> Response:
@@ -106,7 +106,7 @@ async def api_delete_watchlist(
     response_model=WatchlistItemsAddResponse,
     summary="幂等批量向自选分组添加标的",
 )
-async def api_add_watchlist_items(
+def api_add_watchlist_items(
     watchlist_id: int,
     payload: WatchlistItemsAddRequest,
     db: DbSession,
@@ -120,7 +120,7 @@ async def api_add_watchlist_items(
     status_code=status.HTTP_200_OK,
     summary="组内标的顺序重排",
 )
-async def api_reorder_watchlist_items(
+def api_reorder_watchlist_items(
     watchlist_id: int,
     payload: WatchlistItemsReorderRequest,
     db: DbSession,
@@ -135,7 +135,7 @@ async def api_reorder_watchlist_items(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="从自选分组移出标的（保留标签、备注与买卖记录）",
 )
-async def api_remove_watchlist_item(
+def api_remove_watchlist_item(
     watchlist_id: int,
     asset_id: str,
     db: DbSession,
@@ -150,7 +150,7 @@ async def api_remove_watchlist_item(
     response_model=UserAssetMetaDTO,
     summary="局部 UPSERT 标的标签、备忘、目标价及预警规则",
 )
-async def api_upsert_user_asset_meta(
+def api_upsert_user_asset_meta(
     asset_id: str,
     payload: UserAssetMetaUpdateRequest,
     db: DbSession,
@@ -164,7 +164,7 @@ async def api_upsert_user_asset_meta(
     response_model=WatchlistQueryResponse,
     summary="统一自选分组列表、标签筛选、指标计算、选股过滤与排序",
 )
-async def api_query_watchlist(
+def api_query_watchlist(
     payload: WatchlistQueryRequest,
     db: DbSession,
 ) -> WatchlistQueryResponse:

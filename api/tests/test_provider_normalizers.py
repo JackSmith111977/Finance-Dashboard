@@ -433,3 +433,171 @@ def test_market_activity_legu_and_overview_snapshot_fallback() -> None:
     assert mock_ak.em_calls == 2
     clock.advance(61.0)
     assert cache.get("CN_MARKET:OVERVIEW_SNAPSHOT") is None
+
+
+def test_parse_tx_realtime_quotes_and_batch_spot_cache() -> None:
+    """校验腾讯批量实时快照解析单位换算与 SPOT:{asset_id} 缓存单次合并拉取。"""
+    from app.plugins.providers import parse_tx_realtime_quotes
+
+    def _make_tx_line(
+        var_sym: str,
+        name: str,
+        code: str,
+        px: str,
+        prev: str,
+        op: str,
+        vol_hand: str,
+        ts: str,
+        hi: str,
+        lo: str,
+        amt_wan: str,
+        turn: str,
+        pe: str,
+        mv_yi: str,
+        pb: str,
+    ) -> str:
+        fields = [""] * 48
+        fields[1] = name
+        fields[2] = code
+        fields[3] = px
+        fields[4] = prev
+        fields[5] = op
+        fields[6] = vol_hand
+        fields[30] = ts
+        fields[33] = hi
+        fields[34] = lo
+        fields[37] = amt_wan
+        fields[38] = turn
+        fields[39] = pe
+        fields[45] = mv_yi
+        fields[46] = pb
+        return f'v_{var_sym}="' + "~".join(fields) + '";'
+
+    sample_text = "\n".join(
+        [
+            _make_tx_line(
+                "sh600036",
+                "招商银行",
+                "600036",
+                "42.51",
+                "42.47",
+                "42.65",
+                "1043899",
+                "20261211160212",
+                "42.98",
+                "42.39",
+                "445788",
+                "0.51",
+                "7.01",
+                "10720.96",
+                "0.91",
+            ),
+            _make_tx_line(
+                "sh515220",
+                "煤炭ETF",
+                "515220",
+                "1.179",
+                "1.174",
+                "1.169",
+                "4964268",
+                "20261211160211",
+                "1.187",
+                "1.167",
+                "58520",
+                "9.28",
+                "",
+                "63.06",
+                "0.00",
+            ),
+        ]
+    )
+
+    parsed = parse_tx_realtime_quotes(
+        sample_text, {"sh600036": "600036.SSE", "sh515220": "515220.SSE"}
+    )
+    assert set(parsed.keys()) == {"600036.SSE", "515220.SSE"}
+    cmb = parsed["600036.SSE"]
+    assert cmb["trade_date"] == "2026-12-11"
+    assert cmb["close"] == Decimal("42.5100")
+    assert cmb["volume"] == Decimal("104389900.0000")
+    assert cmb["amount"] == Decimal("4457880000.0000")
+    assert cmb["turnover_rate"] == Decimal("0.005100")
+    assert cmb["pe_ttm"] == Decimal("7.0100")
+    assert cmb["pb"] == Decimal("0.9100")
+    assert cmb["total_market_cap"] == Decimal("1072096000000.0000")
+
+    etf = parsed["515220.SSE"]
+    assert etf["pe_ttm"] is None
+    assert etf["pb"] is None
+
+    http_calls: list[str] = []
+
+    def _fake_http_get(url: str) -> str:
+        http_calls.append(url)
+        return sample_text
+
+    clock = _FakeClock()
+    breakers = BreakerRegistry(
+        clock_fn=clock,
+        sleep_fn=lambda _s: None,
+        jitter_fn=lambda _a, _b: 0.0,
+        apply_request_jitter=False,
+    )
+    cache = IntradayCache(default_ttl_sec=60, clock_fn=clock)
+    provider = AKShareProvider(breakers=breakers, cache=cache, spot_http_get=_fake_http_get)
+
+    batch1 = provider.fetch_realtime_quotes_batch(
+        [("600036.SSE", "STOCK"), ("515220.SSE", "ETF")], use_cache=True
+    )
+    assert len(batch1) == 2
+    assert len(http_calls) == 1
+    assert "sh600036,sh515220" in http_calls[0]
+
+    # 二次查询全命中 SPOT 缓存，不再发 HTTP 请求
+    batch2 = provider.fetch_realtime_quotes_batch(
+        [("600036.SSE", "STOCK"), ("515220.SSE", "ETF")], use_cache=True
+    )
+    assert batch2 == batch1
+    assert len(http_calls) == 1
+
+
+def test_fetch_realtime_quotes_batch_runs_after_lazy_ak_load(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """校验未注入 mock akshare 的生产实例即使已懒加载 _ak，仍会正常请求批量实时快照。"""
+    from app.plugins.providers import AKShareProvider
+    from app.plugins.providers.intraday_cache import IntradayCache
+
+    clock = _FakeClock()
+    breakers = BreakerRegistry(
+        clock_fn=clock,
+        sleep_fn=lambda _s: None,
+        jitter_fn=lambda _a, _b: 0.0,
+        apply_request_jitter=False,
+    )
+    cache = IntradayCache(default_ttl_sec=60, clock_fn=clock)
+    provider = AKShareProvider(breakers=breakers, cache=cache)
+    # 模拟真实生产环境下 _get_ak() 已懒加载写入 self._ak
+    provider._ak = object()
+
+    http_calls: list[str] = []
+    sample_line = (
+        'v_sh600036="1~招商银行~600036~42.51~42.30~42.35~1043899~'
+        + "~".join(["0"] * 23)
+        + "~20261211160212~0.21~0.50~42.98~42.39~42.51/1043899/4457880000~"
+        '1043899~445788~0.51~7.01~~42.98~42.39~1.39~10720.96~10720.96~0.91";'
+    )
+
+    def _mock_default_get(url: str) -> str:
+        http_calls.append(url)
+        return sample_line
+
+    monkeypatch.setattr(AKShareProvider, "_default_spot_http_get", staticmethod(_mock_default_get))
+
+    fetched = provider.fetch_realtime_quotes_batch([("600036.SSE", "STOCK")], use_cache=True)
+    assert len(http_calls) == 1
+    assert "600036.SSE" in fetched
+    assert fetched["600036.SSE"]["close"] == Decimal("42.5100")
+    cached = cache.get("SPOT:600036.SSE")
+    assert cached is not None
+    assert cached[0]["close"] == Decimal("42.5100")

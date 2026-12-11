@@ -219,3 +219,63 @@ def test_contract_exceptions_classified_as_invalid_target_without_retry() -> Non
     snap = registry.get_breaker("sina").snapshot()
     assert snap.consecutive_failures == 0
     assert snap.state == "CLOSED"
+
+
+def test_domain_concurrency_differentiation_parallel_sina_serial_em() -> None:
+    """验证 sina 支持并发上限 > 1 并行执行，而高危域名 em_push2 严格保持串行互斥。"""
+    import threading
+    import time
+
+    registry = BreakerRegistry(apply_request_jitter=False)
+    assert registry.get_breaker("sina").max_concurrency >= 2
+    assert registry.get_breaker("em_push2").max_concurrency == 1
+
+    # 2 个 sina 请求通过 Barrier 验证同时进入执行窗口（证明未串行互斥）
+    barrier = threading.Barrier(2, timeout=1.5)
+    errors: list[Exception] = []
+
+    def _sina_worker() -> None:
+        try:
+            registry.execute("sina", lambda: barrier.wait(), data_type="intraday")
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=_sina_worker) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=3)
+    assert not errors
+
+    # em_push2 并发最大同时在飞数必须严格为 1
+    active = 0
+    max_active = 0
+    lock = threading.Lock()
+
+    def _em_worker() -> None:
+        nonlocal active, max_active
+        with lock:
+            active += 1
+            max_active = max(max_active, active)
+        time.sleep(0.03)
+        with lock:
+            active -= 1
+
+    em_threads = [
+        threading.Thread(target=lambda: registry.execute("em_push2", _em_worker)) for _ in range(3)
+    ]
+    for t in em_threads:
+        t.start()
+    for t in em_threads:
+        t.join(timeout=3)
+    assert max_active == 1
+
+
+def test_singleflight_instant_completion_no_deadlock() -> None:
+    """校验 SingleflightCoordinator 在任务微秒级瞬时完成时不会触发 done_callback 重入锁死锁。"""
+    from app.modules.sync.executor import SingleflightCoordinator
+
+    coordinator = SingleflightCoordinator(max_workers=4, heavy_workers=2)
+    for idx in range(50):
+        ok = coordinator.submit_and_wait((f"k_{idx}", "INTRADAY"), lambda: "ok", timeout_sec=2.0)
+        assert ok is True

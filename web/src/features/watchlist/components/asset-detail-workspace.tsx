@@ -104,9 +104,10 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
     [detailQuery.data, isLiveApi],
   );
 
+  const guessedEtf = /^(51|56|58|159)\d{3}\./.test(assetId);
   const isEtfAsset = liveDetail
     ? liveDetail.asset.asset_type === "ETF"
-    : demoSeed?.asset.asset_type === "ETF";
+    : demoSeed?.asset.asset_type === "ETF" || guessedEtf;
   const isIndexAsset = liveDetail
     ? liveDetail.asset.asset_type === "INDEX"
     : demoSeed?.asset.asset_type === "INDEX";
@@ -120,7 +121,7 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
       include_valuation: !isEtfAsset,
       include_intraday: false,
     },
-    isLiveApi && Boolean(liveDetail),
+    isLiveApi,
   );
 
   const demoUnadjustedBars = useMemo(

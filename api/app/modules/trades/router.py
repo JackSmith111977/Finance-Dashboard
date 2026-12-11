@@ -29,7 +29,7 @@ router = APIRouter(tags=["trades"])
     response_model=TradeRecordListResponse,
     summary="查询单只标的跨分组共享的个人买卖操作记录",
 )
-async def api_list_asset_trades(
+def api_list_asset_trades(
     asset_id: str,
     db: DbSession,
     start_date: Annotated[date | None, Query(description="起始交易日期")] = None,
@@ -52,7 +52,7 @@ async def api_list_asset_trades(
     status_code=status.HTTP_201_CREATED,
     summary="新增单笔买卖记录（含未来日期及未复权三层价格校验）",
 )
-async def api_create_asset_trade(
+def api_create_asset_trade(
     asset_id: str,
     payload: TradeRecordCreateRequest,
     db: DbSession,
@@ -66,7 +66,7 @@ async def api_create_asset_trade(
     response_model=TradeRecordDTO,
     summary="局部编辑指定买卖记录（传 null 清空可选字段）",
 )
-async def api_update_trade_record(
+def api_update_trade_record(
     trade_id: int,
     payload: TradeRecordUpdateRequest,
     db: DbSession,
@@ -80,7 +80,7 @@ async def api_update_trade_record(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="删除指定买卖记录",
 )
-async def api_delete_trade_record(
+def api_delete_trade_record(
     trade_id: int,
     db: DbSession,
 ) -> Response:

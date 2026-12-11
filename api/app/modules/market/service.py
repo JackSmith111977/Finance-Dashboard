@@ -22,6 +22,7 @@ from app.modules.market.helpers import (
     daily_quote_orm_to_record,
     daily_quote_record_to_dto,
     extract_latest_day_intraday_bars,
+    synthesize_virtual_today_from_spot,
     synthesize_virtual_today_record,
 )
 from app.modules.market.kline_engine import (
@@ -46,6 +47,7 @@ from app.modules.sync.executor import (
     probe_market_latest_trade_date,
     schedule_asset_daily_sync,
     singleflight,
+    warmup_batch_spot_cache,
     warmup_intraday_cache,
 )
 from app.plugins.providers import (
@@ -226,16 +228,48 @@ def get_market_overview(
         if settings.enable_live_sync and ordered_ids
         else {}
     )
+    recent_quotes_by_asset: dict[str, list[DailyQuote]] = {aid: [] for aid in ordered_ids}
+    if ordered_ids:
+        ranked_sq = (
+            select(
+                DailyQuote.asset_id.label("dq_asset_id"),
+                DailyQuote.trade_date.label("dq_trade_date"),
+                func.row_number()
+                .over(
+                    partition_by=DailyQuote.asset_id,
+                    order_by=DailyQuote.trade_date.desc(),
+                )
+                .label("rn"),
+            )
+            .where(DailyQuote.asset_id.in_(ordered_ids))
+            .subquery()
+        )
+        for q in db.scalars(
+            select(DailyQuote)
+            .join(
+                ranked_sq,
+                (DailyQuote.asset_id == ranked_sq.c.dq_asset_id)
+                & (DailyQuote.trade_date == ranked_sq.c.dq_trade_date),
+            )
+            .where(ranked_sq.c.rn <= 2)
+            .order_by(DailyQuote.asset_id.asc(), DailyQuote.trade_date.desc())
+        ).all():
+            recent_quotes_by_asset[q.asset_id].append(q)
+
+    spot_map: dict[str, dict[str, Any]] = {}
+    if settings.enable_live_sync and ordered_ids:
+        spot_map = warmup_batch_spot_cache(
+            [(aid, "INDEX") for aid in ordered_ids],
+            wait_timeout_sec=2.5,
+        )
+    else:
+        for aid in ordered_ids:
+            cached_spot = intraday_cache.get(f"SPOT:{aid}")
+            if cached_spot:
+                spot_map[aid] = dict(cached_spot[0])
 
     for asset in ordered_assets:
-        recent_quotes = list(
-            db.scalars(
-                select(DailyQuote)
-                .where(DailyQuote.asset_id == asset.asset_id)
-                .order_by(DailyQuote.trade_date.desc())
-                .limit(2)
-            ).all()
-        )
+        recent_quotes = recent_quotes_by_asset.get(asset.asset_id, [])
         latest_quote = recent_quotes[0] if recent_quotes else None
         prev_quote = recent_quotes[1] if len(recent_quotes) >= 2 else None
         quote_dto = (
@@ -270,7 +304,9 @@ def get_market_overview(
                 wait_timeout_sec=None,
             )
 
-        virtual_today = synthesize_virtual_today_record(cached_bars_opt, latest_quote)
+        virtual_today = synthesize_virtual_today_from_spot(
+            spot_map.get(asset.asset_id), latest_quote
+        ) or synthesize_virtual_today_record(cached_bars_opt, latest_quote)
         if virtual_today is not None:
             virtual_rec, bar_utc = virtual_today
             quote_dto = daily_quote_record_to_dto(virtual_rec)
@@ -300,7 +336,7 @@ def get_market_overview(
             as_of_time=latest_as_of_time,
             is_stale=False,
             sync_status="SYNCING",
-            retry_after_sec=3,
+            retry_after_sec=2,
         )
         if (
             has_pending_overview
@@ -381,20 +417,33 @@ def get_asset_kline(
             .order_by(DailyQuote.trade_date.desc())
             .limit(1)
         )
+        typed_atype = cast(AssetTypeLiteral, asset.asset_type)
+        cached_spot = intraday_cache.get(f"SPOT:{asset_id}")
+        spot_data: dict[str, Any] | None = dict(cached_spot[0]) if cached_spot else None
         cached_intraday = intraday_cache.get(f"{asset_id}:{asset.asset_type}")
-        if cached_intraday is None and settings.enable_live_sync:
-            pre_close_val = (
-                (latest_db_quote.prev_close or latest_db_quote.close)
-                if latest_db_quote is not None
-                else None
+
+        if spot_data is None and cached_intraday is None and settings.enable_live_sync:
+            spots = warmup_batch_spot_cache(
+                [(asset_id, typed_atype)],
+                wait_timeout_sec=2.0,
             )
-            cached_intraday = warmup_intraday_cache(
-                asset_id,
-                asset_type=cast(AssetTypeLiteral, asset.asset_type),
-                pre_close=pre_close_val,
-                wait_timeout_sec=2.5,
-            )
-        virtual_today = synthesize_virtual_today_record(cached_intraday, latest_db_quote)
+            spot_data = spots.get(asset_id)
+            if spot_data is None:
+                pre_close_val = (
+                    (latest_db_quote.prev_close or latest_db_quote.close)
+                    if latest_db_quote is not None
+                    else None
+                )
+                cached_intraday = warmup_intraday_cache(
+                    asset_id,
+                    asset_type=typed_atype,
+                    pre_close=pre_close_val,
+                    wait_timeout_sec=2.5,
+                )
+
+        virtual_today = synthesize_virtual_today_from_spot(
+            spot_data, latest_db_quote
+        ) or synthesize_virtual_today_record(cached_intraday, latest_db_quote)
 
     virtual_fp = (
         (

@@ -18,7 +18,7 @@ router = APIRouter(prefix="/assets", tags=["assets"])
     response_model=AssetSearchResponse,
     summary="模糊搜索本地标的清单（支持证券代码、简称、拼音）",
 )
-async def api_search_assets(
+def api_search_assets(
     db: DbSession,
     q: str = Query(
         default="",
@@ -52,7 +52,7 @@ async def api_search_assets(
     response_model=AssetDetailResponse,
     summary="获取单个标的首屏详情、行情指标、观测元信息与命中预警",
 )
-async def api_get_asset_detail(
+def api_get_asset_detail(
     asset_id: str,
     db: DbSession,
     include_intraday: bool = Query(default=True, description="是否附带盘中新鲜度判断"),

@@ -87,9 +87,17 @@ def asgi_request(
         elif message["type"] == "http.response.body":
             chunks.append(bytes(message.get("body") or b""))
 
+    import anyio.to_thread
+
     async def _invoke() -> None:
         await app(scope, receive, send)
 
+    orig_run_sync = anyio.to_thread.run_sync
+
+    async def _inline_run_sync(func: Any, *args: Any, **_kwargs: Any) -> Any:
+        return func(*args)
+
+    anyio.to_thread.run_sync = _inline_run_sync  # type: ignore[assignment]
     coro = _invoke()
     try:
         while True:
@@ -100,6 +108,7 @@ def asgi_request(
         if raise_app_exceptions or status_code is None:
             raise
     finally:
+        anyio.to_thread.run_sync = orig_run_sync  # type: ignore[assignment]
         coro.close()
 
     if status_code is None:

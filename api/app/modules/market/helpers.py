@@ -238,6 +238,114 @@ def extract_latest_day_intraday_bars(
     return [bar for dt, bar in parsed_pairs if dt == latest_day]
 
 
+def _scale_valuation_fields(
+    latest_db_quote: DailyQuote | None,
+    *,
+    close_val: Decimal,
+    pre_close_val: Decimal | None,
+) -> tuple[Decimal | None, Decimal | None, Decimal | None, Decimal | None, Decimal | None]:
+    """按最新现价相对昨收涨跌幅动态缩放已有 EOD 估值与市值，保持指标口径连续。"""
+    pe_ttm: Decimal | None = None
+    pb: Decimal | None = None
+    ps_ttm: Decimal | None = None
+    dividend_yield: Decimal | None = None
+    total_mv: Decimal | None = None
+
+    if latest_db_quote is not None and pre_close_val is not None and pre_close_val > ZERO:
+        ratio = close_val / pre_close_val
+        if latest_db_quote.pe_ttm is not None:
+            pe_ttm = (latest_db_quote.pe_ttm * ratio).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+        if latest_db_quote.pb is not None:
+            pb = (latest_db_quote.pb * ratio).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+        if latest_db_quote.ps_ttm is not None:
+            ps_ttm = (latest_db_quote.ps_ttm * ratio).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+        if latest_db_quote.total_market_cap is not None:
+            total_mv = (latest_db_quote.total_market_cap * ratio).quantize(
+                PRICE_QUANT, rounding=ROUND_HALF_UP
+            )
+        if latest_db_quote.dividend_yield is not None and ratio > ZERO:
+            dividend_yield = (latest_db_quote.dividend_yield / ratio).quantize(
+                PCT_QUANT, rounding=ROUND_HALF_UP
+            )
+    return pe_ttm, pb, ps_ttm, dividend_yield, total_mv
+
+
+def synthesize_virtual_today_from_spot(
+    spot: Mapping[str, Any] | None,
+    latest_db_quote: DailyQuote | None,
+) -> tuple[DailyQuoteRecord, datetime | None] | None:
+    """将单次批量实时快照（SPOT:{asset_id}）转为只读盘中虚拟当日行；正式日线落库后自动让位。"""
+    if not spot:
+        return None
+
+    bar_date = parse_trade_date(spot.get("trade_date") or spot.get("timestamp"))
+    if bar_date is None:
+        return None
+    if latest_db_quote is not None and bar_date <= latest_db_quote.trade_date:
+        return None
+
+    close_px = to_decimal(spot.get("close"))
+    if close_px is None or close_px <= ZERO:
+        return None
+    close_val = close_px.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+    open_val = (to_decimal(spot.get("open")) or close_val).quantize(
+        PRICE_QUANT, rounding=ROUND_HALF_UP
+    )
+    high_val = max(to_decimal(spot.get("high")) or close_val, close_val).quantize(
+        PRICE_QUANT, rounding=ROUND_HALF_UP
+    )
+    low_val = min(to_decimal(spot.get("low")) or close_val, close_val).quantize(
+        PRICE_QUANT, rounding=ROUND_HALF_UP
+    )
+
+    pre_close_val = (
+        latest_db_quote.close.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+        if latest_db_quote is not None and latest_db_quote.close > ZERO
+        else to_decimal(spot.get("prev_close"))
+    )
+    if pre_close_val is not None:
+        pre_close_val = pre_close_val.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+
+    pct_change_val = (
+        ((close_val - pre_close_val) / pre_close_val).quantize(PCT_QUANT, rounding=ROUND_HALF_UP)
+        if pre_close_val is not None and pre_close_val > ZERO
+        else to_decimal(spot.get("change_pct"))
+    )
+
+    pe_ttm, pb, ps_ttm, dividend_yield, total_mv = _scale_valuation_fields(
+        latest_db_quote,
+        close_val=close_val,
+        pre_close_val=pre_close_val,
+    )
+    if pe_ttm is None:
+        pe_ttm = to_decimal(spot.get("pe_ttm"))
+    if pb is None:
+        pb = to_decimal(spot.get("pb"))
+    if total_mv is None:
+        total_mv = to_decimal(spot.get("total_market_cap"))
+
+    record = DailyQuoteRecord(
+        trade_date=bar_date,
+        open=open_val,
+        high=high_val,
+        low=low_val,
+        close=close_val,
+        pre_close=pre_close_val,
+        volume=to_decimal(spot.get("volume")),
+        amount=to_decimal(spot.get("amount")),
+        turnover_rate=to_decimal(spot.get("turnover_rate")),
+        pct_change=pct_change_val,
+        adj_factor=latest_db_quote.adj_factor if latest_db_quote is not None else ONE,
+        pe_ttm=pe_ttm,
+        pb=pb,
+        ps_ttm=ps_ttm,
+        dividend_yield=dividend_yield,
+        total_mv=total_mv,
+    )
+    as_of_time = _parse_intraday_bar_utc(spot.get("timestamp"))
+    return record, as_of_time
+
+
 def synthesize_virtual_today_record(
     cached_bars: Sequence[Mapping[str, Any]] | None,
     latest_db_quote: DailyQuote | None,
@@ -305,28 +413,11 @@ def synthesize_virtual_today_record(
         sum(amounts, ZERO).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP) if amounts else None
     )
 
-    pe_ttm: Decimal | None = None
-    pb: Decimal | None = None
-    ps_ttm: Decimal | None = None
-    dividend_yield: Decimal | None = None
-    total_mv: Decimal | None = None
-
-    if latest_db_quote is not None and pre_close_val is not None and pre_close_val > ZERO:
-        ratio = close_val / pre_close_val
-        if latest_db_quote.pe_ttm is not None:
-            pe_ttm = (latest_db_quote.pe_ttm * ratio).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
-        if latest_db_quote.pb is not None:
-            pb = (latest_db_quote.pb * ratio).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
-        if latest_db_quote.ps_ttm is not None:
-            ps_ttm = (latest_db_quote.ps_ttm * ratio).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
-        if latest_db_quote.total_market_cap is not None:
-            total_mv = (latest_db_quote.total_market_cap * ratio).quantize(
-                PRICE_QUANT, rounding=ROUND_HALF_UP
-            )
-        if latest_db_quote.dividend_yield is not None and ratio > ZERO:
-            dividend_yield = (latest_db_quote.dividend_yield / ratio).quantize(
-                PCT_QUANT, rounding=ROUND_HALF_UP
-            )
+    pe_ttm, pb, ps_ttm, dividend_yield, total_mv = _scale_valuation_fields(
+        latest_db_quote,
+        close_val=close_val,
+        pre_close_val=pre_close_val,
+    )
 
     record = DailyQuoteRecord(
         trade_date=bar_date,

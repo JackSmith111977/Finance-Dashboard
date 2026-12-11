@@ -481,3 +481,117 @@ def normalize_stock_valuation_row(row: Mapping[str, Any]) -> dict[str, Any] | No
             _pick_first(row, ("流通市值", "circulating_market_cap"))
         ),
     }
+
+
+def _parse_compact_tx_timestamp(raw_ts: str) -> str | None:
+    digits = "".join(ch for ch in raw_ts if ch.isdigit())
+    if len(digits) < 8:
+        return None
+    dt_str = f"{digits[0:4]}-{digits[4:6]}-{digits[6:8]}"
+    try:
+        date.fromisoformat(dt_str)
+    except ValueError:
+        return None
+    if len(digits) >= 14:
+        return f"{dt_str} {digits[8:10]}:{digits[10:12]}:{digits[12:14]}"
+    return f"{dt_str} 15:00:00"
+
+
+def parse_tx_realtime_quotes(
+    raw_text: str,
+    symbol_to_asset_id: Mapping[str, str],
+) -> dict[str, dict[str, Any]]:
+    """解析腾讯批量行情响应文本（qt.gtimg.cn/q=sh600036,...）并归一化单位为 Decimal。"""
+    results: dict[str, dict[str, Any]] = {}
+    if not raw_text:
+        return results
+
+    ten_thousand = Decimal("10000")
+    yi = Decimal("100000000")
+
+    for raw_line in raw_text.splitlines():
+        line = raw_line.strip()
+        if not line or "=" not in line:
+            continue
+        left, right = line.split("=", 1)
+        sina_sym = left.strip().removeprefix("v_").lower()
+        asset_id = symbol_to_asset_id.get(sina_sym)
+        if not asset_id:
+            continue
+
+        payload = right.strip().strip(";").strip().strip('"').strip("'")
+        parts = payload.split("~")
+        if len(parts) < 38:
+            continue
+
+        close_px = to_decimal(parts[3])
+        if close_px is None or close_px <= ZERO:
+            continue
+
+        prev_px = to_decimal(parts[4])
+        open_px = to_decimal(parts[5]) or close_px
+        high_px = to_decimal(parts[33]) or close_px
+        low_px = to_decimal(parts[34]) or close_px
+        raw_vol = to_decimal(parts[6])
+        raw_amt_wan = to_decimal(parts[37])
+        raw_turn = to_decimal(parts[38]) if len(parts) > 38 else None
+        raw_pe = to_decimal(parts[39]) if len(parts) > 39 else None
+        raw_mv_yi = to_decimal(parts[45]) if len(parts) > 45 else None
+        raw_pb = to_decimal(parts[46]) if len(parts) > 46 else None
+        ts_str = _parse_compact_tx_timestamp(parts[30]) or f"{date.today().isoformat()} 15:00:00"
+
+        close_q = close_px.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+        prev_q = (
+            prev_px.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+            if prev_px is not None and prev_px > ZERO
+            else None
+        )
+        pct_q = (
+            ((close_q - prev_q) / prev_q).quantize(PCT_QUANT, rounding=ROUND_HALF_UP)
+            if prev_q is not None and prev_q > ZERO
+            else None
+        )
+
+        results[asset_id] = {
+            "asset_id": asset_id,
+            "timestamp": ts_str,
+            "trade_date": ts_str[:10],
+            "open": open_px.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP),
+            "high": max(high_px, close_q).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP),
+            "low": min(low_px, close_q).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP),
+            "close": close_q,
+            "prev_close": prev_q,
+            "change_pct": pct_q,
+            "volume": (
+                (raw_vol * HUNDRED).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+                if raw_vol is not None and raw_vol >= ZERO
+                else None
+            ),
+            "amount": (
+                (raw_amt_wan * ten_thousand).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+                if raw_amt_wan is not None and raw_amt_wan >= ZERO
+                else None
+            ),
+            "turnover_rate": (
+                (raw_turn / HUNDRED).quantize(PCT_QUANT, rounding=ROUND_HALF_UP)
+                if raw_turn is not None and raw_turn >= ZERO
+                else None
+            ),
+            "pe_ttm": (
+                raw_pe.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+                if raw_pe is not None and raw_pe > ZERO
+                else None
+            ),
+            "pb": (
+                raw_pb.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+                if raw_pb is not None and raw_pb > ZERO
+                else None
+            ),
+            "total_market_cap": (
+                (raw_mv_yi * yi).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+                if raw_mv_yi is not None and raw_mv_yi > ZERO
+                else None
+            ),
+        }
+
+    return results

@@ -831,3 +831,130 @@ def test_virtual_today_fusion_across_overview_watchlist_detail_and_kline() -> No
         market_service.clear_kline_cache()
         intraday_cache.clear()
         db.close()
+
+
+def test_batch_spot_cache_provides_today_prices_without_intraday_bars() -> None:
+    """分时未预热但 SPOT 批量快照已命中时，大盘与自选须立即返回今日现价与涨跌幅。"""
+    from app.modules.market import service as market_service
+    from app.modules.watchlist.models import Watchlist, WatchlistItem
+    from app.plugins.providers import MARKET_OVERVIEW_CACHE_KEY
+
+    market_service.clear_kline_cache()
+    db = create_sqlite_test_session()
+    intraday_cache.clear()
+    try:
+        idx = Asset(
+            asset_id="000001.SSE",
+            market="CN",
+            exchange="SSE",
+            symbol="000001",
+            name="上证指数",
+            asset_type="INDEX",
+            is_active=True,
+        )
+        stk = Asset(
+            asset_id="600036.SSE",
+            market="CN",
+            exchange="SSE",
+            symbol="600036",
+            name="招商银行",
+            asset_type="STOCK",
+            is_active=True,
+        )
+        db.add_all([idx, stk])
+        db.add_all(
+            [
+                DailyQuote(
+                    asset_id="000001.SSE",
+                    trade_date=date(2026, 12, 10),
+                    open=Decimal("3640.00"),
+                    high=Decimal("3660.00"),
+                    low=Decimal("3630.00"),
+                    close=Decimal("3650.00"),
+                    adj_factor=Decimal("1.000000"),
+                ),
+                DailyQuote(
+                    asset_id="600036.SSE",
+                    trade_date=date(2026, 12, 10),
+                    open=Decimal("42.00"),
+                    high=Decimal("42.60"),
+                    low=Decimal("41.80"),
+                    close=Decimal("42.50"),
+                    pe_ttm=Decimal("6.5000"),
+                    adj_factor=Decimal("1.000000"),
+                ),
+            ]
+        )
+        wl = Watchlist(user_id="default", name="默认自选", is_default=True, sort_order=0)
+        db.add(wl)
+        db.flush()
+        db.add(WatchlistItem(user_id="default", watchlist_id=wl.id, asset_id="600036.SSE"))
+        db.commit()
+
+        # 仅写入 SPOT 批量快照，分时缓存为空
+        intraday_cache.set(
+            "SPOT:000001.SSE",
+            [
+                {
+                    "trade_date": "2026-12-11",
+                    "timestamp": "2026-12-11 15:00:00",
+                    "open": Decimal("3620.0000"),
+                    "high": Decimal("3640.0000"),
+                    "low": Decimal("3610.0000"),
+                    "close": Decimal("3613.5000"),
+                    "amount": Decimal("850000000000.0000"),
+                }
+            ],
+        )
+        intraday_cache.set(
+            "SPOT:600036.SSE",
+            [
+                {
+                    "trade_date": "2026-12-11",
+                    "timestamp": "2026-12-11 15:00:00",
+                    "open": Decimal("42.6000"),
+                    "high": Decimal("43.5000"),
+                    "low": Decimal("42.4000"),
+                    "close": Decimal("43.3500"),
+                    "amount": Decimal("4500000000.0000"),
+                }
+            ],
+        )
+        intraday_cache.set(
+            MARKET_OVERVIEW_CACHE_KEY,
+            [
+                {
+                    "up_count": 2800,
+                    "flat_count": 150,
+                    "down_count": 2200,
+                    "total_amount": Decimal("1710000000000.0000"),
+                    "as_of_date": "2026-12-11",
+                }
+            ],
+        )
+
+        app = build_test_app_with_db(db)
+        ov = asgi_request(app, "GET", "/api/v1/market/overview")
+        assert ov.status_code == 200
+        ov_data = ov.json()
+        assert ov_data["indices"][0]["quote"]["trade_date"] == "2026-12-11"
+        assert ov_data["indices"][0]["quote"]["close"] == "3613.5000"
+        assert ov_data["indices"][0]["quote"]["change_pct"] == "-0.010000"
+        assert ov_data["indices"][0]["sparkline"] == []
+
+        wq = asgi_request(
+            app,
+            "POST",
+            "/api/v1/watchlist/query",
+            json_body={"watchlist_id": wl.id, "include_intraday": True},
+        )
+        assert wq.status_code == 200
+        wq_data = wq.json()
+        assert wq_data["items"][0]["quote"]["trade_date"] == "2026-12-11"
+        assert wq_data["items"][0]["quote"]["close"] == "43.3500"
+        assert wq_data["items"][0]["quote"]["change_pct"] == "0.020000"
+        assert wq_data["items"][0]["sparkline"] == []
+    finally:
+        market_service.clear_kline_cache()
+        intraday_cache.clear()
+        db.close()

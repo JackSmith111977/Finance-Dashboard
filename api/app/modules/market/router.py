@@ -24,7 +24,7 @@ router = APIRouter(prefix="/market", tags=["market"])
     response_model=MarketOverviewResponse,
     summary="获取大盘总成交额、涨平跌家数及核心指数分时快照",
 )
-async def api_get_market_overview(
+def api_get_market_overview(
     db: DbSession,
     asset_ids: str | None = Query(
         default=None,
@@ -41,7 +41,7 @@ async def api_get_market_overview(
     response_model=AssetKlineResponse,
     summary="获取单标的多周期（1D/1W/1M）等比复权 K 线",
 )
-async def api_get_asset_kline(
+def api_get_asset_kline(
     asset_id: str,
     db: DbSession,
     period: Annotated[KlinePeriod, Query(description="K 线周期")] = "1D",
@@ -69,7 +69,7 @@ async def api_get_asset_kline(
     response_model=AssetIntradayResponse,
     summary="获取单标的 1D/5D 分钟级分时与 VWAP 均价线",
 )
-async def api_get_asset_intraday(
+def api_get_asset_intraday(
     asset_id: str,
     db: DbSession,
     range_mode: Literal["1D", "5D"] = Query(default="1D", alias="range", description="分时区间"),

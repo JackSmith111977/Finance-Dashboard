@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import importlib
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
+from urllib.request import Request, urlopen
 
 from app.core.logging import log_event
 from app.core.resilience import BreakerRegistry, UpstreamError, breaker_registry
@@ -27,6 +28,7 @@ from app.plugins.providers.normalizers import (
     normalize_sina_hfq_factors,
     normalize_stock_valuation_row,
     parse_trade_date,
+    parse_tx_realtime_quotes,
     to_decimal,
     to_pinyin_initials,
 )
@@ -64,10 +66,26 @@ class AKShareProvider:
         breakers: BreakerRegistry = breaker_registry,
         cache: IntradayCache = intraday_cache,
         akshare_module: Any | None = None,
+        spot_http_get: Callable[[str], str] | None = None,
     ) -> None:
         self._breakers = breakers
         self._cache = cache
         self._ak = akshare_module
+        self._has_injected_ak: bool = akshare_module is not None
+        self._spot_http_get = spot_http_get
+
+    @staticmethod
+    def _default_spot_http_get(url: str) -> str:
+        req = Request(
+            url,
+            headers={
+                "Referer": "https://gu.qq.com/",
+                "User-Agent": "Mozilla/5.0",
+            },
+        )
+        with urlopen(req, timeout=6) as resp:  # noqa: S310
+            raw = resp.read()
+        return str(raw.decode("gbk", errors="replace"))
 
     def _get_ak(self) -> Any:
         if self._ak is None:
@@ -508,8 +526,57 @@ class AKShareProvider:
                 result[dt] = amt
         return result
 
+    def fetch_realtime_quotes_batch(
+        self,
+        asset_specs: Sequence[tuple[str, AssetTypeLiteral]],
+        *,
+        use_cache: bool = True,
+    ) -> dict[str, dict[str, Any]]:
+        """通过腾讯批量行情接口单次拉取多只标的当日快照并按 SPOT:{asset_id} 独立缓存。"""
+        results: dict[str, dict[str, Any]] = {}
+        missing: list[tuple[str, str]] = []
+
+        for asset_id, asset_type in asset_specs:
+            cache_key = f"SPOT:{asset_id}"
+            if use_cache:
+                cached = self._cache.get(cache_key)
+                if cached:
+                    results[asset_id] = dict(cached[0])
+                    continue
+            sina_sym, _ = derive_cn_exchange(asset_id, asset_type)
+            missing.append((sina_sym.lower(), asset_id))
+
+        if not missing:
+            return results
+
+        # 离线单测传入 Mock AKShare 且未显式提供 spot_http_get 时跳过真实外网请求
+        if self._has_injected_ak and self._spot_http_get is None:
+            return results
+
+        fetch_fn = self._spot_http_get or self._default_spot_http_get
+        batch_size = 50
+        for idx in range(0, len(missing), batch_size):
+            chunk = missing[idx : idx + batch_size]
+            sym_map = {sym: aid for sym, aid in chunk}
+            query_syms = ",".join(sym for sym, _ in chunk)
+            url = f"https://qt.gtimg.cn/q={query_syms}"
+            raw_text = self._breakers.execute(
+                "tx",
+                lambda target_url=url: fetch_fn(target_url),
+                provider=self.provider_id,
+                data_type="realtime_spot_batch",
+                asset_id=f"batch:{len(chunk)}",
+            )
+            parsed = parse_tx_realtime_quotes(raw_text, sym_map)
+            for aid, spot in parsed.items():
+                results[aid] = spot
+                if use_cache:
+                    self._cache.set(f"SPOT:{aid}", [spot])
+
+        return results
+
     def fetch_market_overview_snapshot(self, *, use_cache: bool = True) -> dict[str, Any]:
-        """并发抓取全市场涨平跌家数（乐咕）与两市总成交额（沪深指数），并按交易时段缓存。"""
+        """并发抓取全市场涨平跌（乐咕）与两市成交额（优先腾讯当日批量快照，失败回退日线）。"""
         if use_cache:
             cached = self._cache.get(MARKET_OVERVIEW_CACHE_KEY)
             if cached:
@@ -568,15 +635,64 @@ class AKShareProvider:
                 )
             return self._extract_index_amount_map(raw)
 
+        def _fetch_turnover_pair() -> tuple[Decimal | None, date | None]:
+            try:
+                spots = self.fetch_realtime_quotes_batch(
+                    [("000001.SSE", "INDEX"), ("399001.SZSE", "INDEX")],
+                    use_cache=use_cache,
+                )
+                sh_spot = spots.get("000001.SSE")
+                sz_spot = spots.get("399001.SZSE")
+                if (
+                    sh_spot is not None
+                    and sz_spot is not None
+                    and sh_spot.get("amount") is not None
+                    and sz_spot.get("amount") is not None
+                    and sh_spot.get("trade_date") == sz_spot.get("trade_date")
+                ):
+                    amt_sum = (
+                        Decimal(str(sh_spot["amount"])) + Decimal(str(sz_spot["amount"]))
+                    ).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+                    dt_val = parse_trade_date(sh_spot.get("trade_date"))
+                    return amt_sum, dt_val
+            except Exception as exc:  # noqa: BLE001
+                log_event(
+                    logger,
+                    logging.WARNING,
+                    "market.overview.spot_turnover_fallback",
+                    f"实时批量两市成交额回退至日线接口: {exc}",
+                    provider=self.provider_id,
+                )
+
+            with ThreadPoolExecutor(max_workers=2, thread_name_prefix="mkt-hist-amt") as sub_pool:
+                f_sh = sub_pool.submit(_fetch_index_amount, "sh000001", "market_turnover_sh")
+                f_sz = sub_pool.submit(_fetch_index_amount, "sz399001", "market_turnover_sz")
+                sh_amounts = f_sh.result()
+                sz_amounts = f_sz.result()
+
+            common_dates = set(sh_amounts.keys()) & set(sz_amounts.keys())
+            if common_dates:
+                t_dt = max(common_dates)
+                return (sh_amounts[t_dt] + sz_amounts[t_dt]).quantize(
+                    PRICE_QUANT, rounding=ROUND_HALF_UP
+                ), t_dt
+            if sh_amounts and sz_amounts:
+                sh_latest = max(sh_amounts.keys())
+                sz_latest = max(sz_amounts.keys())
+                t_dt = max(sh_latest, sz_latest)
+                return (sh_amounts[sh_latest] + sz_amounts[sz_latest]).quantize(
+                    PRICE_QUANT, rounding=ROUND_HALF_UP
+                ), t_dt
+            return None, None
+
         breadth_data: dict[str, Any] | None = None
-        sh_amounts: dict[date, Decimal] = {}
-        sz_amounts: dict[date, Decimal] = {}
+        total_amount: Decimal | None = None
+        turnover_date: date | None = None
         errors: list[Exception] = []
 
-        with ThreadPoolExecutor(max_workers=3, thread_name_prefix="mkt-overview") as pool:
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="mkt-overview") as pool:
             fut_breadth = pool.submit(_fetch_breadth)
-            fut_sh = pool.submit(_fetch_index_amount, "sh000001", "market_turnover_sh")
-            fut_sz = pool.submit(_fetch_index_amount, "sz399001", "market_turnover_sz")
+            fut_turnover = pool.submit(_fetch_turnover_pair)
 
             try:
                 breadth_data = fut_breadth.result()
@@ -591,46 +707,16 @@ class AKShareProvider:
                 )
 
             try:
-                sh_amounts = fut_sh.result()
+                total_amount, turnover_date = fut_turnover.result()
             except Exception as exc:  # noqa: BLE001
                 errors.append(exc)
                 log_event(
                     logger,
                     logging.WARNING,
                     "market.overview.turnover_failed",
-                    f"上证成交额获取失败: {exc}",
+                    f"两市成交额获取失败: {exc}",
                     provider=self.provider_id,
-                    symbol="sh000001",
                 )
-
-            try:
-                sz_amounts = fut_sz.result()
-            except Exception as exc:  # noqa: BLE001
-                errors.append(exc)
-                log_event(
-                    logger,
-                    logging.WARNING,
-                    "market.overview.turnover_failed",
-                    f"深证成交额获取失败: {exc}",
-                    provider=self.provider_id,
-                    symbol="sz399001",
-                )
-
-        total_amount: Decimal | None = None
-        turnover_date: date | None = None
-        common_dates = set(sh_amounts.keys()) & set(sz_amounts.keys())
-        if common_dates:
-            turnover_date = max(common_dates)
-            total_amount = (sh_amounts[turnover_date] + sz_amounts[turnover_date]).quantize(
-                PRICE_QUANT, rounding=ROUND_HALF_UP
-            )
-        elif sh_amounts and sz_amounts:
-            sh_latest = max(sh_amounts.keys())
-            sz_latest = max(sz_amounts.keys())
-            turnover_date = max(sh_latest, sz_latest)
-            total_amount = (sh_amounts[sh_latest] + sz_amounts[sz_latest]).quantize(
-                PRICE_QUANT, rounding=ROUND_HALF_UP
-            )
 
         if breadth_data is None and total_amount is None:
             if errors and isinstance(errors[0], UpstreamError):

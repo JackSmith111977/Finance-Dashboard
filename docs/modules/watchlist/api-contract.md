@@ -1,6 +1,6 @@
 # 自选观测 — API 接口契约（API Contract）
 
-> **更新日期**：2026-12-10 ｜ **状态**：已落地
+> **更新日期**：2026-12-11 ｜ **状态**：已落地
 > **所属模块**：[自选观测总览](README.md) ｜ **关联规范**：[data-model.md](data-model.md)、[calculations.md](calculations.md)、[data-sync.md](data-sync.md)
 
 ---
@@ -52,7 +52,7 @@
 | `as_of_time` | `datetime \| null` | 快照或分时最后采样时间（盘中角标展示用） |
 | `is_stale` | `bool` | 是否因上游失败/熔断触发了旧数据降级 |
 | `sync_status` | `str` | `READY`（就绪）/ `SYNCING`（后台按需同步中）/ `DEFERRED`（全通道熔断延迟队列） |
-| `retry_after_sec` | `int \| null` | `SYNCING` 或 `DEFERRED` 时建议前端下一次轮询/重试秒数 |
+| `retry_after_sec` | `int \| null` | `SYNCING` 或 `DEFERRED` 时建议前端下一次轮询/重试秒数；前端按 `max(1.5s, retry_after_sec × 1000)` 轮询，收敛至 `READY` 即停 |
 
 ```json
 "freshness": {
@@ -67,14 +67,14 @@
 
 ---
 
-## 二、 端点契约明细（6 组、23 个端点）
+## 二、 端点契约明细（6 组、24 个端点）
 
 ### 1. 标的搜索与详情（`assets`）
 
 | 方法与路径 | 用途 | 核心参数与响应契约 |
 |---|---|---|
 | `GET /api/v1/assets/search` | 全局搜索框 / 全市场虚拟列表无限分页 | Query：`q`（可选，默认 `""`；为空时返回自选优先的全市场清单）、`asset_types`（逗号分隔，可选 `STOCK,ETF,INDEX`）、`include_inactive`（默认 `false`）、`limit`（默认 `20`，上限 `100`）、`offset`（默认 `0`）。仅查本地 `market.assets` 匹配 `symbol / name / pinyin`（确定性排序）；返回 `{ items: AssetSummary[], total, has_more }`，含是否已在默认/任意自选标记。 |
-| `GET /api/v1/assets/{asset_id}` | 标的详情页首屏聚合 | Query：`include_intraday`（默认 `true`）、`valuation_window`（`3Y\|5Y\|10Y\|ALL`，默认 `5Y`）。触发 Lazy Fetch（**短等 `4.5s`**，超时返回基础元数据 + `freshness.sync_status = "SYNCING"`，处于 L2 冷却期返回 `DEFERRED` + 剩余冷却秒数）；响应含 `{ asset, latest_quote, watchlist_ids, meta, metrics, triggered_alerts, freshness }`。 |
+| `GET /api/v1/assets/{asset_id}` | 标的详情页首屏聚合 | Query：`include_intraday`（默认 `true`）、`valuation_window`（`3Y\|5Y\|10Y\|ALL`，默认 `5Y`）。库内零日线时触发 Lazy Fetch（**短等 `4.5s`**，超时返回基础元数据 + `freshness.sync_status = "SYNCING"` + `retry_after_sec = 5`，处于 L2 冷却期返回 `DEFERRED` + 剩余冷却秒数）；已有日线时并行短等批量实时快照 `2.0s`（未命中再短等分时 `2.5s`）合成盘中虚拟当日行。响应含 `{ asset, latest_quote, watchlist_ids, meta, metrics, triggered_alerts, freshness }`。 |
 
 ---
 
@@ -82,7 +82,7 @@
 
 #### `GET /api/v1/market/overview`
 - **Query 参数**：`asset_ids?`（逗号分隔的指数 ID，默认上证 `000001.SSE`、深成 `399001.SZSE`、创业板 `399006.SZSE`、沪深300 `000300.SSE`、中证500 `000905.SSE`，最多 5 个）。
-- **响应结构**：`{ total_amount, breadth: { up_count, flat_count, down_count }, indices: [{ asset, quote, sparkline }], freshness }`；实时模式下 `breadth` 与 `total_amount` 优先取 `CN_MARKET:OVERVIEW_SNAPSHOT` 全市场快照（并发短等 `4.5s`，超时返 `SYNCING` 而不回退局部自选股计数），各指数 `quote` 自动推导缺失 `prev_close`/`change_pct`，`sparkline` 为当日分时采样收盘价字符串序列。
+- **响应结构**：`{ total_amount, breadth: { up_count, flat_count, down_count }, indices: [{ asset, quote, sparkline }], freshness }`；实时模式下 `breadth` 与 `total_amount` 优先取 `CN_MARKET:OVERVIEW_SNAPSHOT` 全市场快照（并发短等 `4.5s`，超时返 `SYNCING` + `retry_after_sec = 2`，不回退局部自选股计数）；`total_amount` 优先取腾讯批量实时快照的沪深当日成交额，缺失时回退日线求和。各指数 `quote` 优先取批量实时快照 `SPOT:{asset_id}`（短等 `2.5s`）合成虚拟当日行，自动推导缺失 `prev_close`/`change_pct`；`sparkline` 为当日分时采样收盘价字符串序列（分时后台预热未完成时为空数组，轮询收敛后返回）。
 
 #### `GET /api/v1/market/assets/{asset_id}/kline`
 - **Query 参数**：
@@ -90,14 +90,14 @@
   - `adjust`：`qfq`（默认前复权）/ `hfq`（后复权）/ `none`（不复权）
   - `start_date` / `end_date`：可选 `YYYY-MM-DD`；默认取全库最新交易日锚点计算 `qfq` 并**先复权再聚合**
   - `include_valuation`：`bool`（默认 `false`；仅 `1D` 时附带日度 `pe_ttm`、`pb`、`ps_ttm`、`total_market_cap`）
-  - `include_intraday`：`bool`（默认 `true`；盘中自动将内存虚拟当日行拼为末根未完结柱）
+  - `include_intraday`：`bool`（默认 `true`；盘中自动将内存虚拟当日行拼为末根未完结柱，优先取批量实时快照 `SPOT:{asset_id}`（短等 `2.0s`），未命中时回退分时缓存（短等 `2.5s`））
 - **响应结构**：`{ asset_id, period, adjust, bars: KlineBar[], freshness }`；每根 `KlineBar` 含 `{ trade_date, open, high, low, close, prev_close, change_pct, volume, amount, turnover_rate, pe_ttm?, pb?, ps_ttm?, total_market_cap? }`。
 
 #### `GET /api/v1/market/assets/{asset_id}/intraday`
 - **Query 参数**：
   - `range`：`1D`（默认当日分时）/ `5D`（5 日分时，仅当 `period=1` 时有效）
   - `period`：`1`（默认）/ `5` / `15` / `30` / `60`（分钟周期）
-- **响应结构**：`{ asset_id, range, period, prev_close, bars: IntradayBar[], freshness }`；每根 `IntradayBar` 含 `{ bar_time, open, high, low, close, volume, amount, avg_price }`。其中 `avg_price` 为 `period=1` 时按当日累计 `amount / volume` 推导的 VWAP 均价黄线（指数置 `null`）。
+- **响应结构**：`{ asset_id, range, period, prev_close, bars: IntradayBar[], freshness }`；每根 `IntradayBar` 含 `{ bar_time, open, high, low, close, volume, amount, avg_price }`。其中 `avg_price` 为 `period=1` 时按上游返回序列的累计 `amount / volume` 推导的 VWAP 均价黄线（指数置 `null`；`period>1` 聚合桶置 `null`）；`range=5D` 返回上游近 8~9 个交易日的完整分时序列，`prev_close` 取库内最新日线收盘价。分时缓存未命中时同步拉取，失败返回空序列 + `sync_status: "DEFERRED"` + `retry_after_sec = 60`。
 
 ---
 
@@ -148,7 +148,7 @@
   - `asset`：`{ asset_id, market, exchange, symbol, name, asset_type, currency, is_active }`
   - `quote`：`{ trade_date, close, prev_close, change_pct, volume, amount, turnover_rate, pe_ttm, pb, ps_ttm, dividend_yield, total_market_cap }`
   - `meta`：`{ tags: [{ label, color }], note, target_buy_price, target_sell_price, alert_rules }`
-  - `sparkline?`：当日分时走势缩略序列（`DecimalStr[]`，`include_intraday=true` 时返回）
+  - `sparkline?`：当日分时走势缩略序列（`DecimalStr[]`，`include_intraday=true` 时返回；分时后台预热未完成时为 `null`，就绪后为数组）
   - `metrics`：`dict[metric_id, { value: DecimalStr | null, zone?: "UNDERVALUED" | "FAIR" | "OVERVALUED" | "HIGH_YIELD" | "LOW_YIELD" | null }]`
   - `triggered_alerts`：`[{ source: "TARGET_BUY" | "TARGET_SELL" | "RULE", rule_id?, metric, label, threshold, actual, status: "TRIGGERED" | "UNKNOWN_METRIC" }]`
 

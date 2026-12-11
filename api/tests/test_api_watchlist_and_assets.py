@@ -353,6 +353,12 @@ def test_watchlist_query_triggers_background_intraday_warmup_when_live(monkeypat
             "_schedule_watchlist_daily_sync",
             lambda aid: synced_daily_ids.append(aid),
         )
+        spot_batch_specs: list[list[tuple[str, str]]] = []
+        monkeypatch.setattr(
+            watchlist_service,
+            "warmup_batch_spot_cache",
+            lambda specs, **_kwargs: spot_batch_specs.append(list(specs)) or {},
+        )
 
         resp = asgi_request(
             app,
@@ -366,6 +372,7 @@ def test_watchlist_query_triggers_background_intraday_warmup_when_live(monkeypat
         assert body["items"][0]["sparkline"] is None
         assert warmed_ids == ["600519.SSE"]
         assert synced_daily_ids == []
+        assert spot_batch_specs == [[("600519.SSE", "STOCK")]]
     finally:
         intraday_cache.clear()
         settings.enable_live_sync = False
