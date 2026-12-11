@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 from collections import OrderedDict
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any, Literal, cast
 
@@ -15,11 +15,14 @@ from app.core.config import settings
 from app.core.exceptions import NotFoundError, ValidationAppError
 from app.core.resilience import UpstreamError
 from app.core.schemas import FreshnessMeta
-from app.modules.assets.models import Asset
+from app.modules.assets.models import Asset, SyncState
 from app.modules.market.helpers import (
     asset_orm_to_summary,
     daily_quote_orm_to_dto,
     daily_quote_orm_to_record,
+    daily_quote_record_to_dto,
+    extract_latest_day_intraday_bars,
+    synthesize_virtual_today_record,
 )
 from app.modules.market.kline_engine import (
     AdjustMode,
@@ -37,7 +40,14 @@ from app.modules.market.schemas import (
     MarketOverviewIndexItem,
     MarketOverviewResponse,
 )
-from app.modules.sync.executor import singleflight
+from app.modules.sync.executor import (
+    AssetTypeLiteral,
+    get_l2_cooldown_remaining_sec,
+    probe_market_latest_trade_date,
+    schedule_asset_daily_sync,
+    singleflight,
+    warmup_intraday_cache,
+)
 from app.plugins.providers import (
     MARKET_OVERVIEW_CACHE_KEY,
     akshare_provider,
@@ -192,7 +202,31 @@ def get_market_overview(
 
     indices_out: list[MarketOverviewIndexItem] = []
     has_sparkline = False
+    has_virtual_today = False
     has_pending_intraday = False
+    latest_as_of_time: datetime | None = None
+
+    now = datetime.now(UTC)
+    ordered_ids = [a.asset_id for a in ordered_assets]
+    latest_market_date: date | None = (
+        probe_market_latest_trade_date(akshare_provider)
+        if settings.enable_live_sync and ordered_ids
+        else None
+    )
+    sync_state_map: dict[str, SyncState] = (
+        {
+            s.target_key: s
+            for s in db.scalars(
+                select(SyncState).where(
+                    SyncState.target_key.in_(ordered_ids),
+                    SyncState.data_type == "DAILY_QUOTE",
+                )
+            ).all()
+        }
+        if settings.enable_live_sync and ordered_ids
+        else {}
+    )
+
     for asset in ordered_assets:
         recent_quotes = list(
             db.scalars(
@@ -209,6 +243,19 @@ def get_market_overview(
             if latest_quote is not None
             else None
         )
+
+        if settings.enable_live_sync:
+            idx_state = sync_state_map.get(asset.asset_id)
+            is_stale_idx = (latest_quote is None) or (
+                latest_market_date is not None and latest_quote.trade_date < latest_market_date
+            )
+            if (
+                is_stale_idx
+                and (idx_state is None or idx_state.status != "RUNNING")
+                and get_l2_cooldown_remaining_sec(idx_state, now) == 0
+            ):
+                schedule_asset_daily_sync(asset.asset_id)
+
         cache_key = f"{asset.asset_id}:INDEX"
         cached_bars_opt = intraday_cache.get(cache_key)
         if cached_bars_opt is None and settings.enable_live_sync:
@@ -216,28 +263,25 @@ def get_market_overview(
             pre_close_val = (
                 (quote_dto.prev_close or quote_dto.close) if quote_dto is not None else None
             )
+            warmup_intraday_cache(
+                asset.asset_id,
+                asset_type="INDEX",
+                pre_close=pre_close_val,
+                wait_timeout_sec=None,
+            )
 
-            def _warmup_idx(
-                aid: str = asset.asset_id,
-                ck: str = cache_key,
-                pc: Decimal | None = pre_close_val,
-            ) -> None:
-                if intraday_cache.get(ck) is not None:
-                    return
-                try:
-                    akshare_provider.fetch_intraday(
-                        aid,
-                        asset_type="INDEX",
-                        pre_close=pc,
-                        use_cache=True,
-                    )
-                except Exception:  # noqa: BLE001
-                    intraday_cache.set(ck, [], ttl_sec=60)
+        virtual_today = synthesize_virtual_today_record(cached_bars_opt, latest_quote)
+        if virtual_today is not None:
+            virtual_rec, bar_utc = virtual_today
+            quote_dto = daily_quote_record_to_dto(virtual_rec)
+            has_virtual_today = True
+            if latest_date is None or virtual_rec.trade_date > latest_date:
+                latest_date = virtual_rec.trade_date
+            if bar_utc is not None and (latest_as_of_time is None or bar_utc > latest_as_of_time):
+                latest_as_of_time = bar_utc
 
-            singleflight.submit_dedup((asset.asset_id, "INTRADAY"), _warmup_idx)
-
-        cached_bars = cached_bars_opt or []
-        sparkline = [Decimal(str(b["price"])) for b in cached_bars if b.get("price") is not None]
+        today_bars = extract_latest_day_intraday_bars(cached_bars_opt)
+        sparkline = [Decimal(str(b["price"])) for b in today_bars if b.get("price") is not None]
         if sparkline:
             has_sparkline = True
         indices_out.append(
@@ -248,10 +292,12 @@ def get_market_overview(
             )
         )
 
+    source_mode = "INTRADAY_CACHE" if (has_virtual_today or has_sparkline) else "EOD"
     freshness = (
         FreshnessMeta(
-            source_mode="INTRADAY_CACHE" if has_sparkline else "EOD",
+            source_mode=source_mode,
             as_of=latest_date,
+            as_of_time=latest_as_of_time,
             is_stale=False,
             sync_status="SYNCING",
             retry_after_sec=3,
@@ -262,8 +308,9 @@ def get_market_overview(
             or (latest_date is None and not has_sparkline)
         )
         else FreshnessMeta(
-            source_mode="INTRADAY_CACHE" if has_sparkline else "EOD",
+            source_mode=source_mode,
             as_of=latest_date,
+            as_of_time=latest_as_of_time,
             is_stale=False,
             sync_status="READY",
         )
@@ -292,8 +339,7 @@ def get_asset_kline(
     include_valuation: bool = False,
     include_intraday: bool = True,
 ) -> AssetKlineResponse:
-    """获取单标的复权及重采样 K 线（严格以全局最新日线因子作为 qfq 锚点）。"""
-    _ = include_intraday
+    """获取单标的复权及重采样 K 线（严格以全局最新日线因子作为 qfq 锚点，盘中融合虚拟当日柱）。"""
     asset = db.get(Asset, asset_id)
     if asset is None:
         raise NotFoundError(
@@ -327,6 +373,39 @@ def get_asset_kline(
             ),
         )
 
+    virtual_today = None
+    if include_intraday and asset.asset_type in {"STOCK", "ETF", "INDEX"}:
+        latest_db_quote = db.scalar(
+            select(DailyQuote)
+            .where(DailyQuote.asset_id == asset_id)
+            .order_by(DailyQuote.trade_date.desc())
+            .limit(1)
+        )
+        cached_intraday = intraday_cache.get(f"{asset_id}:{asset.asset_type}")
+        if cached_intraday is None and settings.enable_live_sync:
+            pre_close_val = (
+                (latest_db_quote.prev_close or latest_db_quote.close)
+                if latest_db_quote is not None
+                else None
+            )
+            cached_intraday = warmup_intraday_cache(
+                asset_id,
+                asset_type=cast(AssetTypeLiteral, asset.asset_type),
+                pre_close=pre_close_val,
+                wait_timeout_sec=2.5,
+            )
+        virtual_today = synthesize_virtual_today_record(cached_intraday, latest_db_quote)
+
+    virtual_fp = (
+        (
+            virtual_today[0].trade_date,
+            str(virtual_today[0].close),
+            str(virtual_today[0].volume),
+        )
+        if virtual_today is not None
+        else None
+    )
+
     cache_key = (
         id(db.get_bind()),
         asset_id,
@@ -340,6 +419,7 @@ def get_asset_kline(
         int(fp_row[2] or 0),
         int(fp_row[3] or 0),
         str(fp_row[4]),
+        virtual_fp,
     )
     cached_resp = _kline_lru_cache.get(cache_key)
     if cached_resp is not None:
@@ -361,6 +441,13 @@ def get_asset_kline(
         and (end_date is None or q.trade_date <= end_date)
     ]
     records = [daily_quote_orm_to_record(q) for q in filtered_quotes]
+    if virtual_today is not None:
+        v_rec = virtual_today[0]
+        if (start_date is None or v_rec.trade_date >= start_date) and (
+            end_date is None or v_rec.trade_date <= end_date
+        ):
+            records.append(v_rec)
+
     adjusted = adjust_daily_quotes(records, adjust, anchor_adj_factor=anchor_factor)
     effective_valuation = include_valuation and period == "1D"
     bars_dto = resample_kline_bars(adjusted, period, include_valuation=effective_valuation)
@@ -385,14 +472,18 @@ def get_asset_kline(
         for b in bars_dto
     ]
 
+    as_of_date = (
+        virtual_today[0].trade_date if virtual_today is not None else all_quotes[-1].trade_date
+    )
     response = AssetKlineResponse(
         asset_id=asset_id,
         period=period,
         adjust=adjust,
         bars=bars_out,
         freshness=FreshnessMeta(
-            source_mode="EOD",
-            as_of=all_quotes[-1].trade_date,
+            source_mode="INTRADAY_CACHE" if virtual_today is not None else "EOD",
+            as_of=as_of_date,
+            as_of_time=virtual_today[1] if virtual_today is not None else None,
             is_stale=False,
             sync_status="READY",
         ),

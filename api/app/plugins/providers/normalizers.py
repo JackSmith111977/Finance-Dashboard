@@ -306,6 +306,12 @@ def compute_intraday_vwap(
         if price is None:
             continue
         price = price.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+        raw_open = to_decimal(_pick_first(row, ("open", "开盘")))
+        raw_high = to_decimal(_pick_first(row, ("high", "最高")))
+        raw_low = to_decimal(_pick_first(row, ("low", "最低")))
+        open_px = raw_open.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP) if raw_open else price
+        high_px = raw_high.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP) if raw_high else price
+        low_px = raw_low.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP) if raw_low else price
         volume = to_decimal(_pick_first(row, ("volume", "成交量")))
         amount = to_decimal(_pick_first(row, ("amount", "成交额")))
         upstream_avg = to_decimal(_pick_first(row, ("avg_price", "均价")))
@@ -332,6 +338,9 @@ def compute_intraday_vwap(
         output.append(
             {
                 "timestamp": ts_str,
+                "open": open_px,
+                "high": high_px,
+                "low": low_px,
                 "price": price,
                 "avg_price": avg_price,
                 "volume": volume,

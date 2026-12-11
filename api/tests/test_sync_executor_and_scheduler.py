@@ -263,6 +263,7 @@ def test_watched_pool_union_watermark_skip_singleflight_and_scheduler() -> None:
     assert job_ids == {
         "daily_asset_list_sync",
         "daily_watched_pool_sync",
+        "daily_watched_pool_catchup",
         "startup_catchup_sync",
     }
 

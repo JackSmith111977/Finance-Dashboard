@@ -190,6 +190,9 @@ def test_intraday_vwap_and_cache_ttl() -> None:
     )
     assert stock_bars[1]["avg_price"] == Decimal("10.1333")
     assert stock_bars[1]["pct_change"] == Decimal("0.020000")
+    assert stock_bars[1]["open"] == Decimal("10.2000")
+    assert stock_bars[1]["high"] == Decimal("10.2000")
+    assert stock_bars[1]["low"] == Decimal("10.2000")
 
     index_bars = compute_intraday_vwap(
         [{"day": "2026-03-03 09:30:00", "close": "3500.00", "volume": "100", "amount": "1000"}],

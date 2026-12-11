@@ -23,7 +23,10 @@ from app.modules.market.helpers import (
     asset_orm_to_summary,
     daily_quote_orm_to_dto,
     daily_quote_orm_to_record,
+    daily_quote_record_to_dto,
     evaluate_alerts_for_context,
+    extract_latest_day_intraday_bars,
+    synthesize_virtual_today_record,
     user_meta_orm_to_dto,
 )
 from app.modules.market.models import DailyQuote
@@ -612,7 +615,9 @@ def query_watchlist(
 
     rows_with_order: list[tuple[WatchlistQueryRow, int, dict[str, MetricValueDTO]]] = []
     latest_date: date | None = None
+    latest_as_of_time: datetime | None = None
     has_sparkline = False
+    has_virtual_today = False
     has_background_sync = False
 
     for aid in asset_ids:
@@ -651,11 +656,48 @@ def query_watchlist(
                 has_background_sync = True
 
         prev_quote = quotes[-2] if len(quotes) >= 2 else None
-        quote_dto = daily_quote_orm_to_dto(quotes[-1], prev_quote=prev_quote) if quotes else None
+        base_quote_dto = (
+            daily_quote_orm_to_dto(quotes[-1], prev_quote=prev_quote) if quotes else None
+        )
+
+        cached_intraday = intraday_cache.get(f"{aid}:{asset.asset_type}")
+        if (
+            cached_intraday is None
+            and settings.enable_live_sync
+            and asset.asset_type in {"STOCK", "ETF", "INDEX"}
+        ):
+            pre_close_val = (
+                (base_quote_dto.prev_close or base_quote_dto.close)
+                if base_quote_dto is not None
+                else None
+            )
+            _schedule_watchlist_intraday_warmup(
+                aid,
+                cast(AssetTypeLiteral, asset.asset_type),
+                pre_close_val,
+            )
+            has_background_sync = True
+
+        records = [daily_quote_orm_to_record(q) for q in quotes]
+        quote_dto = base_quote_dto
+        virtual_today = synthesize_virtual_today_record(
+            cached_intraday,
+            quotes[-1] if quotes else None,
+        )
+        if virtual_today is not None:
+            virtual_rec, bar_utc = virtual_today
+            records.append(virtual_rec)
+            quote_dto = daily_quote_record_to_dto(virtual_rec)
+            has_virtual_today = True
+            if latest_date is None or virtual_rec.trade_date > latest_date:
+                latest_date = virtual_rec.trade_date
+            if bar_utc is not None and (latest_as_of_time is None or bar_utc > latest_as_of_time):
+                latest_as_of_time = bar_utc
+
         ctx = MetricContext(
             asset_id=aid,
             asset_type=asset.asset_type,
-            quotes_asc=[daily_quote_orm_to_record(q) for q in quotes],
+            quotes_asc=records,
             target_buy_price=user_meta_dto.target_buy_price,
             target_sell_price=user_meta_dto.target_sell_price,
         )
@@ -685,24 +727,15 @@ def query_watchlist(
 
         sparkline_out: list[Decimal] | None = None
         if payload.include_intraday:
-            cached_intraday = intraday_cache.get(f"{aid}:{asset.asset_type}")
             if cached_intraday is not None:
-                if cached_intraday:
+                today_bars = extract_latest_day_intraday_bars(cached_intraday)
+                if today_bars:
                     has_sparkline = True
                 sparkline_out = [
-                    Decimal(str(b["price"])) for b in cached_intraday if b.get("price") is not None
+                    Decimal(str(b["price"])) for b in today_bars if b.get("price") is not None
                 ]
             elif settings.enable_live_sync and asset.asset_type in {"STOCK", "ETF", "INDEX"}:
-                pre_close_val = (
-                    (quote_dto.prev_close or quote_dto.close) if quote_dto is not None else None
-                )
-                _schedule_watchlist_intraday_warmup(
-                    aid,
-                    cast(AssetTypeLiteral, asset.asset_type),
-                    pre_close_val,
-                )
                 sparkline_out = None
-                has_background_sync = True
             else:
                 sparkline_out = []
 
@@ -737,18 +770,21 @@ def query_watchlist(
         non_null_items.sort(key=lambda pair: pair[0], reverse=reverse_sort)
         sorted_rows = [pair[1] for pair in non_null_items] + null_items
 
+    source_mode = "INTRADAY_CACHE" if (has_virtual_today or has_sparkline) else "EOD"
     freshness = (
         FreshnessMeta(
-            source_mode="INTRADAY_CACHE" if has_sparkline else "EOD",
+            source_mode=source_mode,
             as_of=latest_date,
+            as_of_time=latest_as_of_time,
             is_stale=False,
             sync_status="SYNCING",
             retry_after_sec=3,
         )
         if has_background_sync
         else FreshnessMeta(
-            source_mode="INTRADAY_CACHE" if has_sparkline else "EOD",
+            source_mode=source_mode,
             as_of=latest_date,
+            as_of_time=latest_as_of_time,
             is_stale=False,
             sync_status="READY",
         )

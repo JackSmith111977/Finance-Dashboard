@@ -15,6 +15,7 @@ from typing import Any, Literal, cast
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core.database import SessionLocal
 from app.core.logging import log_event
 from app.core.resilience import UpstreamError, compute_l2_backoff_seconds
 from app.modules.assets.models import Asset, SyncState
@@ -27,6 +28,7 @@ from app.plugins.providers import (
     akshare_provider,
     compute_adj_aware_prev_close_and_pct,
     derive_missing_daily_changes,
+    intraday_cache,
 )
 
 logger = logging.getLogger("app.sync.executor")
@@ -640,7 +642,7 @@ def sync_watched_pool(
             else collect_watched_pool_asset_ids(db)
         )
 
-    latest_market_date = probe_market_latest_trade_date(provider, force_refresh=force)
+    latest_market_date = probe_market_latest_trade_date(provider, force_refresh=True)
     log_event(
         logger,
         logging.INFO,
@@ -730,3 +732,63 @@ def backfill_missing_daily_quote_changes(
     if repaired_rows > 0:
         db.commit()
     return repaired_rows
+
+
+def schedule_asset_daily_sync(
+    asset_id: str,
+    *,
+    session_factory: sessionmaker[Session] = SessionLocal,
+    provider: AKShareProvider = akshare_provider,
+) -> None:
+    """后台异步单飞补齐单只标的日线与估值，避免阻塞列表/详情响应。"""
+
+    def _run() -> None:
+        with session_factory() as bg_db:
+            synced = sync_asset_daily_quotes(bg_db, provider, asset_id, force=False)
+            if synced > 0:
+                sync_asset_valuation(bg_db, provider, asset_id, force=False)
+
+    singleflight.submit_dedup((asset_id, "DAILY_QUOTE"), _run)
+
+
+def warmup_intraday_cache(
+    asset_id: str,
+    *,
+    asset_type: AssetTypeLiteral,
+    pre_close: Decimal | None = None,
+    provider: AKShareProvider = akshare_provider,
+    wait_timeout_sec: float | None = None,
+) -> list[dict[str, Any]] | None:
+    """命中直接返回分时缓存；未命中则单飞预热（可选短等或纯后台异步），失败写短空防穿透。"""
+    cache_key = f"{asset_id}:{asset_type}"
+    cached = intraday_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    def _run() -> None:
+        if intraday_cache.get(cache_key) is not None:
+            return
+        try:
+            provider.fetch_intraday(
+                asset_id,
+                asset_type=asset_type,
+                pre_close=pre_close,
+                use_cache=True,
+            )
+        except Exception as exc:  # noqa: BLE001
+            intraday_cache.set(cache_key, [], ttl_sec=60)
+            log_event(
+                logger,
+                logging.WARNING,
+                "sync.intraday.warmup_failed",
+                f"分时缓存预热失败，写入空缓存降级: {asset_id} ({exc})",
+                asset_id=asset_id,
+                asset_type=asset_type,
+            )
+
+    if wait_timeout_sec is not None:
+        singleflight.submit_and_wait((asset_id, "INTRADAY"), _run, timeout_sec=wait_timeout_sec)
+        return intraday_cache.get(cache_key)
+
+    singleflight.submit_dedup((asset_id, "INTRADAY"), _run)
+    return None

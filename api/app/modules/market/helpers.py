@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from decimal import Decimal
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field
 
@@ -14,7 +16,15 @@ from app.modules.market.kline_engine import DailyQuoteRecord
 from app.modules.market.models import DailyQuote
 from app.modules.watchlist.models import UserAssetMeta
 from app.plugins.metrics import AlertEvaluator, AlertRuleConfig, MetricContext, metric_registry
-from app.plugins.providers.normalizers import compute_adj_aware_prev_close_and_pct
+from app.plugins.providers.normalizers import (
+    ONE,
+    PCT_QUANT,
+    PRICE_QUANT,
+    ZERO,
+    compute_adj_aware_prev_close_and_pct,
+    parse_trade_date,
+    to_decimal,
+)
 
 DEFAULT_USER_ID = "default"
 AlertSourceApi = Literal["TARGET_BUY", "TARGET_SELL", "RULE"]
@@ -161,6 +171,183 @@ def daily_quote_orm_to_dto(
         dividend_yield=quote.dividend_yield,
         total_market_cap=quote.total_market_cap,
     )
+
+
+def daily_quote_record_to_dto(record: DailyQuoteRecord) -> DailyQuoteDTO:
+    """将 DailyQuoteRecord（含盘中合成虚拟当日行）转换为 REST API 响应对象。"""
+    return DailyQuoteDTO(
+        trade_date=record.trade_date.isoformat(),
+        close=record.close,
+        prev_close=record.pre_close,
+        change_pct=record.pct_change,
+        volume=record.volume,
+        amount=record.amount,
+        turnover_rate=record.turnover_rate,
+        pe_ttm=record.pe_ttm,
+        pb=record.pb,
+        ps_ttm=record.ps_ttm,
+        dividend_yield=record.dividend_yield,
+        total_market_cap=record.total_mv,
+    )
+
+
+def _get_cn_market_tz() -> tzinfo:
+    try:
+        return ZoneInfo("Asia/Shanghai")
+    except ZoneInfoNotFoundError:
+        return timezone(timedelta(hours=8))
+
+
+_CN_MARKET_TZ = _get_cn_market_tz()
+
+
+def _parse_intraday_bar_utc(raw_ts: Any) -> datetime | None:
+    if raw_ts is None:
+        return None
+    if isinstance(raw_ts, datetime):
+        dt = raw_ts
+    else:
+        text = str(raw_ts).strip()
+        if not text:
+            return None
+        try:
+            dt = datetime.fromisoformat(text)
+        except ValueError:
+            return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=_CN_MARKET_TZ)
+    return dt.astimezone(UTC)
+
+
+def extract_latest_day_intraday_bars(
+    cached_bars: Sequence[Mapping[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    """从分时缓冲序列（可能含多日）中截取最新交易日的当日分钟级点位。"""
+    if not cached_bars:
+        return []
+
+    parsed_pairs = [
+        (dt, dict(bar))
+        for bar in cached_bars
+        if (dt := parse_trade_date(bar.get("timestamp"))) is not None
+    ]
+    if not parsed_pairs:
+        return [dict(bar) for bar in cached_bars]
+
+    latest_day = max(dt for dt, _ in parsed_pairs)
+    return [bar for dt, bar in parsed_pairs if dt == latest_day]
+
+
+def synthesize_virtual_today_record(
+    cached_bars: Sequence[Mapping[str, Any]] | None,
+    latest_db_quote: DailyQuote | None,
+) -> tuple[DailyQuoteRecord, datetime | None] | None:
+    """当内存分时存在比数据库更晚的新交易日数据时，合成只读「盘中虚拟当日行」。
+
+    绝不写入数据库；一旦盘后正式收盘日线入库，因 bar_date <= latest_db_quote.trade_date 自动让位。
+    """
+    today_bars = extract_latest_day_intraday_bars(cached_bars)
+    if not today_bars:
+        return None
+
+    bar_date = parse_trade_date(today_bars[0].get("timestamp"))
+    if bar_date is None:
+        return None
+    if latest_db_quote is not None and bar_date <= latest_db_quote.trade_date:
+        return None
+
+    opens: list[Decimal] = []
+    highs: list[Decimal] = []
+    lows: list[Decimal] = []
+    closes: list[Decimal] = []
+    volumes: list[Decimal] = []
+    amounts: list[Decimal] = []
+
+    for bar in today_bars:
+        close_px = to_decimal(bar.get("price"))
+        if close_px is None or close_px <= ZERO:
+            continue
+        open_px = to_decimal(bar.get("open")) or close_px
+        high_px = to_decimal(bar.get("high")) or close_px
+        low_px = to_decimal(bar.get("low")) or close_px
+        opens.append(open_px)
+        highs.append(max(high_px, close_px))
+        lows.append(min(low_px, close_px))
+        closes.append(close_px)
+        if (vol := to_decimal(bar.get("volume"))) is not None and vol >= ZERO:
+            volumes.append(vol)
+        if (amt := to_decimal(bar.get("amount"))) is not None and amt >= ZERO:
+            amounts.append(amt)
+
+    if not closes:
+        return None
+
+    open_val = opens[0].quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+    high_val = max(highs).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+    low_val = min(lows).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+    close_val = closes[-1].quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+
+    pre_close_val = (
+        latest_db_quote.close.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+        if latest_db_quote is not None and latest_db_quote.close > ZERO
+        else None
+    )
+    pct_change_val = (
+        ((close_val - pre_close_val) / pre_close_val).quantize(PCT_QUANT, rounding=ROUND_HALF_UP)
+        if pre_close_val is not None and pre_close_val > ZERO
+        else None
+    )
+
+    volume_val = (
+        sum(volumes, ZERO).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP) if volumes else None
+    )
+    amount_val = (
+        sum(amounts, ZERO).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP) if amounts else None
+    )
+
+    pe_ttm: Decimal | None = None
+    pb: Decimal | None = None
+    ps_ttm: Decimal | None = None
+    dividend_yield: Decimal | None = None
+    total_mv: Decimal | None = None
+
+    if latest_db_quote is not None and pre_close_val is not None and pre_close_val > ZERO:
+        ratio = close_val / pre_close_val
+        if latest_db_quote.pe_ttm is not None:
+            pe_ttm = (latest_db_quote.pe_ttm * ratio).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+        if latest_db_quote.pb is not None:
+            pb = (latest_db_quote.pb * ratio).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+        if latest_db_quote.ps_ttm is not None:
+            ps_ttm = (latest_db_quote.ps_ttm * ratio).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+        if latest_db_quote.total_market_cap is not None:
+            total_mv = (latest_db_quote.total_market_cap * ratio).quantize(
+                PRICE_QUANT, rounding=ROUND_HALF_UP
+            )
+        if latest_db_quote.dividend_yield is not None and ratio > ZERO:
+            dividend_yield = (latest_db_quote.dividend_yield / ratio).quantize(
+                PCT_QUANT, rounding=ROUND_HALF_UP
+            )
+
+    record = DailyQuoteRecord(
+        trade_date=bar_date,
+        open=open_val,
+        high=high_val,
+        low=low_val,
+        close=close_val,
+        pre_close=pre_close_val,
+        volume=volume_val,
+        amount=amount_val,
+        turnover_rate=None,
+        pct_change=pct_change_val,
+        adj_factor=latest_db_quote.adj_factor if latest_db_quote is not None else ONE,
+        pe_ttm=pe_ttm,
+        pb=pb,
+        ps_ttm=ps_ttm,
+        dividend_yield=dividend_yield,
+        total_mv=total_mv,
+    )
+    as_of_time = _parse_intraday_bar_utc(today_bars[-1].get("timestamp"))
+    return record, as_of_time
 
 
 def user_meta_orm_to_dto(meta: UserAssetMeta | None) -> UserAssetMetaDTO:

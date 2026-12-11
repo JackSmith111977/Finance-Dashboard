@@ -88,6 +88,14 @@ def build_scheduler() -> BackgroundScheduler:
         max_instances=1,
     )
     scheduler.add_job(
+        run_daily_watched_pool_job,
+        trigger=CronTrigger(day_of_week="mon-fri", hour=16, minute=45, timezone="Asia/Shanghai"),
+        id="daily_watched_pool_catchup",
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+    )
+    scheduler.add_job(
         run_startup_catchup_job,
         trigger=DateTrigger(run_date=datetime.now(UTC) + timedelta(seconds=5)),
         id="startup_catchup_sync",
