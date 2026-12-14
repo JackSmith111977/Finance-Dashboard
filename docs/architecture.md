@@ -1,6 +1,6 @@
 # 综合个人金融看板 — 总体架构设计（Thin Architecture）
 
-> **更新日期**：2026-12-11 ｜ **适用项目**：`apps/finance-dashboard/`
+> **更新日期**：2026-12-14 ｜ **适用项目**：`apps/finance-dashboard/`
 > **核心原则**：**薄总体 + 垂直切片（Just Enough Architecture + Vertical Slice）** —— 先冻结跨模块不变量、接口边界与骨架，再按业务模块逐个垂直打穿落地；**单一后端真相源**（FastAPI 唯一持有数据与业务逻辑，Next.js 专注前端渲染与轻量 BFF 代理）。
 > **架构图规范**：项目内所有架构图、模块关系图与流程设计图**统一采用 draw.io 绘制**（禁止使用 ASCII 绘图），`.drawio` 可编辑源文件与导出的高分辨率 `.png` 分别存放在全局 `docs/diagrams/` 或模块 `docs/modules/<module>/diagrams/`，并在 Markdown 文档中直接嵌入 `.png` 图片。
 
@@ -165,7 +165,7 @@ V1 采用代码内模块注册（不提前造复杂动态沙箱或远程插件�
 
 ## 八、 垂直切片演进路线（迭代规划）
 
-1. **Slice 1（全栈闭环与实盘联调已完成，待验收打 `v0.1.0`）**：**全栈底座 + 自选观测 + 基础行情 K 线、分时与买卖标注** —— 已完成 `market.{assets, daily_quotes, sync_states}` 与 `workspace.{watchlists, watchlist_items, user_asset_meta, trade_records}` 共 7 表落地、Alembic 迁移、`AKShareProvider`（`sina`/`tx`/`em_datacenter`/`em_push2`/`legulegu` 多通道与熔断）、`APScheduler` 调度器、6 组 23 端点 REST API、`MetricRegistry` 计算引擎及前端全量联调（含前后端 4 级缓存、全市场虚拟列表搜索与 `/data-ops` 运维中心）。
+1. **Slice 1（已发布 `v0.1.0`）**：**全栈底座 + 自选观测 + 基础行情 K 线、分时与买卖标注** —— 已完成 `market.{assets, daily_quotes, sync_states}` 与 `workspace.{watchlists, watchlist_items, user_asset_meta, trade_records}` 共 7 表落地、Alembic 迁移、`AKShareProvider`（`sina`/`tx`/`em_datacenter`/`em_push2`/`legulegu` 多通道与熔断）、`APScheduler` 调度器、6 组 23 端点 REST API、`MetricRegistry` 计算引擎及前端全量联调（含前后端 4 级缓存、全市场虚拟列表搜索与 `/data-ops` 运维中心）。
 2. **Slice 2**：**财报分析模块** —— 在稳固的标的详情页壳子上，落地 `financial_statements`、`financial_metrics` 与单季/TTM 引擎，实现 30 秒财务体检卡、趋势/杜邦/现金流/利润桑基图、同行对比与原始三表。
 3. **Slice 3**：**投资复盘、驾驶舱与 MCP 接入** —— 基于 `workspace.trade_records` 扩展组合持仓账本、每日快照与收益归因，落地研究笔记与驾驶舱总览，并开放首版 `FastMCP` 投研工具。
 4. **Slice 4**：**量化实验室与实时/券商源扩展** —— 落地向量化策略回测与再平衡测算，按需接入银河 MiniQMT 等实时推送与只读持仓同步插件。

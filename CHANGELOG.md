@@ -8,10 +8,15 @@
 
 ## [Unreleased]
 
-> 对应 **Slice 1（自选观测全栈闭环）**，待最终验收通过后归档打 `v0.1.0` Tag。
+---
+
+## [0.1.0] - 2026-12-14
+
+> **Slice 1（自选观测全栈闭环）** 首个里程碑版本。
 
 ### Added
 
+- **基础 GitHub Actions CI 门禁（`.github/workflows/ci.yml`）**：覆盖后端（`ruff check` / `ruff format --check` / `pyright` / 离线 `pytest`）与前端（`prettier` / `eslint` / `tsc --noEmit` / `next build`）双 Job 并行自动化校验。
 - **Windows 一键启停脚本（`start.bat` / `start-dev.bat` / `stop.bat`）**：支持自动清理历史残留进程树、非项目进程端口冲突自动顺延并联动代理地址、自动检测 Docker/PostgreSQL 与 Alembic 迁移状态，以及按源码变更指纹智能跳过重复 `next build`。
 - **腾讯批量实时行情首包**：接入 `qt.gtimg.cn` 批量接口（单次最多 50 只标的，按 `SPOT:{asset_id}` 独立缓存），首包即返回当日实时现价、涨跌幅与沪深两市当日实时成交额。
 - **全栈工程与主题底座**：搭建 `Next.js (App Router)` + `FastAPI` + `PostgreSQL`（双 Schema `market` / `workspace`）Monorepo 底座，落地 `studio-minimal` 双模式皮肤、字体与涨跌色配置引擎（[ui-ux-design.md](docs/ui-ux-design.md)）。
