@@ -1,6 +1,6 @@
 # 综合个人金融看板 — 工程管理与开发规范
 
-> **更新日期**：2026-12-10 ｜ **适用范围**：`apps/finance-dashboard/`（独立开源应用仓库）
+> **更新日期**：2026-12-14 ｜ **适用范围**：`apps/finance-dashboard/`（独立开源应用仓库）
 > 本文档确立本项目的 Git 协作、版本管理、注释与文档以及代码质量规范，所有后续模块开发与开源贡献均遵循本规范执行。
 
 ---
@@ -16,7 +16,7 @@
   - 前端源码与配置（`web/`）
   - 后端源码、配置与迁移脚本（`api/`、含 `alembic/`）
   - 项目架构与模块设计文档（`docs/`、`docs/diagrams/*.drawio`、`docs/diagrams/*.png`）
-  - 容器编排与工程规范（`README.md`、`docker-compose.yml`、`.env.example`、`.editorconfig`、`.gitattributes`、`.githooks/`）
+  - 容器编排与工程规范（`README.md`、`docker-compose.yml`、`.env.example`、`.editorconfig`、`.gitattributes`、`.githooks/`、`.github/`）
 - **严禁提交（强制 `.gitignore` 忽略，仅留本地）**：
   - 个人私有笔记与草稿：`docs/private/`、`local/`
   - 密钥与本地环境变量：`.env`、`.env.local`、`.env.*.local`、券商/MiniQMT/LLM 真实凭证（只允许提交 `.env.example` 占位模板）
@@ -139,7 +139,27 @@
   1. **防泄露红线**：硬拦截误放入暂存区的 `docs/private/`、`local/` 或 `.env*` 真实环境文件（放行 `.env.example`）。
   2. **增量检查**：工具就绪时，自动对暂存区 `.py` 文件运行 `ruff check` 与 `ruff format --check`，对 `web/` 下暂存区 `.ts/.tsx/.js/.jsx` 文件运行增量 ESLint 检查。
 - **提交信息检查（`commit-msg`）**：校验首行是否符合 Conventional Commits 格式。
-- **合入 `main` / 打 Tag 前全量验证**：运行 `pytest`、`pyright`、`tsc --noEmit`、`pnpm lint` 与 `next build`。
+- **合入 `main` / 打 Tag 前全量验证**：本地或 CI 运行 `pytest`、`pyright`、`tsc --noEmit`、`pnpm lint`、`pnpm format:check` 与 `next build`。
+
+### 5. CI/CD 流水线与后续演进计划
+
+#### 当前已落地：基础质量门禁 CI（`.github/workflows/ci.yml`）
+- **触发条件**：`push` 至 `main`、`pull_request`（目标 `main`）及手动 `workflow_dispatch`；开启同分支并发自动取消（`cancel-in-progress: true`），权限收敛为只读（`contents: read`）。
+- **并行检查矩阵**：
+
+| Job | 运行环境与依赖缓存 | 门禁步骤 |
+|---|---|---|
+| **`backend`** | `ubuntu-latest` + `uv`（缓存 `api/uv.lock`）+ Python `3.12` | `uv sync --locked --group dev` → `ruff check .` → `ruff format --check .` → `pyright` → `pytest -v`（离线单测） |
+| **`frontend`** | `ubuntu-latest` + `pnpm 12` + Node `22`（缓存 `web/pnpm-lock.yaml`） | `pnpm install --frozen-lockfile` → `pnpm format:check` → `pnpm lint` → `pnpm typecheck` → `pnpm build` |
+
+#### 待建设流程（CI/CD 演进 Roadmap）
+
+| 阶段 | 能力项 | 目标与触发时机 | 当前状态 |
+|---|---|---|---|
+| **Phase 2** | **PR 阶段 AI 自动代码审查** | 在 `pull_request` 上针对 diff 自动审查金融口径（严禁 `float`、双时间轴）、架构红线与组件体量，仅输出 Review 建议，不自动合入 | `TODO` |
+| **Phase 3** | **OpenAPI 契约漂移校验** | CI 导出后端 `openapi.json` 并比对 `web/src/lib/api/schema.d.ts`，防止前后端类型失步 | `TODO` |
+| **Phase 4** | **PostgreSQL 迁移与集成回归** | 在 CI 启动 PostgreSQL 16 Service Container，验证空库 `alembic upgrade head` 与核心仓储集成测试 | `TODO` |
+| **Phase 5** | **Tag 发版自动化** | 推送 `v*.*.*` Tag 时自动提取 `CHANGELOG.md` 对应章节生成 GitHub Release 草稿 | `TODO` |
 
 ---
 
