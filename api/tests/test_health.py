@@ -2,6 +2,7 @@
 
 from pytest import MonkeyPatch
 
+from app.core.config import settings
 from app.main import app
 from app.modules.health import router as health_router
 
@@ -30,7 +31,7 @@ def test_health_ok_when_database_and_schemas_ready(monkeypatch: MonkeyPatch) -> 
     payload = result.model_dump(mode="json")
 
     assert payload["status"] == "ok"
-    assert payload["version"] == "0.1.0"
+    assert payload["version"] == settings.app_version
     assert payload["database"] == "ok"
     assert payload["schemas"] == ["market", "workspace"]
     assert "timestamp" in payload
@@ -48,7 +49,7 @@ def test_health_degraded_when_database_unreachable(monkeypatch: MonkeyPatch) -> 
     payload = result.model_dump(mode="json")
 
     assert payload["status"] == "degraded"
-    assert payload["version"] == "0.1.0"
+    assert payload["version"] == settings.app_version
     assert payload["database"] == "unreachable"
     assert payload["schemas"] == []
 
