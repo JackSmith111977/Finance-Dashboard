@@ -466,6 +466,71 @@
         }
       }
     },
+    "/api/v1/market/heatmap/industries": {
+      "get": {
+        "tags": [
+          "market"
+        ],
+        "summary": "获取全市场一级行业板块热力图汇总",
+        "description": "返回全市场行业板块涨跌幅、成交额、涨跌家数与领涨股（分级内存缓存）。",
+        "operationId": "api_get_industry_heatmap_api_v1_market_heatmap_industries_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndustryHeatmapResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/market/heatmap/industries/{board_name}": {
+      "get": {
+        "tags": [
+          "market"
+        ],
+        "summary": "获取指定行业板块成分股下钻热力图",
+        "description": "按行业名称下钻返回板块内成分股实时涨跌、成交额与市值。",
+        "operationId": "api_get_industry_constituents_heatmap_api_v1_market_heatmap_industries__board_name__get",
+        "parameters": [
+          {
+            "name": "board_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Board Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndustryConstituentsHeatmapResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/metrics/catalog": {
       "get": {
         "tags": [
@@ -1655,6 +1720,17 @@
             "type": "string",
             "title": "Asset Type"
           },
+          "industry_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Industry Name"
+          },
           "currency": {
             "type": "string",
             "title": "Currency",
@@ -1745,6 +1821,17 @@
           "asset_type": {
             "type": "string",
             "title": "Asset Type"
+          },
+          "industry_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Industry Name"
           },
           "currency": {
             "type": "string",
@@ -2079,6 +2166,186 @@
         ],
         "title": "HealthResponse",
         "description": "系统健康检查响应模型。"
+      },
+      "IndustryConstituentsHeatmapResponse": {
+        "properties": {
+          "board_name": {
+            "type": "string",
+            "title": "Board Name"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/IndustryStockHeatmapItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessMeta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "board_name",
+          "freshness"
+        ],
+        "title": "IndustryConstituentsHeatmapResponse",
+        "description": "指定行业板块成分股下钻热力图响应。"
+      },
+      "IndustryHeatmapItem": {
+        "properties": {
+          "board_name": {
+            "type": "string",
+            "title": "Board Name"
+          },
+          "change_pct": {
+            "type": "string",
+            "format": "decimal",
+            "title": "Change Pct"
+          },
+          "amount": {
+            "type": "string",
+            "format": "decimal",
+            "title": "Amount"
+          },
+          "up_count": {
+            "type": "integer",
+            "title": "Up Count",
+            "default": 0
+          },
+          "down_count": {
+            "type": "integer",
+            "title": "Down Count",
+            "default": 0
+          },
+          "lead_stock_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Stock Name"
+          },
+          "lead_change_pct": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Change Pct"
+          }
+        },
+        "type": "object",
+        "required": [
+          "board_name",
+          "change_pct",
+          "amount"
+        ],
+        "title": "IndustryHeatmapItem",
+        "description": "全市场一级行业板块热力图节点。"
+      },
+      "IndustryHeatmapResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/IndustryHeatmapItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessMeta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "freshness"
+        ],
+        "title": "IndustryHeatmapResponse",
+        "description": "全市场行业板块热力图响应。"
+      },
+      "IndustryStockHeatmapItem": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id"
+          },
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "close": {
+            "type": "string",
+            "format": "decimal",
+            "title": "Close"
+          },
+          "change_pct": {
+            "type": "string",
+            "format": "decimal",
+            "title": "Change Pct"
+          },
+          "amount": {
+            "type": "string",
+            "format": "decimal",
+            "title": "Amount"
+          },
+          "total_market_cap": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Market Cap"
+          },
+          "turnover_rate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turnover Rate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asset_id",
+          "symbol",
+          "name",
+          "close",
+          "change_pct",
+          "amount"
+        ],
+        "title": "IndustryStockHeatmapItem",
+        "description": "行业下钻个股热力图节点。"
       },
       "IntradayBarItem": {
         "properties": {
@@ -2541,6 +2808,108 @@
         "type": "object",
         "title": "MetricValueDTO",
         "description": "单项指标计算结果视图模型。"
+      },
+      "PriceLevelDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "price": {
+            "type": "string",
+            "format": "decimal",
+            "title": "Price"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Label",
+            "default": ""
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "SUPPORT",
+              "RESISTANCE",
+              "CUSTOM"
+            ],
+            "title": "Kind",
+            "default": "CUSTOM"
+          },
+          "color": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Color",
+            "default": "#3b82f6"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "price"
+        ],
+        "title": "PriceLevelDTO",
+        "description": "用户自定义水平支撑/压力参考线结构。"
+      },
+      "PriceLevelInputDTO": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Price"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Label",
+            "default": ""
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "SUPPORT",
+              "RESISTANCE",
+              "CUSTOM"
+            ],
+            "title": "Kind",
+            "default": "CUSTOM"
+          },
+          "color": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Color",
+            "default": "#3b82f6"
+          }
+        },
+        "type": "object",
+        "required": [
+          "price"
+        ],
+        "title": "PriceLevelInputDTO",
+        "description": "自定义水平支撑/压力参考线写入模型（强制正价位校验）。"
       },
       "ScheduledJobDTO": {
         "properties": {
@@ -3355,6 +3724,13 @@
             },
             "type": "array",
             "title": "Alert Rules"
+          },
+          "price_levels": {
+            "items": {
+              "$ref": "#/components/schemas/PriceLevelDTO"
+            },
+            "type": "array",
+            "title": "Price Levels"
           }
         },
         "type": "object",
@@ -3432,11 +3808,26 @@
               }
             ],
             "title": "Alert Rules"
+          },
+          "price_levels": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PriceLevelInputDTO"
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Levels"
           }
         },
         "type": "object",
         "title": "UserAssetMetaUpdateRequest",
-        "description": "局部更新单只标的标签、备忘、目标价及预警规则（显式传 null 即清空）。"
+        "description": "局部更新单只标的标签、备忘、目标价、预警规则及水平参考线（显式传 null 即清空）。"
       },
       "ValidationError": {
         "properties": {

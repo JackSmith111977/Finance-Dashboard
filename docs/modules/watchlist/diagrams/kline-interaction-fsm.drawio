@@ -1,0 +1,88 @@
+<mxfile host="app.diagrams.net" modified="2026-12-14T18:35:00.000Z" agent="Antigravity" version="24.7.0">
+  <diagram id="kline-fsm" name="K线三态交互与浮卡流转">
+    <mxGraphModel dx="1280" dy="760" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1160" pageHeight="620" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- 标题 -->
+        <mxCell id="title" value="K 线左键三态点击状态机与 Portal 透明可拖动浮卡流转（v0.1.1）" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=18;fontStyle=1;fontColor=#0f172a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="680" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="左键拖拽位移 &gt; 5px = 2D 平移画布（不改变状态） ｜ 位移 ≤ 5px = 左键单击触发状态流转 ｜ Esc 键随时复原 S0" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=12;fontColor=#64748b;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="40" y="54" width="760" height="22" as="geometry" />
+        </mxCell>
+
+        <!-- S0 自由浏览态 -->
+        <mxCell id="s0" value="&lt;b&gt;S0 · 自由浏览态（初始）&lt;/b&gt;&lt;br/&gt;&lt;font style=&quot;font-size:11px;color:#475569&quot;&gt;• 鼠标移动平滑更新 X(日期) 与 Y(柱内夹紧价)&lt;br/&gt;• Portal 透明容器（fixed z-50）随鼠标右侧显示&lt;br/&gt;• pointer-events-none（零闪烁、不拦截点击）&lt;br/&gt;• 展示：详细价格卡片（按 E 键展开副图指标）&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8fafc;strokeColor=#64748b;strokeWidth=2;align=left;verticalAlign=top;spacing=12;fontSize=13;fontColor=#0f172a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="40" y="120" width="310" height="145" as="geometry" />
+        </mxCell>
+
+        <!-- S1 单柱固定态 -->
+        <mxCell id="s1" value="&lt;b&gt;S1 · 单柱固定态（锁定第 A 天）&lt;/b&gt;&lt;br/&gt;&lt;font style=&quot;font-size:11px;color:#065f46&quot;&gt;• 第 A 天绘制翡翠绿锁定竖线 + 顶部锚点&lt;br/&gt;• 浮卡钉住并开启交互（顶部把手可自由拖动）&lt;br/&gt;• X 轴锁死第 A 天，画布内仍允许 Y 轴上下滑动量价&lt;br/&gt;• 可直接点开「展开当日副图指标 (E)」&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ecfdf5;strokeColor=#10b981;strokeWidth=2;align=left;verticalAlign=top;spacing=12;fontSize=13;fontColor=#064e3b;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="480" y="120" width="320" height="145" as="geometry" />
+        </mxCell>
+
+        <!-- S2 区间统计态 -->
+        <mxCell id="s2" value="&lt;b&gt;S2 · 区间统计态（A ↔ B）&lt;/b&gt;&lt;br/&gt;&lt;font style=&quot;font-size:11px;color:#1e3a8a&quot;&gt;• 详细价格卡片直接替换为「区间统计卡片」&lt;br/&gt;• 展示交易日数/涨跌幅/最大回撤/成交均价/换手&lt;br/&gt;• 蓝色选区左右边界带抓手，可鼠标拖拽微调区间&lt;br/&gt;• 浮卡容器保持可交互与顶部把手自由拖动&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#3b82f6;strokeWidth=2;align=left;verticalAlign=top;spacing=12;fontSize=13;fontColor=#1e3a8a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="930" y="120" width="320" height="145" as="geometry" />
+        </mxCell>
+
+        <!-- 右键独立并行分支 -->
+        <mxCell id="rc" value="&lt;b&gt;右键 K 线柱 / 点击 B·S 徽章（随时可触发）&lt;/b&gt;&lt;br/&gt;&lt;font style=&quot;font-size:11px;color:#78350f&quot;&gt;• 在同一 Portal 透明纵向容器底部追加「快捷买卖 &amp; 参考线卡片」并自动钉住（可拖动）&lt;br/&gt;• 支持查看/增删改当日买卖流水、快捷记一笔，及一键「在此收盘价添加水平参考线」（持久化至 user_asset_meta.price_levels）&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeColor=#f59e0b;strokeWidth=2;align=left;verticalAlign=top;spacing=12;fontSize=13;fontColor=#78350f;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="40" y="385" width="760" height="95" as="geometry" />
+        </mxCell>
+
+        <!-- 副图与右侧对齐区说明 -->
+        <mxCell id="subpane" value="&lt;b&gt;常驻双副图 + 右侧 140px 对齐控件区&lt;/b&gt;&lt;br/&gt;&lt;font style=&quot;font-size:11px;color:#334155&quot;&gt;• 主图右侧：技术线（MA5~250/BOLL）+ 目标价 + 参考线&lt;br/&gt;• 副图右侧：VOL 开关 + MACD / RSI / KDJ / 换手 / 收起&lt;br/&gt;• 纵轴 240px / 横轴 384px 加长无级滚轮精细微调&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f1f5f9;strokeColor=#94a3b8;strokeWidth=1.5;align=left;verticalAlign=top;spacing=12;fontSize=12;fontColor=#0f172a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="930" y="385" width="320" height="95" as="geometry" />
+        </mxCell>
+
+        <!-- 连线 S0 -> S1 -->
+        <mxCell id="e_s0_s1" value="单击第 A 天" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#10b981;strokeWidth=2;fontColor=#047857;fontSize=11;fontStyle=1;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="s0" target="s1">
+          <mxGeometry y="12" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="415" y="165" />
+              <mxPoint x="415" y="165" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- 连线 S1 -> S0 -->
+        <mxCell id="e_s1_s0" value="再点同一天 A" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#64748b;strokeWidth=1.6;dashed=1;fontColor=#475569;fontSize=11;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="s1" target="s0">
+          <mxGeometry y="-12" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="415" y="225" />
+              <mxPoint x="415" y="225" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- 连线 S1 -> S2 -->
+        <mxCell id="e_s1_s2" value="点另一天 B (≠A)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#3b82f6;strokeWidth=2;fontColor=#1d4ed8;fontSize=11;fontStyle=1;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="s1" target="s2">
+          <mxGeometry y="12" relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- 连线 S2 -> S2 自循环（拖蓝边） -->
+        <mxCell id="e_s2_self" value="拖动左/右蓝色边界线实时微调" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2563eb;strokeWidth=1.6;fontColor=#1d4ed8;fontSize=11;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="s2" target="s2">
+          <mxGeometry x="0.02" y="12" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1040" y="92" />
+              <mxPoint x="1150" y="92" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- 连线 S2 -> S0（底绕回） -->
+        <mxCell id="e_s2_s0" value="再次点击任意 K 线柱 / 按 Esc / 点卡片关闭" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#64748b;strokeWidth=1.8;dashed=1;fontColor=#475569;fontSize=11;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="s2" target="s0">
+          <mxGeometry y="10" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1090" y="325" />
+              <mxPoint x="195" y="325" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

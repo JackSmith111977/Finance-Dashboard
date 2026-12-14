@@ -5,11 +5,47 @@ import { useId } from "react";
 import type { ChartThemeConfig } from "@/lib/charts/use-chart-theme";
 import { cn } from "@/lib/utils";
 
-import type { IntradayBar, KlineBar } from "../../mock-data";
+import type { IntradayBar, KlineBar, PriceLevelItem } from "../../mock-data";
+import { ChartExtraOverlays } from "./chart-extra-overlays";
 import { ChartCrosshairOverlay, ChartTargetRulersOverlay } from "./chart-svg-overlays";
 import { ChartTradeMarkersOverlay } from "./chart-trade-markers-overlay";
 import type { CandleTradeGroup } from "./trade-markers";
-import { CHART_GEOMETRY, type ChartMode, type KlineCursorInspection } from "./types";
+import {
+  CHART_GEOMETRY,
+  type ChartMode,
+  type CompareOverlayItem,
+  type KlineCursorInspection,
+} from "./types";
+
+function formatCompactVol(v: number): string {
+  if (!Number.isFinite(v) || v <= 0) return "0";
+  if (v >= 1e8) return `${(v / 1e8).toFixed(1)}亿`;
+  if (v >= 1e4) return `${(v / 1e4).toFixed(0)}万`;
+  return `${Math.round(v)}`;
+}
+
+function buildVolPath(
+  values: Array<number | null>,
+  idxToX: (idx: number) => number,
+  maxVol: number,
+  volBottom: number,
+  volH: number,
+): string {
+  let started = false;
+  return values
+    .map((val, idx) => {
+      if (val === null || !Number.isFinite(val)) {
+        started = false;
+        return "";
+      }
+      const cmd = started ? "L" : "M";
+      started = true;
+      const y = volBottom - (val / Math.max(1, maxVol)) * volH;
+      return `${cmd}${idxToX(idx).toFixed(1)},${y.toFixed(1)}`;
+    })
+    .filter(Boolean)
+    .join(" ");
+}
 
 interface ChartSvgCanvasProps {
   chartTheme: ChartThemeConfig;
@@ -17,15 +53,24 @@ interface ChartSvgCanvasProps {
   isIntraday: boolean;
   isIndex: boolean;
   decimals: number;
+  showVolume: boolean;
   intradayData: { prevClose: number; bars: IntradayBar[] } | null;
   intradayBars: IntradayBar[];
   klineBars: KlineBar[];
-  ma5: Array<number | null>;
-  ma20: Array<number | null>;
-  ma60: Array<number | null>;
-  showMa5: boolean;
-  showMa20: boolean;
-  showMa60: boolean;
+  maLines: Array<{ id: string; visible: boolean; data: Array<number | null>; color: string }>;
+  bollUpper: Array<number | null>;
+  bollMid: Array<number | null>;
+  bollLower: Array<number | null>;
+  showBoll: boolean;
+  volMa5: Array<number | null>;
+  volMa10: Array<number | null>;
+  priceLevels: PriceLevelItem[];
+  hiddenLevelIds: Set<string>;
+  pinnedBarIdx?: number | null;
+  measureRange: { startIdx: number; endIdx: number } | null;
+  onStartResizeMeasureEdge?: (edge: "start" | "end", event: React.MouseEvent<SVGGElement>) => void;
+  compareOverlays: CompareOverlayItem[];
+  mainComparePct: Array<number | null> | null;
   barsCount: number;
   windowStartIdx: number;
   activeIdx: number;
@@ -39,6 +84,7 @@ interface ChartSvgCanvasProps {
   hoverIdx: number | null;
   rawCursorPrice: number | null;
   isPanning: boolean;
+  isMeasureMode: boolean;
   klineCursorInspection: KlineCursorInspection | null;
   showTradeMarkers: boolean;
   tradeMarkersMap: Map<number, CandleTradeGroup>;
@@ -50,67 +96,81 @@ interface ChartSvgCanvasProps {
   onMouseMove: (e: React.MouseEvent<SVGSVGElement>) => void;
   onContextMenu?: (e: React.MouseEvent<SVGSVGElement>) => void;
   onMouseLeave: () => void;
-  onDoubleClick: () => void;
+  onDoubleClick: (e: React.MouseEvent<SVGSVGElement>) => void;
 }
 
 /**
- * 标的行情交互 SVG 画布（负责网格、分时/5日折线、K 线蜡烛与均线、成交量柱）。
+ * 标的行情交互 SVG 画布（支持分时/分钟K/日周月K、BOLL、多均线、VOL-MA5/MA10、区间统计与对比叠加）。
  */
-export function ChartSvgCanvas({
-  chartTheme,
-  mode,
-  isIntraday,
-  isIndex,
-  decimals,
-  intradayData,
-  intradayBars,
-  klineBars,
-  ma5,
-  ma20,
-  ma60,
-  showMa5,
-  showMa20,
-  showMa60,
-  barsCount,
-  windowStartIdx,
-  activeIdx,
-  minPrice,
-  maxPrice,
-  maxVol,
-  buyTargetNum,
-  sellTargetNum,
-  yTicks,
-  xTickIndices,
-  hoverIdx,
-  rawCursorPrice,
-  isPanning,
-  klineCursorInspection,
-  showTradeMarkers,
-  tradeMarkersMap,
-  selectedTradeBarDate,
-  onSelectTradeGroup,
-  priceToY,
-  idxToX,
-  onMouseDown,
-  onMouseMove,
-  onContextMenu,
-  onMouseLeave,
-  onDoubleClick,
-}: ChartSvgCanvasProps) {
+export function ChartSvgCanvas(props: ChartSvgCanvasProps) {
+  const {
+    chartTheme,
+    mode,
+    isIntraday,
+    isIndex,
+    decimals,
+    showVolume,
+    intradayData,
+    intradayBars,
+    klineBars,
+    maLines,
+    bollUpper,
+    bollMid,
+    bollLower,
+    showBoll,
+    volMa5,
+    volMa10,
+    priceLevels,
+    hiddenLevelIds,
+    pinnedBarIdx = null,
+    measureRange,
+    onStartResizeMeasureEdge,
+    compareOverlays,
+    mainComparePct,
+    barsCount,
+    windowStartIdx,
+    activeIdx,
+    minPrice,
+    maxPrice,
+    maxVol,
+    buyTargetNum,
+    sellTargetNum,
+    yTicks,
+    xTickIndices,
+    hoverIdx,
+    rawCursorPrice,
+    isPanning,
+    isMeasureMode,
+    klineCursorInspection,
+    showTradeMarkers,
+    tradeMarkersMap,
+    selectedTradeBarDate,
+    onSelectTradeGroup,
+    priceToY,
+    idxToX,
+    onMouseDown,
+    onMouseMove,
+    onContextMenu,
+    onMouseLeave,
+    onDoubleClick,
+  } = props;
+
   const areaGradId = useId();
   const priceClipId = useId();
 
-  const { svgW, svgH, padL, plotW, priceTop, priceBottom, priceH, volTop, volBottom, volH } =
+  const { svgW, padL, plotW, priceTop, priceBottom, priceH, volTop, volBottom, volH } =
     CHART_GEOMETRY;
+  const currentSvgH = showVolume ? CHART_GEOMETRY.svgH : CHART_GEOMETRY.svgHNoVol;
   const intradayLineColor = chartTheme.seriesColors[0] ?? "#2563eb";
   const avgYellowColor = "#f59e0b";
+  const isCompareMode = compareOverlays.length > 0 && mainComparePct !== null;
 
   return (
     <svg
-      viewBox={`0 0 ${svgW} ${svgH}`}
+      viewBox={`0 0 ${svgW} ${currentSvgH}`}
       className={cn(
         "h-auto w-full overflow-visible",
-        isPanning ? "cursor-grabbing" : "cursor-crosshair",
+        isPanning ? "cursor-grabbing" : isMeasureMode ? "cursor-col-resize" : "cursor-crosshair",
       )}
       onMouseDown={onMouseDown}
       onMouseMove={onMouseMove}
@@ -153,27 +213,31 @@ export function ChartSvgCanvas({
             strokeWidth="1"
             strokeDasharray="3 4"
           />
-          <text
-            x={padL + plotW + 8}
-            y={tick.y + 4}
-            fill={chartTheme.textMuted}
-            fontSize={yTicks.length >= 8 ? "10" : "11"}
-            fontFamily={chartTheme.monoFontFamily}
-          >
-            {tick.label}
-          </text>
+          {!isCompareMode ? (
+            <text
+              x={padL + plotW + 8}
+              y={tick.y + 4}
+              fill={chartTheme.textMuted}
+              fontSize={yTicks.length >= 8 ? "10" : "11"}
+              fontFamily={chartTheme.monoFontFamily}
+            >
+              {tick.label}
+            </text>
+          ) : null}
         </g>
       ))}
 
-      <ChartTargetRulersOverlay
-        buyTargetNum={buyTargetNum}
-        sellTargetNum={sellTargetNum}
-        minPrice={minPrice}
-        maxPrice={maxPrice}
-        decimals={decimals}
-        monoFontFamily={chartTheme.monoFontFamily}
-        priceToY={priceToY}
-      />
+      {!isCompareMode ? (
+        <ChartTargetRulersOverlay
+          buyTargetNum={buyTargetNum}
+          sellTargetNum={sellTargetNum}
+          minPrice={minPrice}
+          maxPrice={maxPrice}
+          decimals={decimals}
+          monoFontFamily={chartTheme.monoFontFamily}
+          priceToY={priceToY}
+        />
+      ) : null}
 
       {isIntraday && intradayData && intradayBars.length > 1 ? (
         <>
@@ -225,117 +289,146 @@ export function ChartSvgCanvas({
               />
             ) : null}
           </g>
-          {intradayBars.map((b, idx) => {
-            const x = idxToX(idx);
-            const barW = Math.max(1.5, (plotW / barsCount) * 0.65);
-            const h = (b.volume / Math.max(1, maxVol)) * volH;
-            const globalIdx = windowStartIdx + idx;
-            const prev =
-              globalIdx === 0 ? intradayData.prevClose : intradayData.bars[globalIdx - 1].close;
-            const fill = b.close >= prev ? chartTheme.upColor : chartTheme.downColor;
-            return (
-              <rect
-                key={b.bar_time}
-                x={x - barW / 2}
-                y={volBottom - h}
-                width={barW}
-                height={Math.max(1, h)}
-                fill={fill}
-                fillOpacity="0.65"
-              />
-            );
-          })}
+          {showVolume
+            ? intradayBars.map((b, idx) => {
+                const x = idxToX(idx);
+                const barW = Math.max(1.5, (plotW / barsCount) * 0.65);
+                const h = (b.volume / Math.max(1, maxVol)) * volH;
+                const globalIdx = windowStartIdx + idx;
+                const prev =
+                  globalIdx === 0 ? intradayData.prevClose : intradayData.bars[globalIdx - 1].close;
+                const fill = b.close >= prev ? chartTheme.upColor : chartTheme.downColor;
+                return (
+                  <rect
+                    key={b.bar_time}
+                    x={x - barW / 2}
+                    y={volBottom - h}
+                    width={barW}
+                    height={Math.max(1, h)}
+                    fill={fill}
+                    fillOpacity="0.65"
+                  />
+                );
+              })
+            : null}
         </>
       ) : null}
 
       {!isIntraday && klineBars.length > 0 ? (
         <>
-          <g clipPath={`url(#${priceClipId})`}>
-            {klineBars.map((bar, idx) => {
-              const x = idxToX(idx);
-              const candleW = Math.max(1.5, Math.min(36, (plotW / barsCount) * 0.68));
-              const color = bar.close >= bar.open ? chartTheme.upColor : chartTheme.downColor;
-              const yOpen = priceToY(bar.open);
-              const yClose = priceToY(bar.close);
-              return (
-                <g key={bar.trade_date}>
-                  <line
-                    x1={x}
-                    y1={priceToY(bar.high)}
-                    x2={x}
-                    y2={priceToY(bar.low)}
-                    stroke={color}
-                    strokeWidth="1.1"
-                  />
+          {!isCompareMode ? (
+            <g clipPath={`url(#${priceClipId})`}>
+              {klineBars.map((bar, idx) => {
+                const x = idxToX(idx);
+                const candleW = Math.max(1.5, Math.min(36, (plotW / barsCount) * 0.68));
+                const color = bar.close >= bar.open ? chartTheme.upColor : chartTheme.downColor;
+                const yOpen = priceToY(bar.open);
+                const yClose = priceToY(bar.close);
+                return (
+                  <g key={`${bar.trade_date}_${idx}`}>
+                    <line
+                      x1={x}
+                      y1={priceToY(bar.high)}
+                      x2={x}
+                      y2={priceToY(bar.low)}
+                      stroke={color}
+                      strokeWidth="1.1"
+                    />
+                    <rect
+                      x={x - candleW / 2}
+                      y={Math.min(yOpen, yClose)}
+                      width={candleW}
+                      height={Math.max(1.5, Math.abs(yClose - yOpen))}
+                      rx={1}
+                      fill={color}
+                    />
+                  </g>
+                );
+              })}
+            </g>
+          ) : null}
+
+          {showVolume ? (
+            <>
+              {klineBars.map((bar, idx) => {
+                const x = idxToX(idx);
+                const candleW = Math.max(1.5, Math.min(36, (plotW / barsCount) * 0.68));
+                const color = bar.close >= bar.open ? chartTheme.upColor : chartTheme.downColor;
+                const volBarH = (bar.volume / Math.max(1, maxVol)) * volH;
+                return (
                   <rect
+                    key={`vol_${bar.trade_date}_${idx}`}
                     x={x - candleW / 2}
-                    y={Math.min(yOpen, yClose)}
+                    y={volBottom - volBarH}
                     width={candleW}
-                    height={Math.max(1.5, Math.abs(yClose - yOpen))}
-                    rx={1}
+                    height={Math.max(1, volBarH)}
+                    rx={0.5}
                     fill={color}
+                    fillOpacity="0.58"
                   />
-                </g>
-              );
-            })}
-            {[
-              { visible: showMa5, data: ma5, color: "#3b82f6" },
-              { visible: showMa20, data: ma20, color: "#f59e0b" },
-              { visible: showMa60, data: ma60, color: "#8b5cf6" },
-            ].map((ma, maIdx) => {
-              if (!ma.visible) return null;
-              let started = false;
-              const d = ma.data
-                .map((val, idx) => {
-                  if (val === null) return "";
-                  const cmd = started ? "L" : "M";
-                  started = true;
-                  return `${cmd}${idxToX(idx).toFixed(1)},${priceToY(val).toFixed(1)}`;
-                })
-                .filter(Boolean)
-                .join(" ");
-              return d ? (
-                <path
-                  key={maIdx}
-                  d={d}
-                  fill="none"
-                  stroke={ma.color}
-                  strokeWidth="1.35"
-                  strokeLinejoin="round"
-                />
-              ) : null;
-            })}
-          </g>
-          {klineBars.map((bar, idx) => {
-            const x = idxToX(idx);
-            const candleW = Math.max(1.5, Math.min(36, (plotW / barsCount) * 0.68));
-            const color = bar.close >= bar.open ? chartTheme.upColor : chartTheme.downColor;
-            const volBarH = (bar.volume / Math.max(1, maxVol)) * volH;
-            return (
-              <rect
-                key={`vol_${bar.trade_date}`}
-                x={x - candleW / 2}
-                y={volBottom - volBarH}
-                width={candleW}
-                height={Math.max(1, volBarH)}
-                rx={0.5}
-                fill={color}
-                fillOpacity="0.58"
+                );
+              })}
+              <path
+                d={buildVolPath(volMa5, idxToX, maxVol, volBottom, volH)}
+                fill="none"
+                stroke="#3b82f6"
+                strokeWidth="1.15"
               />
-            );
-          })}
+              <path
+                d={buildVolPath(volMa10, idxToX, maxVol, volBottom, volH)}
+                fill="none"
+                stroke="#f59e0b"
+                strokeWidth="1.15"
+              />
+            </>
+          ) : null}
         </>
       ) : null}
 
-      <text
-        x={padL}
-        y={volTop - 5}
-        fill={chartTheme.textMuted}
-        fontSize="10"
-        fontFamily={chartTheme.fontFamily}
-      >
-        成交量
-      </text>
+      <ChartExtraOverlays
+        chartTheme={chartTheme}
+        priceClipId={priceClipId}
+        decimals={decimals}
+        minPrice={minPrice}
+        maxPrice={maxPrice}
+        priceToY={priceToY}
+        idxToX={idxToX}
+        bollUpper={bollUpper}
+        bollMid={bollMid}
+        bollLower={bollLower}
+        showBoll={showBoll}
+        maLines={maLines}
+        priceLevels={priceLevels}
+        hiddenLevelIds={hiddenLevelIds}
+        pinnedBarIdx={pinnedBarIdx}
+        measureRange={measureRange}
+        onStartResizeMeasureEdge={onStartResizeMeasureEdge}
+        compareOverlays={compareOverlays}
+        mainComparePct={mainComparePct}
+      />
+
+      {showVolume ? (
+        <>
+          <text
+            x={padL}
+            y={volTop - 5}
+            fill={chartTheme.textMuted}
+            fontSize="10"
+            fontFamily={chartTheme.fontFamily}
+          >
+            成交量 · MA5(蓝) MA10(橙)
+          </text>
+          <text
+            x={padL + plotW + 8}
+            y={volTop + 8}
+            fill={chartTheme.textMuted}
+            fontSize="10"
+            fontFamily={chartTheme.monoFontFamily}
+          >
+            {formatCompactVol(maxVol)}
+          </text>
+        </>
+      ) : null}
 
       {xTickIndices.map((idx) => {
         const label = isIntraday
@@ -346,7 +439,7 @@ export function ChartSvgCanvas({
           <text
             key={idx}
             x={idxToX(idx)}
-            y={svgH - 8}
+            y={currentSvgH - 8}
             textAnchor={anchor}
             fill={chartTheme.textMuted}
             fontSize={xTickIndices.length >= 8 ? "10" : "11"}
@@ -357,7 +450,7 @@ export function ChartSvgCanvas({
         );
       })}
 
-      {!isPanning && hoverIdx !== null && barsCount > 0 ? (
+      {!isPanning && !isCompareMode && hoverIdx !== null && barsCount > 0 ? (
         <ChartCrosshairOverlay
           chartTheme={chartTheme}
           priceClipId={priceClipId}
@@ -375,7 +468,7 @@ export function ChartSvgCanvas({
         />
       ) : null}
 
-      {!isIntraday && showTradeMarkers && tradeMarkersMap.size > 0 ? (
+      {!isIntraday && !isCompareMode && showTradeMarkers && tradeMarkersMap.size > 0 ? (
         <ChartTradeMarkersOverlay
           klineBars={klineBars}
           tradeMarkersMap={tradeMarkersMap}

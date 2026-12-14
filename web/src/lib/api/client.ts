@@ -5,6 +5,8 @@ export type HealthResponse = ApiSchemas["HealthResponse"];
 export type AssetSearchResponse = ApiSchemas["AssetSearchResponse"];
 export type AssetDetailResponse = ApiSchemas["AssetDetailResponse"];
 export type MarketOverviewResponse = ApiSchemas["MarketOverviewResponse"];
+export type IndustryHeatmapResponse = ApiSchemas["IndustryHeatmapResponse"];
+export type IndustryConstituentsHeatmapResponse = ApiSchemas["IndustryConstituentsHeatmapResponse"];
 export type AssetKlineResponse = ApiSchemas["AssetKlineResponse"];
 export type AssetIntradayResponse = ApiSchemas["AssetIntradayResponse"];
 export type MetricCatalogResponse = ApiSchemas["MetricCatalogResponse"];
@@ -151,6 +153,18 @@ export function fetchMarketOverviewApi(assetIds?: string[]): Promise<MarketOverv
   const qs =
     assetIds && assetIds.length > 0 ? buildQueryString({ asset_ids: assetIds.join(",") }) : "";
   return apiFetch<MarketOverviewResponse>(`/api/v1/market/overview${qs}`);
+}
+
+export function fetchIndustryHeatmapApi(): Promise<IndustryHeatmapResponse> {
+  return apiFetch<IndustryHeatmapResponse>("/api/v1/market/heatmap/industries");
+}
+
+export function fetchIndustryConstituentsHeatmapApi(
+  boardName: string,
+): Promise<IndustryConstituentsHeatmapResponse> {
+  return apiFetch<IndustryConstituentsHeatmapResponse>(
+    `/api/v1/market/heatmap/industries/${encodeURIComponent(boardName)}`,
+  );
 }
 
 export function fetchAssetKlineApi(

@@ -245,3 +245,33 @@ def test_metric_registry_plugin_lifecycle_and_alert_evaluator() -> None:
 
     assert reg.unregister("custom_spread") is True
     assert reg.unregister("custom_spread") is False
+
+
+def test_amplitude_1d_and_drawdown_52w_high_metrics() -> None:
+    """校验当日振幅与距 52 周高点回撤两个内置算子的计算口径与边界。"""
+    quotes = [
+        DailyQuoteRecord(
+            trade_date=date(2026, 1, 2),
+            open=Decimal("100"),
+            high=Decimal("120"),
+            low=Decimal("98"),
+            close=Decimal("110"),
+            pre_close=Decimal("100"),
+            adj_factor=Decimal("1"),
+        ),
+        DailyQuoteRecord(
+            trade_date=date(2026, 1, 3),
+            open=Decimal("108"),
+            high=Decimal("115"),
+            low=Decimal("104"),
+            close=Decimal("108"),
+            pre_close=Decimal("110"),
+            adj_factor=Decimal("1"),
+        ),
+    ]
+    ctx = MetricContext(asset_id="600519.SSE", asset_type="STOCK", quotes_asc=quotes)
+    results = metric_registry.compute_metrics(ctx, ["amplitude_1d", "drawdown_52w_high"])
+    # (115 - 104) / 110 = 0.100000
+    assert results["amplitude_1d"].value == Decimal("0.100000")
+    # (108 - 120) / 120 = -0.100000
+    assert results["drawdown_52w_high"].value == Decimal("-0.100000")

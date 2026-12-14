@@ -47,6 +47,8 @@ const DEFAULT_WATCHLIST_COLUMN_ORDER = [
   "pb_pct_5y",
   "pe_ttm_pct_10y",
   "mdd_1y",
+  "drawdown_52w_high",
+  "amplitude_1d",
   "ma20_bias",
 ];
 

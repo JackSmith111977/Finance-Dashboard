@@ -1,5 +1,7 @@
 "use client";
 
+import { ChevronDown, ChevronUp } from "lucide-react";
+
 import { cn } from "@/lib/utils";
 
 import { formatCompactAmount, formatSignedPct, getDeltaTextClass } from "../../format";
@@ -7,38 +9,84 @@ import type { KlineBar } from "../../mock-data";
 import type { CandleTradeGroup } from "./trade-markers";
 import type { KlineCursorInspection } from "./types";
 
+export interface CursorSubpaneSnapshot {
+  volMa5: number | null;
+  volMa10: number | null;
+  dif: number | null;
+  dea: number | null;
+  macdHist: number | null;
+  rsi6: number | null;
+  rsi12: number | null;
+  rsi24: number | null;
+  k: number | null;
+  d: number | null;
+  j: number | null;
+  turnoverRate: number | null;
+}
+
 interface KlineCursorTooltipProps {
   bar: KlineBar;
   inspection: KlineCursorInspection;
   decimals: number;
-  position: { left: number; top: number };
+  position?: { left: number; top: number };
+  embedded?: boolean;
   candleTrades?: CandleTradeGroup;
+  subpaneSnapshot?: CursorSubpaneSnapshot | null;
+  expanded?: boolean;
+  pinned?: boolean;
+  onToggleExpand?: () => void;
+}
+
+function fmtNum(v: number | null | undefined, digits = 2): string {
+  return v !== null && v !== undefined && Number.isFinite(v) ? v.toFixed(digits) : "--";
+}
+
+function fmtCompactVol(v: number | null | undefined): string {
+  if (v === null || v === undefined || !Number.isFinite(v) || v <= 0) return "--";
+  if (v >= 1e8) return `${(v / 1e8).toFixed(2)}亿`;
+  if (v >= 1e4) return `${(v / 1e4).toFixed(1)}万`;
+  return `${Math.round(v)}`;
 }
 
 /**
- * K 线单柱上下界随动数值定位浮卡（固定位于鼠标右侧且自动避让买卖记录卡片）。
+ * K 线单柱上下界定位浮卡（支持底部展开当日成交量均线与 MACD/RSI/KDJ/换手率副图数据）。
  */
 export function KlineCursorTooltip({
   bar,
   inspection,
   decimals,
   position,
+  embedded = false,
   candleTrades,
+  subpaneSnapshot,
+  expanded = false,
+  pinned = false,
+  onToggleExpand,
 }: KlineCursorTooltipProps) {
   const barTrades = candleTrades ? [...candleTrades.buys, ...candleTrades.sells] : [];
+
   return (
     <div
       style={{
-        left: position.left,
-        top: position.top,
+        ...(embedded || !position ? {} : { left: position.left, top: position.top }),
         boxShadow: "var(--shadow-floating)",
       }}
-      className="pointer-events-none absolute z-20 hidden w-[236px] rounded-xl border border-[var(--hairline)] bg-[var(--surface-elevated)]/94 p-3 text-[11px] backdrop-blur-md sm:block"
+      className={cn(
+        "rounded-xl border border-[var(--hairline)] bg-[var(--surface-elevated)]/94 p-3 text-[11px] backdrop-blur-md",
+        embedded ? "w-full" : "pointer-events-none absolute z-20 hidden w-[236px] sm:block",
+      )}
     >
       <div className="flex items-center justify-between gap-2 border-b border-[var(--hairline)] pb-1.5">
-        <span className="font-mono-code font-semibold text-[var(--text-primary)]">
-          {bar.trade_date}
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span className="font-mono-code font-semibold text-[var(--text-primary)]">
+            {bar.trade_date}
+          </span>
+          {pinned ? (
+            <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-medium text-emerald-600 dark:text-emerald-400">
+              已固定
+            </span>
+          ) : null}
+        </div>
         <span
           className={cn(
             "rounded-full px-1.5 py-0.5 text-[10px] font-medium",
@@ -97,50 +145,90 @@ export function KlineCursorTooltip({
         </div>
         <div className="flex justify-between">
           <span className="text-[var(--text-muted)]">收盘</span>
-          <span className={getDeltaTextClass(bar.change_pct)}>{bar.close.toFixed(decimals)}</span>
+          <span className="text-[var(--text-secondary)]">{bar.close.toFixed(decimals)}</span>
         </div>
         <div className="flex justify-between">
-          <span className="text-[var(--text-muted)]">日振幅</span>
+          <span className="text-[var(--text-muted)]">振幅</span>
           <span className="text-[var(--text-secondary)]">
             {(inspection.amplitudePct * 100).toFixed(2)}%
           </span>
         </div>
         <div className="flex justify-between">
           <span className="text-[var(--text-muted)]">成交额</span>
-          <span className="text-[var(--text-secondary)]">{formatCompactAmount(bar.amount)}</span>
+          <span className="text-[var(--text-secondary)]">
+            {formatCompactAmount(String(bar.amount))}
+          </span>
         </div>
       </div>
 
       {barTrades.length > 0 ? (
-        <div className="mt-2 space-y-1 border-t border-[var(--hairline)] pt-2 text-[10px]">
+        <div className="mt-2 border-t border-[var(--hairline)] pt-1.5 text-[10px]">
           <div className="flex items-center justify-between text-[var(--text-muted)]">
-            <span>该柱买卖记录</span>
-            <span>点击徽章可编辑</span>
+            <span>
+              本柱买卖 · 买{candleTrades?.buys.length ?? 0} / 卖{candleTrades?.sells.length ?? 0}
+            </span>
+            <span>右键查明细</span>
           </div>
-          {barTrades.slice(0, 4).map((tr) => (
-            <div key={tr.id} className="num-tabular flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1">
-                <span
-                  className={cn(
-                    "inline-flex h-3.5 w-3.5 items-center justify-center rounded text-[9px] font-bold text-white",
-                    tr.side === "BUY" ? "bg-emerald-600" : "bg-orange-600",
-                  )}
-                >
-                  {tr.side === "BUY" ? "B" : "S"}
+        </div>
+      ) : null}
+
+      {subpaneSnapshot ? (
+        <div className="mt-2 border-t border-[var(--hairline)] pt-1.5">
+          {expanded ? (
+            <div className="num-tabular mb-1.5 space-y-1 text-[10px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--text-muted)]">量能</span>
+                <span className="text-[var(--text-secondary)]">
+                  量 {fmtCompactVol(bar.volume)} · M5 {fmtCompactVol(subpaneSnapshot.volMa5)} · M10{" "}
+                  {fmtCompactVol(subpaneSnapshot.volMa10)}
                 </span>
-                <span className="font-medium text-[var(--text-primary)]">
-                  {Number(tr.price).toFixed(decimals)}
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--text-muted)]">MACD</span>
+                <span>
+                  <span className="text-[#3b82f6]">DIF {fmtNum(subpaneSnapshot.dif, 3)}</span>
+                  <span className="mx-1 text-[#f59e0b]">DEA {fmtNum(subpaneSnapshot.dea, 3)}</span>
+                  <span className="text-[var(--text-secondary)]">
+                    柱 {fmtNum(subpaneSnapshot.macdHist, 3)}
+                  </span>
                 </span>
-              </span>
-              <span className="text-[var(--text-muted)]">
-                {tr.quantity ? `×${tr.quantity}` : "仅标记"}
-              </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--text-muted)]">RSI</span>
+                <span>
+                  <span className="text-[#3b82f6]">6:{fmtNum(subpaneSnapshot.rsi6, 1)}</span>
+                  <span className="mx-1 text-[#f59e0b]">12:{fmtNum(subpaneSnapshot.rsi12, 1)}</span>
+                  <span className="text-[#8b5cf6]">24:{fmtNum(subpaneSnapshot.rsi24, 1)}</span>
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--text-muted)]">KDJ</span>
+                <span>
+                  <span className="text-[#3b82f6]">K:{fmtNum(subpaneSnapshot.k, 1)}</span>
+                  <span className="mx-1 text-[#f59e0b]">D:{fmtNum(subpaneSnapshot.d, 1)}</span>
+                  <span className="text-[#ec4899]">J:{fmtNum(subpaneSnapshot.j, 1)}</span>
+                </span>
+              </div>
+              {subpaneSnapshot.turnoverRate !== null ? (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[var(--text-muted)]">换手率</span>
+                  <span className="text-[var(--text-secondary)]">
+                    {(subpaneSnapshot.turnoverRate * 100).toFixed(2)}%
+                  </span>
+                </div>
+              ) : null}
             </div>
-          ))}
-          {barTrades.length > 4 ? (
-            <div className="text-right text-[var(--text-muted)]">
-              还有 {barTrades.length - 4} 笔，点击徽章查看
-            </div>
+          ) : null}
+
+          {onToggleExpand ? (
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              className="flex w-full items-center justify-center gap-1 rounded-md py-0.5 text-[10px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--text-primary)]"
+            >
+              <span>{expanded ? "收起副图指标 (E)" : "展开当日副图指标 (E)"}</span>
+              {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+            </button>
           ) : null}
         </div>
       ) : null}

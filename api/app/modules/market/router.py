@@ -8,6 +8,12 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Query
 
 from app.core.database import DbSession
+from app.modules.market.heatmap import (
+    IndustryConstituentsHeatmapResponse,
+    IndustryHeatmapResponse,
+    get_industry_constituents_heatmap,
+    get_industry_heatmap,
+)
 from app.modules.market.kline_engine import AdjustMode, KlinePeriod
 from app.modules.market.schemas import (
     AssetIntradayResponse,
@@ -82,3 +88,23 @@ def api_get_asset_intraday(
         range_mode=range_mode,
         period=period,
     )
+
+
+@router.get(
+    "/heatmap/industries",
+    response_model=IndustryHeatmapResponse,
+    summary="获取全市场一级行业板块热力图汇总",
+)
+def api_get_industry_heatmap() -> IndustryHeatmapResponse:
+    """返回全市场行业板块涨跌幅、成交额、涨跌家数与领涨股（分级内存缓存）。"""
+    return get_industry_heatmap()
+
+
+@router.get(
+    "/heatmap/industries/{board_name}",
+    response_model=IndustryConstituentsHeatmapResponse,
+    summary="获取指定行业板块成分股下钻热力图",
+)
+def api_get_industry_constituents_heatmap(board_name: str) -> IndustryConstituentsHeatmapResponse:
+    """按行业名称下钻返回板块内成分股实时涨跌、成交额与市值。"""
+    return get_industry_constituents_heatmap(board_name)

@@ -1,6 +1,6 @@
 "use client";
 
-import { Filter, Plus, RefreshCw } from "lucide-react";
+import { Filter, LayoutGrid, Plus, RefreshCw, Table2 } from "lucide-react";
 import { useState } from "react";
 
 import { isCnMarketTradingSession } from "@/lib/api/cache-policy";
@@ -30,6 +30,8 @@ interface WatchlistToolbarProps {
   enabledPriorityMap: Map<string, number>;
   asOfDate?: string | null;
   isRefreshing?: boolean;
+  viewMode: "table" | "heatmap";
+  onChangeViewMode: (next: "table" | "heatmap") => void;
   onSelectGroup: (groupId: number | null) => void;
   onCreateGroup: (name: string) => void;
   onTogglePolling: (enabled: boolean) => void;
@@ -58,6 +60,8 @@ export function WatchlistToolbar({
   enabledPriorityMap,
   asOfDate,
   isRefreshing = false,
+  viewMode,
+  onChangeViewMode,
   onSelectGroup,
   onCreateGroup,
   onTogglePolling,
@@ -175,6 +179,37 @@ export function WatchlistToolbar({
       </div>
 
       <div className="relative flex flex-wrap items-center gap-2 text-xs">
+        <div className="inline-flex items-center rounded-full border border-[var(--hairline)] bg-[var(--surface-muted)] p-0.5">
+          <button
+            type="button"
+            onClick={() => onChangeViewMode("table")}
+            title="表格视图"
+            className={cn(
+              "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors",
+              viewMode === "table"
+                ? "bg-[var(--surface)] text-[var(--text-primary)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
+            )}
+          >
+            <Table2 className="h-3 w-3" />
+            <span>表格</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeViewMode("heatmap")}
+            title="热力图视图"
+            className={cn(
+              "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors",
+              viewMode === "heatmap"
+                ? "bg-[var(--surface)] text-[var(--text-primary)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
+            )}
+          >
+            <LayoutGrid className="h-3 w-3" />
+            <span>热力图</span>
+          </button>
+        </div>
+
         <span className="hidden items-center gap-1.5 rounded-full border border-[var(--hairline)] bg-[var(--surface-muted)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] sm:inline-flex">
           <span
             className={cn(

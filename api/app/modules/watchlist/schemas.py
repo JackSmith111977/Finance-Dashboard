@@ -78,14 +78,25 @@ class WatchlistItemsReorderRequest(BaseModel):
     ordered_asset_ids: list[str] = Field(default_factory=list)
 
 
+class PriceLevelInputDTO(BaseModel):
+    """自定义水平支撑/压力参考线写入模型（强制正价位校验）。"""
+
+    id: str | None = Field(default=None, max_length=64)
+    price: Decimal = Field(..., gt=0)
+    label: str = Field(default="", max_length=32)
+    kind: Literal["SUPPORT", "RESISTANCE", "CUSTOM"] = "CUSTOM"
+    color: str = Field(default="#3b82f6", min_length=1, max_length=32)
+
+
 class UserAssetMetaUpdateRequest(BaseModel):
-    """局部更新单只标的标签、备忘、目标价及预警规则（显式传 null 即清空）。"""
+    """局部更新单只标的标签、备忘、目标价、预警规则及水平参考线（显式传 null 即清空）。"""
 
     tags: list[TagItemDTO] | None = None
     note: str | None = None
     target_buy_price: Decimal | None = Field(default=None, gt=0)
     target_sell_price: Decimal | None = Field(default=None, gt=0)
     alert_rules: list[dict[str, Any]] | None = None
+    price_levels: list[PriceLevelInputDTO] | None = Field(default=None, max_length=20)
 
 
 class WatchlistFilterRule(BaseModel):

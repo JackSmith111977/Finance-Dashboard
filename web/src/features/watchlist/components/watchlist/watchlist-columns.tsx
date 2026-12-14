@@ -247,6 +247,17 @@ export function renderWatchlistCell(
     );
   }
 
+  if (col.id === "amplitude_1d") {
+    return (
+      <td
+        key={col.id}
+        className="num-tabular px-2.5 py-2 text-right whitespace-nowrap text-[var(--text-secondary)]"
+      >
+        {valStr !== null ? formatPercentile(valStr, 2) : "--"}
+      </td>
+    );
+  }
+
   if (col.id === "buy_gap_pct") {
     const gapNum = valStr !== null ? Number(valStr) : null;
     const inHitZone = gapNum !== null && gapNum <= 0;

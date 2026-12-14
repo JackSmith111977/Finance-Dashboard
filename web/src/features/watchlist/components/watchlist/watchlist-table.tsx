@@ -172,8 +172,13 @@ export function WatchlistTable({
                                 {getAssetTypeLabel(asset.asset_type)}
                               </span>
                             </div>
-                            <div className="font-mono-code mt-0.5 text-[11px] text-[var(--text-muted)]">
-                              {asset.symbol}
+                            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                              <span className="font-mono-code">{asset.symbol}</span>
+                              {asset.industry_name ? (
+                                <span className="hidden max-w-[84px] truncate rounded bg-[var(--surface-muted)]/70 px-1 py-px text-[10px] text-[var(--text-secondary)] md:inline">
+                                  {asset.industry_name}
+                                </span>
+                              ) : null}
                             </div>
                           </Link>
                           {meta.tags.length > 0 ? (

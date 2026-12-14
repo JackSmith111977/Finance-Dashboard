@@ -1,6 +1,6 @@
 # 自选观测 — 数据结构与约束规范（Data Model）
 
-> **更新日期**：2026-12-11 ｜ **状态**：已冻结
+> **更新日期**：2026-12-14 ｜ **状态**：已冻结（含 `20261214_0003` 增量列）
 > **所属模块**：[自选观测总览](README.md) ｜ **适用目录**：`api/app/modules/{assets,market,watchlist}`
 
 ---
@@ -153,6 +153,7 @@
 | `target_buy_price` | `NUMERIC(20, 4)` | `NULL, CHECK (> 0)` | 目标买入/关注参考价（标的原始币种） |
 | `target_sell_price` | `NUMERIC(20, 4)` | `NULL, CHECK (> 0)` | 目标止盈/警戒参考价（标的原始币种） |
 | `alert_rules` | `JSONB` | `NOT NULL DEFAULT '[]'` | 扩展提醒规则数组 |
+| `price_levels` | `JSONB` | `NOT NULL DEFAULT '[]'` | 自定义水平支撑/压力参考线数组（`[{"id":"lvl_1","price":"1480.5000","label":"年线支撑","kind":"SUPPORT","color":"#10b981"}]`，单标最多 20 条，严格 `price > 0`） |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | 创建时间 |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | 更新时间 |
 

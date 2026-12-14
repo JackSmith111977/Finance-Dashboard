@@ -41,6 +41,7 @@ import {
   DEMO_METRIC_CATALOG,
   findAssetSeed,
   generateDemoDailyBars,
+  type PriceLevelItem,
   type TradeRecord,
   type UserAssetMeta,
 } from "../mock-data";
@@ -334,6 +335,30 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
     }
   };
 
+  const handleSavePriceLevels = async (nextLevels: PriceLevelItem[]) => {
+    setActionError(null);
+    if (!isLiveApi) {
+      updateDemoAssetMeta(assetId, { ...meta, price_levels: nextLevels });
+      return;
+    }
+    try {
+      await updateAssetMetaMutation.mutateAsync({
+        assetId,
+        body: {
+          price_levels: nextLevels.map((lvl) => ({
+            id: lvl.id,
+            price: lvl.price,
+            label: lvl.label,
+            kind: lvl.kind,
+            color: lvl.color,
+          })),
+        },
+      });
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.formatWithTrace() : "保存水平参考线失败");
+    }
+  };
+
   const handleSaveTrade = async (
     input: TradeRecordInput,
     editingId?: string,
@@ -390,10 +415,14 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
         seed={chartSeed}
         targetBuyPrice={meta.target_buy_price}
         targetSellPrice={meta.target_sell_price}
+        priceLevels={meta.price_levels ?? []}
         trades={assetTrades}
         isParentSyncing={
           resolved.freshness?.sync_status === "SYNCING" || (isLiveApi && detailQuery.isFetching)
         }
+        onUpdatePriceLevels={(nextLevels) => {
+          void handleSavePriceLevels(nextLevels);
+        }}
         onQuickAddTrade={handleQuickAddFromChart}
         onEditTrade={(record) => setTradeModal({ open: true, editing: record })}
         onDeleteTrade={(tradeId) => {

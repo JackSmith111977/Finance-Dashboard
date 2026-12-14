@@ -1,6 +1,6 @@
 # 自选观测 — API 接口契约（API Contract）
 
-> **更新日期**：2026-12-11 ｜ **状态**：已落地
+> **更新日期**：2026-12-14 ｜ **状态**：已落地
 > **所属模块**：[自选观测总览](README.md) ｜ **关联规范**：[data-model.md](data-model.md)、[calculations.md](calculations.md)、[data-sync.md](data-sync.md)
 
 ---
@@ -67,7 +67,7 @@
 
 ---
 
-## 二、 端点契约明细（6 组、24 个端点）
+## 二、 端点契约明细（6 组、26 个端点）
 
 ### 1. 标的搜索与详情（`assets`）
 
@@ -99,6 +99,14 @@
   - `period`：`1`（默认）/ `5` / `15` / `30` / `60`（分钟周期）
 - **响应结构**：`{ asset_id, range, period, prev_close, bars: IntradayBar[], freshness }`；每根 `IntradayBar` 含 `{ bar_time, open, high, low, close, volume, amount, avg_price }`。其中 `avg_price` 为 `period=1` 时按上游返回序列的累计 `amount / volume` 推导的 VWAP 均价黄线（指数置 `null`；`period>1` 聚合桶置 `null`）；`range=5D` 返回上游近 8~9 个交易日的完整分时序列，`prev_close` 取库内最新日线收盘价。分时缓存未命中时同步拉取，失败返回空序列 + `sync_status: "DEFERRED"` + `retry_after_sec = 60`。
 
+#### `GET /api/v1/market/heatmap/industries`
+- **用途**：获取全市场一级行业板块热力图汇总（优先同花顺 `stock_board_industry_summary_ths`，失败回退东财 `stock_board_industry_name_em`；盘中 60s / 盘后 6h 内存分级缓存）。
+- **响应结构**：`{ items: [{ board_name, change_pct, amount, up_count, down_count, lead_stock_name, lead_change_pct }], total, freshness }`。
+
+#### `GET /api/v1/market/heatmap/industries/{board_name}`
+- **用途**：按行业名称下钻获取板块内成分股实时热力图数据（内存分级缓存）。
+- **响应结构**：`{ board_name, items: [{ asset_id, symbol, name, close, change_pct, amount, total_market_cap, turnover_rate }], total, freshness }`。
+
 ---
 
 ### 3. 自选分组与观测元信息 CRUD（`watchlist`）
@@ -113,7 +121,7 @@
 | `POST /api/v1/watchlists/{watchlist_id}/items` | `{ asset_ids: string[] }` | `200 OK` 返回 `{ added_count, skipped_count }`（幂等去重）；新加入标的后台异步触发行情/估值补齐。 |
 | `DELETE /api/v1/watchlists/{watchlist_id}/items/{asset_id}` | 无 | `204 No Content` 仅解除分组关联，保留 `user_asset_meta`。 |
 | `PUT /api/v1/watchlists/{watchlist_id}/items/reorder` | `{ ordered_asset_ids: string[] }` | `200 OK` 批量重写组内 `sort_order`。 |
-| `PATCH /api/v1/assets/{asset_id}/meta` | `{ tags?, note?, target_buy_price?, target_sell_price?, alert_rules? }` | `200 OK` 对 `workspace.user_asset_meta` 执行局部 `UPSERT`（未加入自选也可写）；`tags` 为 `[{ label, color }]` 对象数组；显式传 `null` 清空对应目标价或备忘；校验目标价必须 `> 0`。 |
+| `PATCH /api/v1/assets/{asset_id}/meta` | `{ tags?, note?, target_buy_price?, target_sell_price?, alert_rules?, price_levels? }` | `200 OK` 对 `workspace.user_asset_meta` 执行局部 `UPSERT`（未加入自选也可写）；`tags` 为 `[{ label, color }]` 对象数组；`price_levels` 为自定义水平支撑/压力参考线数组（最多 20 条，强制 `price > 0`）；显式传 `null` 清空对应字段；校验目标价必须 `> 0`。 |
 
 ---
 
@@ -145,7 +153,7 @@
   - `sort_by` 支持 `sort_order`（默认组内手工排序）、基础行情列（如 `close`、`change_pct`、`pe_ttm`）或任意指标 ID；排序时 **`NULL` 值统一置底**。
   - `filters` 中引用无效/已下线指标时按未命中或 `422 INVALID_FILTER_OP` 校验处理（用户历史保存的 `alert_rules` 若遇下线指标则在结果中平滑标记 `status: "UNKNOWN_METRIC"`）。
 - **Response Body**：`{ items: WatchlistRow[], total, freshness }`，单条 `WatchlistRow`：
-  - `asset`：`{ asset_id, market, exchange, symbol, name, asset_type, currency, is_active }`
+  - `asset`：`{ asset_id, market, exchange, symbol, name, asset_type, industry_name, currency, is_active }`
   - `quote`：`{ trade_date, close, prev_close, change_pct, volume, amount, turnover_rate, pe_ttm, pb, ps_ttm, dividend_yield, total_market_cap }`
   - `meta`：`{ tags: [{ label, color }], note, target_buy_price, target_sell_price, alert_rules }`
   - `sparkline?`：当日分时走势缩略序列（`DecimalStr[]`，`include_intraday=true` 时返回；分时后台预热未完成时为 `null`，就绪后为数组）

@@ -14,17 +14,19 @@ interface TradeMarkerPopoverProps {
   assetType: AssetType;
   mode: ChartMode;
   adjust: AdjustMode;
-  position: { left: number; top: number };
+  position?: { left: number; top: number };
+  embedded?: boolean;
   defaultPrice: string;
   onMouseEnter?: () => void;
   onClose: () => void;
   onQuickAdd?: (presetDate: string, presetPrice: string) => void;
+  onAddPriceLevel?: (price: string) => void;
   onEditTrade?: (record: TradeRecord) => void;
   onDeleteTrade?: (tradeId: string) => void;
 }
 
 /**
- * 右键 K 线柱或点击 B/S 聚合徽章后，在交互点右侧展示的同柱买卖记录卡片（兼容无记录空态）。
+ * 右键 K 线柱或点击 B/S 聚合徽章后展示的同柱买卖记录与参考线快捷操作卡片。
  */
 export function TradeMarkerPopover({
   group,
@@ -32,10 +34,12 @@ export function TradeMarkerPopover({
   mode,
   adjust,
   position,
+  embedded = false,
   defaultPrice,
   onMouseEnter,
   onClose,
   onQuickAdd,
+  onAddPriceLevel,
   onEditTrade,
   onDeleteTrade,
 }: TradeMarkerPopoverProps) {
@@ -48,11 +52,13 @@ export function TradeMarkerPopover({
   return (
     <div
       style={{
-        left: position.left,
-        top: position.top,
+        ...(embedded || !position ? {} : { left: position.left, top: position.top }),
         boxShadow: "var(--shadow-floating)",
       }}
-      className="absolute z-30 w-[296px] max-w-[calc(100%-16px)] rounded-2xl border border-[var(--hairline)] bg-[var(--surface-elevated)]/96 p-3.5 text-xs backdrop-blur-md"
+      className={cn(
+        "rounded-2xl border border-[var(--hairline)] bg-[var(--surface-elevated)]/96 p-3 text-xs backdrop-blur-md",
+        embedded ? "w-full" : "absolute z-30 w-[296px] max-w-[calc(100%-16px)]",
+      )}
       onMouseDown={(e) => e.stopPropagation()}
       onMouseEnter={onMouseEnter}
       onContextMenu={(e) => e.stopPropagation()}
@@ -150,20 +156,28 @@ export function TradeMarkerPopover({
         </div>
       )}
 
-      {onQuickAdd ? (
-        <div className="mt-2.5 flex justify-end border-t border-[var(--hairline)] pt-2">
-          <button
-            type="button"
-            onClick={() => onQuickAdd(group.barDate, presetPrice)}
-            className="inline-flex items-center gap-1 rounded-lg bg-[var(--surface-muted)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--hairline)]"
-          >
-            <Plus className="h-3 w-3" />
-            <span>
-              {allTrades.length === 0
-                ? `在 ${group.barDate} 记一笔买卖`
-                : `在 ${group.barDate} 再记一笔`}
-            </span>
-          </button>
+      {onQuickAdd || onAddPriceLevel ? (
+        <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5 border-t border-[var(--hairline)] pt-2">
+          {onAddPriceLevel ? (
+            <button
+              type="button"
+              onClick={() => onAddPriceLevel(defaultPrice)}
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--hairline)] bg-[var(--surface)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              <Plus className="h-3 w-3" />
+              <span>加参考线 ({defaultPrice})</span>
+            </button>
+          ) : null}
+          {onQuickAdd ? (
+            <button
+              type="button"
+              onClick={() => onQuickAdd(group.barDate, presetPrice)}
+              className="inline-flex items-center gap-1 rounded-lg bg-[var(--surface-muted)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--hairline)]"
+            >
+              <Plus className="h-3 w-3" />
+              <span>{allTrades.length === 0 ? "记一笔买卖" : "再记一笔"}</span>
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>

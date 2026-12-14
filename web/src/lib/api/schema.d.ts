@@ -124,6 +124,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/market/heatmap/industries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取全市场一级行业板块热力图汇总
+         * @description 返回全市场行业板块涨跌幅、成交额、涨跌家数与领涨股（分级内存缓存）。
+         */
+        get: operations["api_get_industry_heatmap_api_v1_market_heatmap_industries_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/market/heatmap/industries/{board_name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取指定行业板块成分股下钻热力图
+         * @description 按行业名称下钻返回板块内成分股实时涨跌、成交额与市值。
+         */
+        get: operations["api_get_industry_constituents_heatmap_api_v1_market_heatmap_industries__board_name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/metrics/catalog": {
         parameters: {
             query?: never;
@@ -529,6 +569,8 @@ export interface components {
             name: string;
             /** Asset Type */
             asset_type: string;
+            /** Industry Name */
+            industry_name?: string | null;
             /**
              * Currency
              * @default CNY
@@ -582,6 +624,8 @@ export interface components {
             name: string;
             /** Asset Type */
             asset_type: string;
+            /** Industry Name */
+            industry_name?: string | null;
             /**
              * Currency
              * @default CNY
@@ -721,6 +765,99 @@ export interface components {
              * @description 健康检查响应生成时间（UTC）
              */
             timestamp: string;
+        };
+        /**
+         * IndustryConstituentsHeatmapResponse
+         * @description 指定行业板块成分股下钻热力图响应。
+         */
+        IndustryConstituentsHeatmapResponse: {
+            /** Board Name */
+            board_name: string;
+            /** Items */
+            items?: components["schemas"]["IndustryStockHeatmapItem"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            freshness: components["schemas"]["FreshnessMeta"];
+        };
+        /**
+         * IndustryHeatmapItem
+         * @description 全市场一级行业板块热力图节点。
+         */
+        IndustryHeatmapItem: {
+            /** Board Name */
+            board_name: string;
+            /**
+             * Change Pct
+             * Format: decimal
+             */
+            change_pct: string;
+            /**
+             * Amount
+             * Format: decimal
+             */
+            amount: string;
+            /**
+             * Up Count
+             * @default 0
+             */
+            up_count: number;
+            /**
+             * Down Count
+             * @default 0
+             */
+            down_count: number;
+            /** Lead Stock Name */
+            lead_stock_name?: string | null;
+            /** Lead Change Pct */
+            lead_change_pct?: string | null;
+        };
+        /**
+         * IndustryHeatmapResponse
+         * @description 全市场行业板块热力图响应。
+         */
+        IndustryHeatmapResponse: {
+            /** Items */
+            items?: components["schemas"]["IndustryHeatmapItem"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            freshness: components["schemas"]["FreshnessMeta"];
+        };
+        /**
+         * IndustryStockHeatmapItem
+         * @description 行业下钻个股热力图节点。
+         */
+        IndustryStockHeatmapItem: {
+            /** Asset Id */
+            asset_id: string;
+            /** Symbol */
+            symbol: string;
+            /** Name */
+            name: string;
+            /**
+             * Close
+             * Format: decimal
+             */
+            close: string;
+            /**
+             * Change Pct
+             * Format: decimal
+             */
+            change_pct: string;
+            /**
+             * Amount
+             * Format: decimal
+             */
+            amount: string;
+            /** Total Market Cap */
+            total_market_cap?: string | null;
+            /** Turnover Rate */
+            turnover_rate?: string | null;
         };
         /**
          * IntradayBarItem
@@ -918,6 +1055,61 @@ export interface components {
             value?: string | null;
             /** Zone */
             zone?: string | null;
+        };
+        /**
+         * PriceLevelDTO
+         * @description 用户自定义水平支撑/压力参考线结构。
+         */
+        PriceLevelDTO: {
+            /** Id */
+            id: string;
+            /**
+             * Price
+             * Format: decimal
+             */
+            price: string;
+            /**
+             * Label
+             * @default
+             */
+            label: string;
+            /**
+             * Kind
+             * @default CUSTOM
+             * @enum {string}
+             */
+            kind: "SUPPORT" | "RESISTANCE" | "CUSTOM";
+            /**
+             * Color
+             * @default #3b82f6
+             */
+            color: string;
+        };
+        /**
+         * PriceLevelInputDTO
+         * @description 自定义水平支撑/压力参考线写入模型（强制正价位校验）。
+         */
+        PriceLevelInputDTO: {
+            /** Id */
+            id?: string | null;
+            /** Price */
+            price: number | string;
+            /**
+             * Label
+             * @default
+             */
+            label: string;
+            /**
+             * Kind
+             * @default CUSTOM
+             * @enum {string}
+             */
+            kind: "SUPPORT" | "RESISTANCE" | "CUSTOM";
+            /**
+             * Color
+             * @default #3b82f6
+             */
+            color: string;
         };
         /**
          * ScheduledJobDTO
@@ -1245,10 +1437,12 @@ export interface components {
             alert_rules?: {
                 [key: string]: unknown;
             }[];
+            /** Price Levels */
+            price_levels?: components["schemas"]["PriceLevelDTO"][];
         };
         /**
          * UserAssetMetaUpdateRequest
-         * @description 局部更新单只标的标签、备忘、目标价及预警规则（显式传 null 即清空）。
+         * @description 局部更新单只标的标签、备忘、目标价、预警规则及水平参考线（显式传 null 即清空）。
          */
         UserAssetMetaUpdateRequest: {
             /** Tags */
@@ -1263,6 +1457,8 @@ export interface components {
             alert_rules?: {
                 [key: string]: unknown;
             }[] | null;
+            /** Price Levels */
+            price_levels?: components["schemas"]["PriceLevelInputDTO"][] | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -1659,6 +1855,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssetIntradayResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_get_industry_heatmap_api_v1_market_heatmap_industries_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IndustryHeatmapResponse"];
+                };
+            };
+        };
+    };
+    api_get_industry_constituents_heatmap_api_v1_market_heatmap_industries__board_name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                board_name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IndustryConstituentsHeatmapResponse"];
                 };
             };
             /** @description Validation Error */

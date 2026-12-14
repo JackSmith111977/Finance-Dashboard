@@ -300,12 +300,35 @@ def test_watchlist_crud_meta_upsert_and_unified_query() -> None:
             app,
             "PATCH",
             "/api/v1/assets/600519.SSE/meta",
-            json_body={"note": None, "target_buy_price": None},
+            json_body={
+                "note": None,
+                "target_buy_price": None,
+                "price_levels": [
+                    {
+                        "id": "sup_1",
+                        "price": "1480.50",
+                        "label": "年线支撑",
+                        "kind": "SUPPORT",
+                        "color": "#22c55e",
+                    }
+                ],
+            },
         )
         assert clear_meta.status_code == 200
         assert clear_meta.json()["note"] is None
         assert clear_meta.json()["target_buy_price"] is None
         assert clear_meta.json()["target_sell_price"] == "1550.0000"
+        assert len(clear_meta.json()["price_levels"]) == 1
+        assert clear_meta.json()["price_levels"][0]["price"] == "1480.5000"
+        assert clear_meta.json()["price_levels"][0]["kind"] == "SUPPORT"
+
+        bad_level = asgi_request(
+            app,
+            "PATCH",
+            "/api/v1/assets/600519.SSE/meta",
+            json_body={"price_levels": [{"price": "-10", "label": "非法负价", "kind": "CUSTOM"}]},
+        )
+        assert bad_level.status_code == 422
 
         del_group = asgi_request(app, "DELETE", f"/api/v1/watchlists/{second_id}")
         assert del_group.status_code == 204

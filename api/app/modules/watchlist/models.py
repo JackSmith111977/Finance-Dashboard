@@ -162,6 +162,12 @@ class UserAssetMeta(Base):
         default=list,
         server_default=text("'[]'::jsonb"),
     )
+    price_levels: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

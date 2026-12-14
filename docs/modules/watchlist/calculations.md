@@ -1,6 +1,6 @@
 # 自选观测 — 衍生计算与可插拔指标规范（Calculations）
 
-> **更新日期**：2026-12-08 ｜ **状态**：已冻结
+> **更新日期**：2026-12-14 ｜ **状态**：已冻结
 > **所属模块**：[自选观测总览](README.md) ｜ **依赖表**：[data-model.md](data-model.md)
 
 ---
@@ -47,6 +47,8 @@
 | `ret_ytd` | 今年以来累计涨跌幅 | 基准取上一年最后一个交易日收盘价；当年新上市标的返回 `NULL` |
 | `ret_1y` | 近 1 年累计涨跌幅 | 按**自然日回溯 1 年**取最近有效交易日作基准；历史不足返回 `NULL` |
 | `pos_52w` | $\frac{C_{\text{qfq}}(t_0) - \text{low\_52w}}{\text{high\_52w} - \text{low\_52w}}$ | 基于近 1 年自然日窗口前复权最高/最低价；分母为 0 返回 `NULL` |
+| `drawdown_52w_high` | $\frac{C_{\text{qfq}}(t_0)}{\text{high\_52w}} - 1$ | 相对近 250 日前复权最高价的回撤幅度，恒 $\le 0$；无有效高点返回 `NULL` |
+| `amplitude_1d` | $\frac{\text{high}(t_0) - \text{low}(t_0)}{\text{prev\_close}(t_0)}$ | 最新交易日当日振幅（非负比值）；缺失 `prev_close` 时回退前一日收盘价 |
 | `mdd_1y` | $\min_{t} \left(\frac{C_{\text{hfq}}(t)}{\max_{s \le t} C_{\text{hfq}}(s)} - 1\right)$ | 近 1 年自然日窗口内计算，输出小于等于 0；样本不足 2 天返回 `NULL` |
 
 ---

@@ -76,6 +76,49 @@ def compute_ret_ytd(ctx: MetricContext) -> MetricValueItem:
     return MetricValueItem(value=_quantize_ratio((bars[-1].close - base_close) / base_close))
 
 
+def compute_amplitude_1d(ctx: MetricContext) -> MetricValueItem:
+    """计算最新交易日当日振幅。
+
+    1. 口径：`(high - low) / prev_close`，当 `prev_close` 缺失时回退前一日收盘价，返回非负小数比例。
+    2. 边界：缺失最高/最低价或基准前收 <= 0 时返回 None。
+    3. 适用类型：STOCK / ETF / INDEX。
+    """
+    bars = ctx.quotes_asc
+    if not bars:
+        return MetricValueItem(value=None)
+    latest = bars[-1]
+    if latest.high is None or latest.low is None:
+        return MetricValueItem(value=None)
+    base_close = latest.pre_close
+    if (base_close is None or base_close <= ZERO) and len(bars) >= 2:
+        base_close = bars[-2].close
+    if base_close is None or base_close <= ZERO:
+        return MetricValueItem(value=None)
+    amp = (latest.high - latest.low) / base_close
+    if amp < ZERO:
+        amp = ZERO
+    return MetricValueItem(value=_quantize_ratio(amp))
+
+
+def compute_drawdown_52w_high(ctx: MetricContext) -> MetricValueItem:
+    """计算当前价格相对近 52 周（250 个交易日）最高价的回撤幅度。
+
+    1. 口径：基于前复权近 250 日窗口，`(close - high_52w) / high_52w`，恒 <= 0。
+    2. 边界：窗口为空或期间最高价 <= 0 时返回 None。
+    3. 适用类型：STOCK / ETF / INDEX。
+    """
+    window = ctx.qfq_bars[-250:]
+    if not window:
+        return MetricValueItem(value=None)
+    high_max = max((b.high if b.high is not None else b.close) for b in window)
+    if high_max <= ZERO:
+        return MetricValueItem(value=None)
+    dd = (window[-1].close - high_max) / high_max
+    if dd > ZERO:
+        dd = ZERO
+    return MetricValueItem(value=_quantize_ratio(dd))
+
+
 def compute_pos_52w(ctx: MetricContext) -> MetricValueItem:
     """计算近 52 周（250 个交易日）价格所处相对分位位置。
 
@@ -306,6 +349,26 @@ def build_builtin_metric_definitions() -> list[MetricDefinition]:
             applicable_types=ALL_ASSET_TYPES,
             compute=compute_pos_52w,
             default_visible=True,
+        ),
+        MetricDefinition(
+            id="amplitude_1d",
+            name="当日振幅",
+            category="TECHNICAL",
+            value_type="PERCENT",
+            required_days=2,
+            applicable_types=ALL_ASSET_TYPES,
+            compute=compute_amplitude_1d,
+            default_visible=False,
+        ),
+        MetricDefinition(
+            id="drawdown_52w_high",
+            name="距52周高点回撤",
+            category="RISK",
+            value_type="PERCENT",
+            required_days=250,
+            applicable_types=ALL_ASSET_TYPES,
+            compute=compute_drawdown_52w_high,
+            default_visible=False,
         ),
         MetricDefinition(
             id="mdd_1y",

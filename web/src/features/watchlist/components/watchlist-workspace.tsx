@@ -45,6 +45,7 @@ import {
   type TypeFilter,
   WatchlistFilterBar,
 } from "./watchlist/watchlist-filter-bar";
+import { WatchlistHeatmap } from "./watchlist/watchlist-heatmap";
 import { WatchlistTable } from "./watchlist/watchlist-table";
 import { WatchlistToolbar } from "./watchlist/watchlist-toolbar";
 
@@ -105,6 +106,7 @@ export function WatchlistWorkspace() {
   const [actionError, setActionError] = useState<string | null>(null);
 
   const [filterOpen, setFilterOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<"table" | "heatmap">("table");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("ALL");
   const [onlyAlerts, setOnlyAlerts] = useState(false);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
@@ -437,6 +439,8 @@ export function WatchlistWorkspace() {
           enabledPriorityMap={enabledPriorityMap}
           asOfDate={adaptedLiveResult?.freshness.as_of ?? null}
           isRefreshing={isWatchlistFetching}
+          viewMode={viewMode}
+          onChangeViewMode={setViewMode}
           onSelectGroup={(gid) => {
             if (isLiveApi) setLiveActiveGroupId(gid);
             else setDemoActiveGroupId(gid);
@@ -519,24 +523,34 @@ export function WatchlistWorkspace() {
           />
         ) : null}
 
-        <WatchlistTable
-          rows={filteredRows}
-          fittedColumns={fittedColumns}
-          enabledColumnsCount={orderedEnabledColumns.length}
-          sortBy={sortBy}
-          sortOrder={sortOrder}
-          activeGroupId={resolvedActiveGroupId}
-          alertPopover={alertPopover}
-          isLoading={isWatchlistColdLoading}
-          isFetching={isWatchlistFetching}
-          isSyncing={isWatchlistSyncing}
-          onToggleSort={toggleSort}
-          onToggleAlertPopover={setAlertPopover}
-          onOpenMetaDrawer={setDrawerAssetId}
-          onRemoveAsset={(assetId) => {
-            void handleRemoveAsset(assetId);
-          }}
-        />
+        {viewMode === "heatmap" ? (
+          <WatchlistHeatmap
+            rows={filteredRows}
+            groups={groups}
+            activeGroupId={resolvedActiveGroupId}
+            isLoading={isWatchlistColdLoading}
+            onSelectAsset={(assetId) => router.push(`/asset/${encodeURIComponent(assetId)}`)}
+          />
+        ) : (
+          <WatchlistTable
+            rows={filteredRows}
+            fittedColumns={fittedColumns}
+            enabledColumnsCount={orderedEnabledColumns.length}
+            sortBy={sortBy}
+            sortOrder={sortOrder}
+            activeGroupId={resolvedActiveGroupId}
+            alertPopover={alertPopover}
+            isLoading={isWatchlistColdLoading}
+            isFetching={isWatchlistFetching}
+            isSyncing={isWatchlistSyncing}
+            onToggleSort={toggleSort}
+            onToggleAlertPopover={setAlertPopover}
+            onOpenMetaDrawer={setDrawerAssetId}
+            onRemoveAsset={(assetId) => {
+              void handleRemoveAsset(assetId);
+            }}
+          />
+        )}
       </section>
 
       {alertPopover && alertPopoverRow ? (

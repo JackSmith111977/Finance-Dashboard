@@ -398,6 +398,7 @@ def upsert_user_asset_meta(
             asset_id=asset_id,
             tags=[],
             alert_rules=[],
+            price_levels=[],
         )
         db.add(meta)
 
@@ -411,6 +412,23 @@ def upsert_user_asset_meta(
         meta.target_sell_price = payload.target_sell_price
     if "alert_rules" in fields:
         meta.alert_rules = list(payload.alert_rules) if payload.alert_rules is not None else []
+    if "price_levels" in fields:
+        if payload.price_levels is None:
+            meta.price_levels = []
+        else:
+            serialized_levels: list[dict[str, str]] = []
+            for idx, lvl in enumerate(payload.price_levels):
+                lvl_id = (lvl.id or "").strip() or f"lvl_{idx + 1}"
+                serialized_levels.append(
+                    {
+                        "id": lvl_id[:64],
+                        "price": f"{lvl.price:.4f}",
+                        "label": lvl.label.strip()[:32],
+                        "kind": lvl.kind,
+                        "color": lvl.color.strip()[:32] or "#3b82f6",
+                    }
+                )
+            meta.price_levels = serialized_levels
 
     db.commit()
     db.refresh(meta)

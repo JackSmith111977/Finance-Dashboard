@@ -65,12 +65,23 @@ export interface AssetTag {
   color: string;
 }
 
+export type PriceLevelKind = "SUPPORT" | "RESISTANCE" | "CUSTOM";
+
+export interface PriceLevelItem {
+  id: string;
+  price: string;
+  label: string;
+  kind: PriceLevelKind;
+  color: string;
+}
+
 export interface UserAssetMeta {
   tags: AssetTag[];
   note: string | null;
   target_buy_price: string | null;
   target_sell_price: string | null;
   alert_rules: AlertRule[];
+  price_levels?: PriceLevelItem[];
 }
 
 export interface MetricValueItem {
@@ -151,6 +162,7 @@ export interface KlineBar {
   change_pct: number;
   volume: number;
   amount: number;
+  turnover_rate?: number | null;
 }
 
 export interface IntradayBar {

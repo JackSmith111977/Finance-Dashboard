@@ -39,6 +39,7 @@ class AssetSummaryDTO(BaseModel):
     symbol: str
     name: str
     asset_type: str
+    industry_name: str | None = None
     currency: str = "CNY"
     is_active: bool = True
 
@@ -78,6 +79,16 @@ class AlertRuleItemDTO(BaseModel):
     label: str | None = None
 
 
+class PriceLevelDTO(BaseModel):
+    """用户自定义水平支撑/压力参考线结构。"""
+
+    id: str = Field(..., min_length=1, max_length=64)
+    price: DecimalStr
+    label: str = Field(default="", max_length=32)
+    kind: Literal["SUPPORT", "RESISTANCE", "CUSTOM"] = "CUSTOM"
+    color: str = Field(default="#3b82f6", min_length=1, max_length=32)
+
+
 class UserAssetMetaDTO(BaseModel):
     """用户观测元数据只读视图模型。"""
 
@@ -86,6 +97,7 @@ class UserAssetMetaDTO(BaseModel):
     target_buy_price: DecimalStr | None = None
     target_sell_price: DecimalStr | None = None
     alert_rules: list[dict[str, Any]] = Field(default_factory=list)
+    price_levels: list[PriceLevelDTO] = Field(default_factory=list)
 
 
 class MetricValueDTO(BaseModel):
@@ -116,6 +128,7 @@ def asset_orm_to_summary(asset: Asset) -> AssetSummaryDTO:
         symbol=asset.symbol,
         name=asset.name,
         asset_type=asset.asset_type,
+        industry_name=asset.industry_name,
         currency=asset.currency,
         is_active=asset.is_active,
     )
@@ -453,12 +466,34 @@ def user_meta_orm_to_dto(meta: UserAssetMeta | None) -> UserAssetMetaDTO:
         for item in (meta.tags or [])
         if isinstance(item, dict) and item.get("label")
     ]
+    price_levels: list[PriceLevelDTO] = []
+    for raw_lvl in meta.price_levels or []:
+        if not isinstance(raw_lvl, dict):
+            continue
+        parsed_price = to_decimal(raw_lvl.get("price"))
+        if parsed_price is None or parsed_price <= ZERO:
+            continue
+        raw_kind = str(raw_lvl.get("kind", "CUSTOM")).upper()
+        kind: Literal["SUPPORT", "RESISTANCE", "CUSTOM"] = (
+            raw_kind if raw_kind in ("SUPPORT", "RESISTANCE", "CUSTOM") else "CUSTOM"
+        )
+        lvl_id = str(raw_lvl.get("id") or f"lvl_{len(price_levels) + 1}")
+        price_levels.append(
+            PriceLevelDTO(
+                id=lvl_id[:64],
+                price=parsed_price.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP),
+                label=str(raw_lvl.get("label", ""))[:32],
+                kind=kind,
+                color=str(raw_lvl.get("color", "#3b82f6"))[:32],
+            )
+        )
     return UserAssetMetaDTO(
         tags=tags,
         note=meta.note,
         target_buy_price=meta.target_buy_price,
         target_sell_price=meta.target_sell_price,
         alert_rules=list(meta.alert_rules or []),
+        price_levels=price_levels,
     )
 
 

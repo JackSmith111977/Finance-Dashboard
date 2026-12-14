@@ -19,6 +19,8 @@ import {
   fetchAssetKlineApi,
   fetchAssetTradesApi,
   fetchHealth,
+  fetchIndustryConstituentsHeatmapApi,
+  fetchIndustryHeatmapApi,
   fetchMarketOverviewApi,
   fetchMetricsCatalogApi,
   fetchSyncLogsApi,
@@ -44,6 +46,8 @@ export const watchlistQueryKeys = {
   watchlists: ["watchlists"] as const,
   watchlistQuery: (req: WatchlistQueryRequest) => ["watchlist-query", req] as const,
   marketOverview: (assetIds?: string[]) => ["market-overview", assetIds ?? []] as const,
+  industryHeatmap: ["market-industry-heatmap"] as const,
+  industryConstituents: (boardName: string) => ["market-industry-constituents", boardName] as const,
   metricsCatalog: (assetType?: string) => ["metrics-catalog", assetType ?? "ALL"] as const,
   assetSearch: (q: string, assetTypes?: string) =>
     ["asset-search", q, assetTypes ?? "ALL"] as const,
@@ -137,6 +141,30 @@ export function useMarketOverviewQuery(
       }
       return options.refetchInterval ?? false;
     },
+  });
+}
+
+export function useIndustryHeatmapQuery(enabled: boolean) {
+  const cachePolicy = getCacheStaleTimes();
+  return useQuery({
+    queryKey: watchlistQueryKeys.industryHeatmap,
+    queryFn: fetchIndustryHeatmapApi,
+    enabled,
+    staleTime: cachePolicy.intraday,
+    gcTime: cachePolicy.gcTime,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useIndustryConstituentsHeatmapQuery(boardName: string | null, enabled: boolean) {
+  const cachePolicy = getCacheStaleTimes();
+  return useQuery({
+    queryKey: watchlistQueryKeys.industryConstituents(boardName ?? ""),
+    queryFn: () => fetchIndustryConstituentsHeatmapApi(boardName ?? ""),
+    enabled: enabled && Boolean(boardName),
+    staleTime: cachePolicy.intraday,
+    gcTime: cachePolicy.gcTime,
+    refetchOnWindowFocus: false,
   });
 }
 

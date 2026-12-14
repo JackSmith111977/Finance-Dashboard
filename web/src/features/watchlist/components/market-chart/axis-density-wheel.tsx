@@ -75,7 +75,7 @@ export function AxisDensityWheel({
       const diff = nextCoord - prevCoord;
       prevCoord = nextCoord;
       if (diff !== 0) {
-        onDeltaRef.current(diff * 2.2);
+        onDeltaRef.current(diff * 0.85);
       }
     };
 
@@ -129,8 +129,8 @@ export function AxisDensityWheel({
         className={cn(
           "relative shrink-0 rounded-full border border-[var(--hairline)] bg-[var(--surface-muted)] shadow-inner transition-colors hover:border-[var(--border)]",
           isVertical
-            ? cn("h-36 w-5", dragging ? "cursor-grabbing" : "cursor-ns-resize")
-            : cn("h-5 w-44", dragging ? "cursor-grabbing" : "cursor-ew-resize"),
+            ? cn("h-60 w-5", dragging ? "cursor-grabbing" : "cursor-ns-resize")
+            : cn("h-5 w-72 sm:w-96", dragging ? "cursor-grabbing" : "cursor-ew-resize"),
         )}
       >
         <div

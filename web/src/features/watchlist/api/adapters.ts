@@ -22,6 +22,8 @@ import type {
   MarketOverviewData,
   MetricCatalogItem,
   MetricValueItem,
+  PriceLevelItem,
+  PriceLevelKind,
   ReportTemplate,
   TradeRecord,
   TriggeredAlertItem,
@@ -115,7 +117,7 @@ export function adaptAssetSummary(
     pinyin: "",
     asset_type: normalizeAssetType(dto.asset_type),
     report_template: normalizeReportTemplate(extra?.report_template),
-    industry_name: extra?.industry_name ?? null,
+    industry_name: extra?.industry_name ?? dto.industry_name ?? null,
     currency: normalizeCurrency(dto.currency),
     list_date: extra?.list_date ?? null,
     is_active: dto.is_active ?? true,
@@ -169,6 +171,7 @@ export function adaptUserAssetMeta(dto: UserAssetMetaDTO | null | undefined): Us
       target_buy_price: null,
       target_sell_price: null,
       alert_rules: [],
+      price_levels: [],
     };
   }
   const rules: AlertRule[] = (dto.alert_rules ?? []).map((raw, idx) => ({
@@ -180,12 +183,26 @@ export function adaptUserAssetMeta(dto: UserAssetMetaDTO | null | undefined): Us
     label: String(raw.label ?? raw.metric ?? "指标提醒"),
   }));
 
+  const priceLevels: PriceLevelItem[] = (dto.price_levels ?? []).map((lvl, idx) => {
+    const rawKind = String(lvl.kind ?? "CUSTOM").toUpperCase();
+    const kind: PriceLevelKind =
+      rawKind === "SUPPORT" || rawKind === "RESISTANCE" ? rawKind : "CUSTOM";
+    return {
+      id: lvl.id || `lvl_${idx + 1}`,
+      price: lvl.price,
+      label: lvl.label ?? "",
+      kind,
+      color: lvl.color ?? "#3b82f6",
+    };
+  });
+
   return {
     tags: (dto.tags ?? []).map((t) => ({ label: t.label, color: t.color ?? "#3b82f6" })),
     note: dto.note ?? null,
     target_buy_price: dto.target_buy_price ?? null,
     target_sell_price: dto.target_sell_price ?? null,
     alert_rules: rules,
+    price_levels: priceLevels,
   };
 }
 
@@ -305,6 +322,7 @@ export function adaptKlineBars(resp: AssetKlineResponse): KlineBar[] {
       change_pct: b.change_pct ? Number(b.change_pct) : 0,
       volume: b.volume ? Number(b.volume) : 0,
       amount: b.amount ? Number(b.amount) : 0,
+      turnover_rate: b.turnover_rate ? Number(b.turnover_rate) : null,
     };
   });
 }

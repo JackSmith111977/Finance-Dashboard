@@ -1,4 +1,7 @@
 import type { AssetType, DailyQuoteSnapshot } from "../../mock-data";
+import { calcMA } from "./technical-indicators";
+
+export { calcMA };
 
 // 使用索引对应演示序列，组件内直接接收完整的 seed fields（由调用方传入）
 export interface ChartAssetSeedInput {
@@ -20,8 +23,34 @@ export interface ChartAssetSeedInput {
   baseMetrics: Record<string, { value: string | null }>;
 }
 
-export type ChartMode = "intraday_1d" | "intraday_5d" | "1D" | "1W" | "1M";
+export type ChartMode = "intraday_1d" | "intraday_5d" | "15m" | "30m" | "60m" | "1D" | "1W" | "1M";
 export type AdjustMode = "qfq" | "hfq" | "none";
+export type ScaleMode = "linear" | "log";
+export type SubpaneIndicator = "NONE" | "MACD" | "RSI" | "KDJ" | "TURNOVER";
+
+export interface CompareOverlayItem {
+  assetId: string;
+  name: string;
+  symbol: string;
+  color: string;
+  /** 与当前主图可见窗口逐 bar 对齐的归一化涨跌幅（相对窗口起点），缺失为 null。 */
+  pctValues: Array<number | null>;
+}
+
+export function isIntradayLineMode(mode: ChartMode): boolean {
+  return mode === "intraday_1d" || mode === "intraday_5d";
+}
+
+export function isMinuteKlineMode(mode: ChartMode): boolean {
+  return mode === "15m" || mode === "30m" || mode === "60m";
+}
+
+export function getMinutePeriodFromMode(mode: ChartMode): 1 | 15 | 30 | 60 {
+  if (mode === "15m") return 15;
+  if (mode === "30m") return 30;
+  if (mode === "60m") return 60;
+  return 1;
+}
 
 export interface KlineCursorInspection {
   yHigh: number;
@@ -41,6 +70,7 @@ export interface KlineCursorInspection {
 export const CHART_GEOMETRY = {
   svgW: 900,
   svgH: 380,
+  svgHNoVol: 288,
   padL: 14,
   padR: 72,
   plotW: 900 - 14 - 72,
@@ -58,18 +88,11 @@ export function getDefaultVisibleBarsForMode(mode: ChartMode): number {
       return 121;
     case "intraday_5d":
       return 240;
+    case "15m":
+    case "30m":
+    case "60m":
+      return 48;
     default:
       return 65;
   }
-}
-
-export function calcMA(closes: number[], period: number): Array<number | null> {
-  return closes.map((_, idx) => {
-    if (idx + 1 < period) return null;
-    let sum = 0;
-    for (let j = idx - period + 1; j <= idx; j += 1) {
-      sum += closes[j];
-    }
-    return sum / period;
-  });
 }
