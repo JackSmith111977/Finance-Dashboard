@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Query
 
 from app.core.database import DbSession
+from app.modules.market.boards import get_board_intraday, get_board_kline
 from app.modules.market.heatmap import (
     IndustryConstituentsHeatmapResponse,
     IndustryHeatmapResponse,
@@ -108,3 +109,31 @@ def api_get_industry_heatmap() -> IndustryHeatmapResponse:
 def api_get_industry_constituents_heatmap(board_name: str) -> IndustryConstituentsHeatmapResponse:
     """按行业名称下钻返回板块内成分股实时涨跌、成交额与市值。"""
     return get_industry_constituents_heatmap(board_name)
+
+
+@router.get(
+    "/boards/{board_name}/kline",
+    response_model=AssetKlineResponse,
+    summary="获取行业板块日/周/月 K 线序列（供跨品种板块对比叠加）",
+)
+def api_get_board_kline(
+    board_name: str,
+    period: Literal["1D", "1W", "1M"] = Query(default="1D", description="板块 K 线周期"),
+) -> AssetKlineResponse:
+    """返回指定行业板块的历史日/周/月 K 线与涨跌幅序列。"""
+    return get_board_kline(board_name, period=period)
+
+
+@router.get(
+    "/boards/{board_name}/intraday",
+    response_model=AssetIntradayResponse,
+    summary="获取行业板块 1D/5D 分钟分时序列（供分时跨品种对比叠加）",
+)
+def api_get_board_intraday(
+    board_name: str,
+    range_mode: Literal["1D", "5D"] = Query(
+        default="1D", alias="range", description="板块分时区间（1D / 5D）"
+    ),
+) -> AssetIntradayResponse:
+    """返回指定行业板块的分钟分时走势与昨日收盘基线。"""
+    return get_board_intraday(board_name, range_mode=range_mode)

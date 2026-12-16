@@ -30,11 +30,17 @@ export type SubpaneIndicator = "NONE" | "MACD" | "RSI" | "KDJ" | "TURNOVER";
 
 export interface CompareOverlayItem {
   assetId: string;
+  kind: "asset" | "board";
   name: string;
   symbol: string;
   color: string;
-  /** 与当前主图可见窗口逐 bar 对齐的归一化涨跌幅（相对窗口起点），缺失为 null。 */
+  /** 与当前主图可见窗口逐 bar 对齐的归一化涨跌幅（相对基线），缺失为 null。 */
   pctValues: Array<number | null>;
+  /** 窗口内与主标的涨跌幅序列的皮尔逊相关系数 r（样本不足时为 null）。 */
+  correlation: number | null;
+  /** 对比序列末点涨跌幅。 */
+  latestPct: number | null;
+  isLoading?: boolean;
 }
 
 export function isIntradayLineMode(mode: ChartMode): boolean {
@@ -85,9 +91,9 @@ export const CHART_GEOMETRY = {
 export function getDefaultVisibleBarsForMode(mode: ChartMode): number {
   switch (mode) {
     case "intraday_1d":
-      return 121;
+      return 242;
     case "intraday_5d":
-      return 240;
+      return 1210;
     case "15m":
     case "30m":
     case "60m":

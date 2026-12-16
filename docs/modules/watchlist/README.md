@@ -1,6 +1,6 @@
 # 自选观测模块（Watchlist Monitoring）
 
-> **更新日期**：2026-12-14 ｜ **适用后端模块**：`api/app/modules/{assets,market,sync,watchlist}`
+> **更新日期**：2026-12-16 ｜ **适用后端模块**：`api/app/modules/{assets,market,sync,watchlist}`
 > **核心边界**：客观金融数据归 `market` Schema（可重建），个人主观观测与买卖流水归 `workspace` Schema（重点备份）；同一标的多分组共享唯一观测元信息源（`workspace.user_asset_meta`）与买卖记录（`workspace.trade_records`）。
 
 ---
@@ -14,7 +14,7 @@
 | [data-sync.md](data-sync.md) | **已落地** | `akshare 1.20.76` 通道映射（含腾讯批量实时快照、全市场涨平跌与两市成交额）、4 类同步触发与 Singleflight 双池、前后端 4 级缓存、三层并发模型、异常分流/熔断/三级回退与 [同步韧性架构图](diagrams/watchlist-sync-resilience.drawio) |
 | [api-contract.md](api-contract.md) | **已落地** | 6 组 23 个端点：大盘全市场概览与分时 K 线、分页搜索、分组 CRUD、动态聚合列表、条件选股、手动同步与日志查询、买卖记录 CRUD |
 | [ui-spec.md](ui-spec.md) | **已落地** | `/watchlist`、`/asset/[assetId]` 与 `/data-ops` 拓扑、全市场虚拟列表搜索、加载反馈动效、双轴无级 K 线、右键查买卖与图例交互 |
-| [v0.1.x-enhancement-plan.md](v0.1.x-enhancement-plan.md) | **`v0.1.1` 已落地** | `v0.1.1`~`v0.1.4` 看盘增强路线图（副图/三态区间统计/对数坐标/对比叠加/自选与全市场行业热力图/盘口快照/ETF 成分穿透/左右分屏联动） |
+| [v0.1.x-enhancement-plan.md](v0.1.x-enhancement-plan.md) | **`v0.1.2` 已落地** | `v0.1.1`~`v0.1.4` 看盘增强路线图（副图/三态区间统计/对数坐标/对比叠加/自选与全市场行业热力图/盘口快照/跨品种分时对比/ETF 成分穿透/左右分屏联动） |
 
 ---
 
@@ -33,6 +33,6 @@
 - [x] **买卖记录价格与日期约束（前后端统一未复权口径）**：已按**方案 1（软校验二次确认 + 极端偏离硬拦截 + 选日期未复权 `[low, high]` 参考区间与开/收/均价快捷填入）**完成前后端三层校验落地。
 - [x] **Slice 1 后端实现（`api/`）**：完成 7 表 SQLAlchemy 模型与 Alembic 迁移、`.jsonl` 结构化日志中间件、`AKShare 1.20.76` 多通道同步与域名熔断、`APScheduler` 调度器、`MetricRegistry` 引擎及 6 组 23 个 REST 端点。
 - [x] **Slice 1 全栈联调与体验优化**：完成前端 TanStack Query 全量 REST 接入与 4 级分层缓存、Studio Minimal 加载动效与路由切换状态重置、`/data-ops` 任务与日志观测、全市场虚拟列表无限滚动检索、全市场涨平跌/两市成交额真实快照及除权安全昨收/涨跌幅推导回填。
-- [ ] **Slice 1 验收与归档**：用户实盘最终验收通过后提交工作区改动并打 `v0.1.0` Annotated Tag。
+- [x] **Slice 1 验收与归档**：已完成 `v0.1.0` 归档及 `v0.1.1`、`v0.1.2` 看盘专业化增强交付。
 - [ ] **Slice 2 财报分析模块**：落地 `financial_statements`、`financial_metrics`、单季/TTM 引擎与标的详情页「财报分析」Tab。
 - [ ] **全局设置与交易日历专题**：后续专题讨论并建表 `workspace.app_settings`（持久化外观偏好/大盘 5 槽位/表格列顺序）与 `market.trading_calendars`。

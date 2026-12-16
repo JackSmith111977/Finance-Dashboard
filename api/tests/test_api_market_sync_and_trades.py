@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from urllib.parse import quote
 
 from app.core.resilience import UpstreamError, breaker_registry
 from app.modules.assets.models import Asset, SyncState
@@ -618,7 +619,14 @@ def test_market_overview_snapshot_and_watchlist_missing_change_pct_fallback() ->
         ov = asgi_request(app, "GET", "/api/v1/market/overview")
         assert ov.status_code == 200
         ov_data = ov.json()
-        assert ov_data["breadth"] == {"up_count": 4362, "flat_count": 113, "down_count": 747}
+        assert ov_data["breadth"] == {
+            "up_count": 4362,
+            "flat_count": 113,
+            "down_count": 747,
+            "limit_up_count": 0,
+            "limit_down_count": 0,
+            "activity_pct": None,
+        }
         assert Decimal(ov_data["total_amount"]) == Decimal("1667275900000.0000")
         assert ov_data["indices"][0]["quote"]["prev_close"] == "3635.0700"
         assert ov_data["indices"][0]["quote"]["change_pct"] == "0.004853"
@@ -956,5 +964,251 @@ def test_batch_spot_cache_provides_today_prices_without_intraday_bars() -> None:
         assert wq_data["items"][0]["sparkline"] == []
     finally:
         market_service.clear_kline_cache()
+        intraday_cache.clear()
+        db.close()
+
+
+def test_v012_overview_delta_realtime_snapshot_peers_and_boards_offline() -> None:
+    """校验 v0.1.2 大盘昨日成交额放缩量对比、涨跌停/活跃度、盘口快照、同行列表与板块离线响应。"""
+    from app.modules.market import boards as market_boards
+    from app.plugins.providers import MARKET_OVERVIEW_CACHE_KEY
+
+    db = create_sqlite_test_session()
+    intraday_cache.clear()
+    market_boards.clear_board_cache()
+    try:
+        db.add_all(
+            [
+                Asset(
+                    asset_id="000001.SSE",
+                    market="CN",
+                    exchange="SSE",
+                    symbol="000001",
+                    name="上证指数",
+                    asset_type="INDEX",
+                    is_active=True,
+                ),
+                Asset(
+                    asset_id="399001.SZSE",
+                    market="CN",
+                    exchange="SZSE",
+                    symbol="399001",
+                    name="深证成指",
+                    asset_type="INDEX",
+                    is_active=True,
+                ),
+                Asset(
+                    asset_id="600519.SSE",
+                    market="CN",
+                    exchange="SSE",
+                    symbol="600519",
+                    name="贵州茅台",
+                    asset_type="STOCK",
+                    industry_name="白酒",
+                    is_active=True,
+                ),
+                Asset(
+                    asset_id="000858.SZSE",
+                    market="CN",
+                    exchange="SZSE",
+                    symbol="000858",
+                    name="五粮液",
+                    asset_type="STOCK",
+                    industry_name="白酒",
+                    is_active=True,
+                ),
+                Asset(
+                    asset_id="000568.SZSE",
+                    market="CN",
+                    exchange="SZSE",
+                    symbol="000568",
+                    name="泸州老窖",
+                    asset_type="STOCK",
+                    industry_name="白酒",
+                    is_active=True,
+                ),
+            ]
+        )
+        # 种子昨日两市成交额：600B + 700B = 1300B
+        db.add_all(
+            [
+                DailyQuote(
+                    asset_id="000001.SSE",
+                    trade_date=date(2026, 12, 10),
+                    close=Decimal("3320.00"),
+                    amount=Decimal("600000000000.0000"),
+                    adj_factor=Decimal("1.0"),
+                ),
+                DailyQuote(
+                    asset_id="399001.SZSE",
+                    trade_date=date(2026, 12, 10),
+                    close=Decimal("10500.00"),
+                    amount=Decimal("700000000000.0000"),
+                    adj_factor=Decimal("1.0"),
+                ),
+                DailyQuote(
+                    asset_id="600519.SSE",
+                    trade_date=date(2026, 12, 10),
+                    close=Decimal("1500.00"),
+                    total_market_cap=Decimal("1900000000000"),
+                    adj_factor=Decimal("1.0"),
+                ),
+                DailyQuote(
+                    asset_id="000858.SZSE",
+                    trade_date=date(2026, 12, 10),
+                    close=Decimal("140.00"),
+                    total_market_cap=Decimal("540000000000"),
+                    adj_factor=Decimal("1.0"),
+                ),
+                DailyQuote(
+                    asset_id="000568.SZSE",
+                    trade_date=date(2026, 12, 10),
+                    close=Decimal("130.00"),
+                    total_market_cap=Decimal("190000000000"),
+                    adj_factor=Decimal("1.0"),
+                ),
+            ]
+        )
+        db.commit()
+
+        intraday_cache.set(
+            MARKET_OVERVIEW_CACHE_KEY,
+            [
+                {
+                    "up_count": 3500,
+                    "flat_count": 120,
+                    "down_count": 1400,
+                    "limit_up_count": 92,
+                    "limit_down_count": 7,
+                    "activity_pct": Decimal("0.7120"),
+                    "total_amount": Decimal("1430000000000.0000"),
+                    "as_of_date": "2026-12-11",
+                }
+            ],
+        )
+        intraday_cache.set(
+            "SPOT:600519.SSE",
+            [
+                {
+                    "trade_date": "2026-12-11",
+                    "timestamp": "2026-12-11 14:35:00",
+                    "open": Decimal("1505.0000"),
+                    "high": Decimal("1530.0000"),
+                    "low": Decimal("1498.0000"),
+                    "close": Decimal("1520.0000"),
+                    "bids": [{"price": Decimal("1519.8000"), "volume": 120}],
+                    "asks": [{"price": Decimal("1520.0000"), "volume": 80}],
+                    "bid_ask_diff": 40,
+                    "bid_ask_ratio": Decimal("0.2000"),
+                    "outer_vol": 15000,
+                    "inner_vol": 12000,
+                    "volume_ratio": Decimal("1.18"),
+                    "amplitude": Decimal("0.021300"),
+                    "limit_up": Decimal("1650.0000"),
+                    "limit_down": Decimal("1350.0000"),
+                    "circulating_market_cap": Decimal("1910000000000.0000"),
+                }
+            ],
+        )
+
+        app = build_test_app_with_db(db)
+
+        ov = asgi_request(app, "GET", "/api/v1/market/overview")
+        assert ov.status_code == 200
+        ov_data = ov.json()
+        assert ov_data["prev_total_amount"] == "1300000000000.0000"
+        assert ov_data["amount_delta"] == "130000000000.0000"
+        assert ov_data["amount_delta_pct"] == "0.100000"
+        assert ov_data["breadth"]["limit_up_count"] == 92
+        assert ov_data["breadth"]["limit_down_count"] == 7
+        assert ov_data["breadth"]["activity_pct"] == "0.7120"
+
+        detail = asgi_request(app, "GET", "/api/v1/assets/600519.SSE")
+        assert detail.status_code == 200
+        snap = detail.json()["realtime_snapshot"]
+        assert snap is not None
+        assert snap["bid_ask_diff"] == 40
+        assert snap["bid_ask_ratio"] == "0.2000"
+        assert snap["bids"][0] == {"price": "1519.8000", "volume": 120}
+        assert snap["volume_ratio"] == "1.18"
+        assert snap["limit_up"] == "1650.0000"
+
+        peers = asgi_request(app, "GET", "/api/v1/assets/600519.SSE/peers")
+        assert peers.status_code == 200
+        peers_data = peers.json()
+        assert peers_data["industry_name"] == "白酒"
+        assert [it["asset_id"] for it in peers_data["items"]] == ["000858.SZSE", "000568.SZSE"]
+
+        encoded_board = quote("白酒")
+        bk_kline = asgi_request(
+            app, "GET", f"/api/v1/market/boards/{encoded_board}/kline?period=1D"
+        )
+        assert bk_kline.status_code == 200
+        assert bk_kline.json()["asset_id"] == "BOARD:白酒"
+        assert bk_kline.json()["bars"] == []
+
+        bk_intra = asgi_request(
+            app, "GET", f"/api/v1/market/boards/{encoded_board}/intraday?range=1D"
+        )
+        assert bk_intra.status_code == 200
+        assert bk_intra.json()["asset_id"] == "BOARD:白酒"
+        assert bk_intra.json()["bars"] == []
+    finally:
+        market_boards.clear_board_cache()
+        intraday_cache.clear()
+        db.close()
+
+
+def test_intraday_endpoint_filters_1d_to_latest_day_and_preserves_5d() -> None:
+    """校验 1D 分时接口仅返回最新交易日数据（不混入前一日），5D 保留多日序列。"""
+    db = create_sqlite_test_session()
+    intraday_cache.clear()
+    try:
+        db.add(
+            Asset(
+                asset_id="600036.SSE",
+                market="CN",
+                exchange="SSE",
+                symbol="600036",
+                name="招商银行",
+                asset_type="STOCK",
+                is_active=True,
+            )
+        )
+        db.add(
+            DailyQuote(
+                asset_id="600036.SSE",
+                trade_date=date(2026, 12, 10),
+                close=Decimal("40.00"),
+                prev_close=Decimal("39.50"),
+                adj_factor=Decimal("1.0"),
+            )
+        )
+        db.commit()
+
+        intraday_cache.set(
+            "600036.SSE:STOCK",
+            [
+                {"timestamp": "2026-12-10 14:59:00", "price": Decimal("40.00")},
+                {"timestamp": "2026-12-10 15:00:00", "price": Decimal("40.00")},
+                {"timestamp": "2026-12-11 09:30:00", "price": Decimal("40.50")},
+                {"timestamp": "2026-12-11 09:31:00", "price": Decimal("40.80")},
+            ],
+        )
+
+        app = build_test_app_with_db(db)
+        resp_1d = asgi_request(
+            app, "GET", "/api/v1/market/assets/600036.SSE/intraday?range=1D&period=1"
+        )
+        assert resp_1d.status_code == 200
+        bars_1d = resp_1d.json()["bars"]
+        assert [b["bar_time"] for b in bars_1d] == ["2026-12-11 09:30:00", "2026-12-11 09:31:00"]
+
+        resp_5d = asgi_request(
+            app, "GET", "/api/v1/market/assets/600036.SSE/intraday?range=5D&period=1"
+        )
+        assert resp_5d.status_code == 200
+        assert len(resp_5d.json()["bars"]) == 4
+    finally:
         intraday_cache.clear()
         db.close()

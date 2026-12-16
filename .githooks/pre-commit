@@ -76,9 +76,9 @@ if [ -n "$web_files" ] && [ -d "web/node_modules" ]; then
   echo "[pre-commit] 正在对暂存的前端文件运行 ESLint 检查..."
   if command -v pnpm >/dev/null 2>&1; then
     # shellcheck disable=SC2086
-    (cd web && pnpm exec eslint --max-warnings=0 $web_files)
+    (cd web && pnpm exec eslint --max-warnings=0 --no-warn-ignored $web_files)
   elif [ -x "web/node_modules/.bin/eslint" ]; then
     # shellcheck disable=SC2086
-    (cd web && ./node_modules/.bin/eslint --max-warnings=0 $web_files)
+    (cd web && ./node_modules/.bin/eslint --max-warnings=0 --no-warn-ignored $web_files)
   fi
 fi

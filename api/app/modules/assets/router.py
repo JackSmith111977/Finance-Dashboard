@@ -7,8 +7,12 @@ from typing import Literal
 from fastapi import APIRouter, Query
 
 from app.core.database import DbSession
-from app.modules.assets.schemas import AssetDetailResponse, AssetSearchResponse
-from app.modules.assets.service import get_asset_detail, search_assets
+from app.modules.assets.schemas import (
+    AssetDetailResponse,
+    AssetPeersResponse,
+    AssetSearchResponse,
+)
+from app.modules.assets.service import get_asset_detail, list_asset_peers, search_assets
 
 router = APIRouter(prefix="/assets", tags=["assets"])
 
@@ -68,3 +72,17 @@ def api_get_asset_detail(
         asset_id=asset_id,
         valuation_window=valuation_window,
     )
+
+
+@router.get(
+    "/{asset_id}/peers",
+    response_model=AssetPeersResponse,
+    summary="获取同行业本地同行标的推荐列表（按最新市值优先）",
+)
+def api_get_asset_peers(
+    asset_id: str,
+    db: DbSession,
+    limit: int = Query(default=8, ge=1, le=20, description="返回同行数量上限（1..20，默认 8）"),
+) -> AssetPeersResponse:
+    """基于本地 market.assets.industry_name 查询同行标的清单，0 额外外部请求。"""
+    return list_asset_peers(db, asset_id=asset_id, limit=limit)

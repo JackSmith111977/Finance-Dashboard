@@ -129,13 +129,39 @@ export interface FreshnessMeta {
   retry_after_sec: number | null;
 }
 
+export interface OrderBookLevel {
+  price: string;
+  volume: number;
+}
+
+export interface RealtimeSnapshot {
+  as_of_time: string | null;
+  bids: OrderBookLevel[];
+  asks: OrderBookLevel[];
+  bid_ask_ratio: string | null;
+  bid_ask_diff: number | null;
+  outer_vol: number | null;
+  inner_vol: number | null;
+  volume_ratio: string | null;
+  amplitude: string | null;
+  limit_up: string | null;
+  limit_down: string | null;
+  circulating_market_cap: string | null;
+}
+
 export interface MarketOverviewData {
   freshness: FreshnessMeta;
   total_amount: string;
+  prev_total_amount?: string | null;
+  amount_delta?: string | null;
+  amount_delta_pct?: string | null;
   breadth: {
     up_count: number;
     flat_count: number;
     down_count: number;
+    limit_up_count?: number;
+    limit_down_count?: number;
+    activity_pct?: string | null;
   };
   indices: Array<{
     asset: AssetSummary;

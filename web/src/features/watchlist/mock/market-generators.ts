@@ -61,14 +61,24 @@ export function getDemoMarketOverview(): MarketOverviewData {
 
   const shAmount = Number(indices[0]?.quote.amount ?? "0");
   const szAmount = Number(indices[1]?.quote.amount ?? "0");
+  const totalAmount = shAmount + szAmount;
+  const prevTotalAmount = Math.round(totalAmount * 0.932);
+  const amountDelta = totalAmount - prevTotalAmount;
+  const amountDeltaPct = prevTotalAmount > 0 ? amountDelta / prevTotalAmount : 0;
 
   return {
     freshness: DEMO_FRESHNESS_EOD,
-    total_amount: String(shAmount + szAmount),
+    total_amount: String(totalAmount),
+    prev_total_amount: String(prevTotalAmount),
+    amount_delta: String(amountDelta),
+    amount_delta_pct: amountDeltaPct.toFixed(4),
     breadth: {
       up_count: 3420,
       flat_count: 245,
       down_count: 1918,
+      limit_up_count: 68,
+      limit_down_count: 11,
+      activity_pct: "0.6420",
     },
     indices,
   };

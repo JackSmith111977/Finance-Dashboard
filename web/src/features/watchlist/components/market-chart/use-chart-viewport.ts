@@ -85,9 +85,20 @@ export function useChartViewport({
 
   const intradayData = useMemo(() => {
     if (!isIntraday) return null;
-    if (isLiveApi) return externalIntradayData ?? null;
-    if (externalIntradayData && externalIntradayData.bars.length > 0) return externalIntradayData;
-    return generateDemoIntradayBars(seed, mode === "intraday_1d" ? "1D" : "5D");
+    const raw = isLiveApi
+      ? (externalIntradayData ?? null)
+      : externalIntradayData && externalIntradayData.bars.length > 0
+        ? externalIntradayData
+        : generateDemoIntradayBars(seed, mode === "intraday_1d" ? "1D" : "5D");
+    if (!raw || mode !== "intraday_1d" || raw.bars.length === 0) return raw;
+    const lastDay = raw.bars[raw.bars.length - 1]?.bar_time.slice(0, 10) ?? "";
+    if (lastDay.length === 10 && lastDay[4] === "-" && lastDay[7] === "-") {
+      const sameDayBars = raw.bars.filter((b) => b.bar_time.slice(0, 10) === lastDay);
+      if (sameDayBars.length > 0 && sameDayBars.length !== raw.bars.length) {
+        return { ...raw, bars: sameDayBars };
+      }
+    }
+    return raw;
   }, [externalIntradayData, isIntraday, isLiveApi, mode, seed]);
 
   const allKlineSeries = useMemo(() => {

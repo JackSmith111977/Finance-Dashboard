@@ -11,11 +11,14 @@ from app.modules.market.helpers import AssetSummaryDTO, DailyQuoteDTO
 
 
 class MarketBreadthDTO(BaseModel):
-    """市场涨平跌家数统计。"""
+    """市场涨平跌家数及情绪温度统计。"""
 
     up_count: int = 0
     flat_count: int = 0
     down_count: int = 0
+    limit_up_count: int = 0
+    limit_down_count: int = 0
+    activity_pct: DecimalStr | None = None
 
 
 class MarketOverviewIndexItem(BaseModel):
@@ -30,6 +33,9 @@ class MarketOverviewResponse(BaseModel):
     """大盘概览接口响应结构。"""
 
     total_amount: DecimalStr = Field(default=...)
+    prev_total_amount: DecimalStr | None = None
+    amount_delta: DecimalStr | None = None
+    amount_delta_pct: DecimalStr | None = None
     breadth: MarketBreadthDTO
     indices: list[MarketOverviewIndexItem] = Field(default_factory=list)
     freshness: FreshnessMeta

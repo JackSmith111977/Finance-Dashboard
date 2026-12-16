@@ -236,6 +236,7 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
     triggered_alerts: demoRow!.triggered_alerts,
     watchlist_ids: demoGroups.filter((g) => g.asset_ids.includes(assetId)).map((g) => g.id),
     freshness: null,
+    realtime_snapshot: null,
   };
 
   const { asset, quote, meta, metrics, triggered_alerts, watchlist_ids: memberGroupIds } = resolved;
@@ -413,6 +414,7 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
       <InteractiveMarketChart
         key={assetId}
         seed={chartSeed}
+        realtimeSnapshot={resolved.realtime_snapshot}
         targetBuyPrice={meta.target_buy_price}
         targetSellPrice={meta.target_sell_price}
         priceLevels={meta.price_levels ?? []}
@@ -629,6 +631,7 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
       <AssetDetailHeader
         asset={asset}
         quote={quote}
+        realtimeSnapshot={resolved.realtime_snapshot}
         peZone={metrics.pe_ttm_pct_5y?.zone}
         groups={groups}
         memberGroupIds={memberGroupIds}

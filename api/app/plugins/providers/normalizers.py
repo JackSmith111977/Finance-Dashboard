@@ -297,11 +297,18 @@ def compute_intraday_vwap(
     cleaned.sort(key=lambda item: item[0])
 
     is_index = asset_type.upper() == "INDEX"
+    current_day: str | None = None
     cum_amount = ZERO
     cum_volume = ZERO
     output: list[dict[str, Any]] = []
 
     for ts_str, row in cleaned:
+        day_prefix = ts_str[:10] if len(ts_str) >= 10 and ts_str[4] == "-" else None
+        if day_prefix is not None and day_prefix != current_day:
+            current_day = day_prefix
+            cum_amount = ZERO
+            cum_volume = ZERO
+
         price = to_decimal(_pick_first(row, ("price", "close", "收盘", "最新价")))
         if price is None:
             continue
@@ -451,6 +458,22 @@ def normalize_market_activity_legu(rows: Sequence[Mapping[str, Any]]) -> dict[st
         dec = to_decimal(val)
         return int(dec) if dec is not None else None
 
+    def _to_ratio_4(val: Any) -> Decimal | None:
+        if val is None:
+            return None
+        text = str(val).strip()
+        is_pct = text.endswith("%")
+        if is_pct:
+            text = text[:-1].strip()
+        dec = to_decimal(text)
+        if dec is None:
+            return None
+        # 活跃度通常为百分数（如 68.50% 或 68.50），统一转为小数比例
+        ratio = dec / HUNDRED if (is_pct or dec > ONE) else dec
+        if ratio < ZERO:
+            ratio = ZERO
+        return ratio.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+
     up_count = _to_int(item_map.get("上涨"))
     flat_count = _to_int(item_map.get("平盘"))
     down_count = _to_int(item_map.get("下跌"))
@@ -458,12 +481,30 @@ def normalize_market_activity_legu(rows: Sequence[Mapping[str, Any]]) -> dict[st
         return None
 
     stat_dt = parse_trade_date(item_map.get("统计日期"))
-    return {
+    result: dict[str, Any] = {
         "up_count": max(0, up_count or 0),
         "flat_count": max(0, flat_count or 0),
         "down_count": max(0, down_count or 0),
         "as_of_date": stat_dt.isoformat() if stat_dt is not None else None,
     }
+
+    limit_up = _to_int(item_map.get("涨停"))
+    if limit_up is None:
+        limit_up = _to_int(item_map.get("真实涨停"))
+    if limit_up is not None:
+        result["limit_up_count"] = max(0, limit_up)
+
+    limit_down = _to_int(item_map.get("跌停"))
+    if limit_down is None:
+        limit_down = _to_int(item_map.get("真实跌停"))
+    if limit_down is not None:
+        result["limit_down_count"] = max(0, limit_down)
+
+    activity_pct = _to_ratio_4(item_map.get("活跃度"))
+    if activity_pct is not None:
+        result["activity_pct"] = activity_pct
+
+    return result
 
 
 def normalize_stock_valuation_row(row: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -495,6 +536,26 @@ def _parse_compact_tx_timestamp(raw_ts: str) -> str | None:
     if len(digits) >= 14:
         return f"{dt_str} {digits[8:10]}:{digits[10:12]}:{digits[12:14]}"
     return f"{dt_str} 15:00:00"
+
+
+def _parse_tx_order_levels(parts: list[str], start_idx: int) -> list[dict[str, Any]]:
+    levels: list[dict[str, Any]] = []
+    for offset in range(5):
+        p_idx = start_idx + offset * 2
+        v_idx = p_idx + 1
+        if v_idx >= len(parts):
+            break
+        lvl_px = to_decimal(parts[p_idx])
+        lvl_vol = to_decimal(parts[v_idx])
+        if lvl_px is None or lvl_px <= ZERO or lvl_vol is None or lvl_vol <= ZERO:
+            continue
+        levels.append(
+            {
+                "price": lvl_px.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP),
+                "volume": int(lvl_vol),
+            }
+        )
+    return levels
 
 
 def parse_tx_realtime_quotes(
@@ -533,12 +594,33 @@ def parse_tx_realtime_quotes(
         high_px = to_decimal(parts[33]) or close_px
         low_px = to_decimal(parts[34]) or close_px
         raw_vol = to_decimal(parts[6])
+        raw_outer = to_decimal(parts[7]) if len(parts) > 7 else None
+        raw_inner = to_decimal(parts[8]) if len(parts) > 8 else None
         raw_amt_wan = to_decimal(parts[37])
         raw_turn = to_decimal(parts[38]) if len(parts) > 38 else None
         raw_pe = to_decimal(parts[39]) if len(parts) > 39 else None
+        raw_amp = to_decimal(parts[43]) if len(parts) > 43 else None
+        raw_circ_mv_yi = to_decimal(parts[44]) if len(parts) > 44 else None
         raw_mv_yi = to_decimal(parts[45]) if len(parts) > 45 else None
         raw_pb = to_decimal(parts[46]) if len(parts) > 46 else None
+        raw_limit_up = to_decimal(parts[47]) if len(parts) > 47 else None
+        raw_limit_down = to_decimal(parts[48]) if len(parts) > 48 else None
+        raw_vol_ratio = to_decimal(parts[49]) if len(parts) > 49 else None
         ts_str = _parse_compact_tx_timestamp(parts[30]) or f"{date.today().isoformat()} 15:00:00"
+
+        bids = _parse_tx_order_levels(parts, 9)
+        asks = _parse_tx_order_levels(parts, 19)
+        bid_total = sum(int(lvl["volume"]) for lvl in bids)
+        ask_total = sum(int(lvl["volume"]) for lvl in asks)
+        total_book_vol = bid_total + ask_total
+        bid_ask_diff: int | None = (bid_total - ask_total) if (bids or asks) else None
+        bid_ask_ratio: Decimal | None = (
+            (Decimal(bid_total - ask_total) / Decimal(total_book_vol)).quantize(
+                Decimal("0.0001"), rounding=ROUND_HALF_UP
+            )
+            if total_book_vol > 0
+            else None
+        )
 
         close_q = close_px.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
         prev_q = (
@@ -590,6 +672,37 @@ def parse_tx_realtime_quotes(
             "total_market_cap": (
                 (raw_mv_yi * yi).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
                 if raw_mv_yi is not None and raw_mv_yi > ZERO
+                else None
+            ),
+            "circulating_market_cap": (
+                (raw_circ_mv_yi * yi).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+                if raw_circ_mv_yi is not None and raw_circ_mv_yi > ZERO
+                else None
+            ),
+            "outer_vol": int(raw_outer) if raw_outer is not None and raw_outer >= ZERO else None,
+            "inner_vol": int(raw_inner) if raw_inner is not None and raw_inner >= ZERO else None,
+            "bids": bids,
+            "asks": asks,
+            "bid_ask_diff": bid_ask_diff,
+            "bid_ask_ratio": bid_ask_ratio,
+            "amplitude": (
+                (raw_amp / HUNDRED).quantize(PCT_QUANT, rounding=ROUND_HALF_UP)
+                if raw_amp is not None and raw_amp >= ZERO
+                else None
+            ),
+            "limit_up": (
+                raw_limit_up.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+                if raw_limit_up is not None and raw_limit_up > ZERO
+                else None
+            ),
+            "limit_down": (
+                raw_limit_down.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+                if raw_limit_down is not None and raw_limit_down > ZERO
+                else None
+            ),
+            "volume_ratio": (
+                raw_vol_ratio.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                if raw_vol_ratio is not None and raw_vol_ratio >= ZERO
                 else None
             ),
         }

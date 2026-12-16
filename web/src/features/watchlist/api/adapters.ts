@@ -4,6 +4,7 @@ import type {
   AssetIntradayResponse,
   AssetKlineResponse,
   MarketOverviewResponse,
+  RealtimeSnapshotDTO,
   TradeRecordDTO,
   UserAssetMetaDTO,
   WatchlistGroupDTO,
@@ -24,6 +25,7 @@ import type {
   MetricValueItem,
   PriceLevelItem,
   PriceLevelKind,
+  RealtimeSnapshot,
   ReportTemplate,
   TradeRecord,
   TriggeredAlertItem,
@@ -295,10 +297,16 @@ export function adaptMarketOverview(resp: MarketOverviewResponse): MarketOvervie
   return {
     freshness: adaptFreshness(resp.freshness),
     total_amount: resp.total_amount ?? "0",
+    prev_total_amount: resp.prev_total_amount ?? null,
+    amount_delta: resp.amount_delta ?? null,
+    amount_delta_pct: resp.amount_delta_pct ?? null,
     breadth: {
       up_count: resp.breadth.up_count ?? 0,
       flat_count: resp.breadth.flat_count ?? 0,
       down_count: resp.breadth.down_count ?? 0,
+      limit_up_count: resp.breadth.limit_up_count ?? 0,
+      limit_down_count: resp.breadth.limit_down_count ?? 0,
+      activity_pct: resp.breadth.activity_pct ?? null,
     },
     indices: (resp.indices ?? []).map((item) => ({
       asset: adaptAssetSummary(item.asset),
@@ -395,6 +403,26 @@ export function adaptMetricCatalogItem(dto: ApiMetricCatalogItem): MetricCatalog
   };
 }
 
+export function adaptRealtimeSnapshot(
+  dto: RealtimeSnapshotDTO | null | undefined,
+): RealtimeSnapshot | null {
+  if (!dto) return null;
+  return {
+    as_of_time: dto.as_of_time ?? null,
+    bids: (dto.bids ?? []).map((lvl) => ({ price: lvl.price, volume: lvl.volume })),
+    asks: (dto.asks ?? []).map((lvl) => ({ price: lvl.price, volume: lvl.volume })),
+    bid_ask_ratio: dto.bid_ask_ratio ?? null,
+    bid_ask_diff: dto.bid_ask_diff ?? null,
+    outer_vol: dto.outer_vol ?? null,
+    inner_vol: dto.inner_vol ?? null,
+    volume_ratio: dto.volume_ratio ?? null,
+    amplitude: dto.amplitude ?? null,
+    limit_up: dto.limit_up ?? null,
+    limit_down: dto.limit_down ?? null,
+    circulating_market_cap: dto.circulating_market_cap ?? null,
+  };
+}
+
 export function adaptDetailResponse(resp: AssetDetailResponse): {
   asset: AssetSummary;
   quote: DailyQuoteSnapshot;
@@ -403,6 +431,7 @@ export function adaptDetailResponse(resp: AssetDetailResponse): {
   triggered_alerts: TriggeredAlertItem[];
   watchlist_ids: number[];
   freshness: FreshnessMeta;
+  realtime_snapshot: RealtimeSnapshot | null;
 } {
   return {
     asset: adaptAssetSummary(resp.asset, {
@@ -416,5 +445,6 @@ export function adaptDetailResponse(resp: AssetDetailResponse): {
     triggered_alerts: adaptTriggeredAlerts(resp.triggered_alerts),
     watchlist_ids: resp.watchlist_ids ?? [],
     freshness: adaptFreshness(resp.freshness),
+    realtime_snapshot: adaptRealtimeSnapshot(resp.realtime_snapshot),
   };
 }

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Finance Dashboard API",
-    "version": "0.1.0"
+    "version": "0.1.2"
   },
   "paths": {
     "/api/v1/health": {
@@ -187,6 +187,63 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AssetDetailResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assets/{asset_id}/peers": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "获取同行业本地同行标的推荐列表（按最新市值优先）",
+        "description": "基于本地 market.assets.industry_name 查询同行标的清单，0 额外外部请求。",
+        "operationId": "api_get_asset_peers_api_v1_assets__asset_id__peers_get",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Asset Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 20,
+              "minimum": 1,
+              "description": "返回同行数量上限（1..20，默认 8）",
+              "default": 8,
+              "title": "Limit"
+            },
+            "description": "返回同行数量上限（1..20，默认 8）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetPeersResponse"
                 }
               }
             }
@@ -514,6 +571,125 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/IndustryConstituentsHeatmapResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/market/boards/{board_name}/kline": {
+      "get": {
+        "tags": [
+          "market"
+        ],
+        "summary": "获取行业板块日/周/月 K 线序列（供跨品种板块对比叠加）",
+        "description": "返回指定行业板块的历史日/周/月 K 线与涨跌幅序列。",
+        "operationId": "api_get_board_kline_api_v1_market_boards__board_name__kline_get",
+        "parameters": [
+          {
+            "name": "board_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Board Name"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "1D",
+                "1W",
+                "1M"
+              ],
+              "type": "string",
+              "description": "板块 K 线周期",
+              "default": "1D",
+              "title": "Period"
+            },
+            "description": "板块 K 线周期"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetKlineResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/market/boards/{board_name}/intraday": {
+      "get": {
+        "tags": [
+          "market"
+        ],
+        "summary": "获取行业板块 1D/5D 分钟分时序列（供分时跨品种对比叠加）",
+        "description": "返回指定行业板块的分钟分时走势与昨日收盘基线。",
+        "operationId": "api_get_board_intraday_api_v1_market_boards__board_name__intraday_get",
+        "parameters": [
+          {
+            "name": "board_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Board Name"
+            }
+          },
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "1D",
+                "5D"
+              ],
+              "type": "string",
+              "description": "板块分时区间（1D / 5D）",
+              "default": "1D",
+              "title": "Range"
+            },
+            "description": "板块分时区间（1D / 5D）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetIntradayResponse"
                 }
               }
             }
@@ -1568,6 +1744,16 @@
               }
             ]
           },
+          "realtime_snapshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RealtimeSnapshotDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "watchlist_ids": {
             "items": {
               "type": "integer"
@@ -1686,6 +1872,38 @@
         ],
         "title": "AssetKlineResponse",
         "description": "个股/ETF/指数多周期复权 K 线响应结构。"
+      },
+      "AssetPeersResponse": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id"
+          },
+          "industry_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Industry Name"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AssetSummaryDTO"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asset_id"
+        ],
+        "title": "AssetPeersResponse",
+        "description": "同行业同行标的推荐清单响应。"
       },
       "AssetSearchItem": {
         "properties": {
@@ -2628,11 +2846,33 @@
             "type": "integer",
             "title": "Down Count",
             "default": 0
+          },
+          "limit_up_count": {
+            "type": "integer",
+            "title": "Limit Up Count",
+            "default": 0
+          },
+          "limit_down_count": {
+            "type": "integer",
+            "title": "Limit Down Count",
+            "default": 0
+          },
+          "activity_pct": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity Pct"
           }
         },
         "type": "object",
         "title": "MarketBreadthDTO",
-        "description": "市场涨平跌家数统计。"
+        "description": "市场涨平跌家数及情绪温度统计。"
       },
       "MarketOverviewIndexItem": {
         "properties": {
@@ -2671,6 +2911,42 @@
             "type": "string",
             "format": "decimal",
             "title": "Total Amount"
+          },
+          "prev_total_amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Total Amount"
+          },
+          "amount_delta": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Delta"
+          },
+          "amount_delta_pct": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Delta Pct"
           },
           "breadth": {
             "$ref": "#/components/schemas/MarketBreadthDTO"
@@ -2809,6 +3085,26 @@
         "title": "MetricValueDTO",
         "description": "单项指标计算结果视图模型。"
       },
+      "OrderBookLevelDTO": {
+        "properties": {
+          "price": {
+            "type": "string",
+            "format": "decimal",
+            "title": "Price"
+          },
+          "volume": {
+            "type": "integer",
+            "title": "Volume"
+          }
+        },
+        "type": "object",
+        "required": [
+          "price",
+          "volume"
+        ],
+        "title": "OrderBookLevelDTO",
+        "description": "五档买卖盘口单档价量（手）。"
+      },
       "PriceLevelDTO": {
         "properties": {
           "id": {
@@ -2910,6 +3206,143 @@
         ],
         "title": "PriceLevelInputDTO",
         "description": "自定义水平支撑/压力参考线写入模型（强制正价位校验）。"
+      },
+      "RealtimeSnapshotDTO": {
+        "properties": {
+          "as_of_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of Time"
+          },
+          "bids": {
+            "items": {
+              "$ref": "#/components/schemas/OrderBookLevelDTO"
+            },
+            "type": "array",
+            "title": "Bids"
+          },
+          "asks": {
+            "items": {
+              "$ref": "#/components/schemas/OrderBookLevelDTO"
+            },
+            "type": "array",
+            "title": "Asks"
+          },
+          "bid_ask_ratio": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bid Ask Ratio"
+          },
+          "bid_ask_diff": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bid Ask Diff"
+          },
+          "outer_vol": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outer Vol"
+          },
+          "inner_vol": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inner Vol"
+          },
+          "volume_ratio": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Ratio"
+          },
+          "amplitude": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amplitude"
+          },
+          "limit_up": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Up"
+          },
+          "limit_down": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Down"
+          },
+          "circulating_market_cap": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Circulating Market Cap"
+          }
+        },
+        "type": "object",
+        "title": "RealtimeSnapshotDTO",
+        "description": "分钟级实时盘口快照与盘面衍生字段（源自 qt.gtimg.cn）。"
       },
       "ScheduledJobDTO": {
         "properties": {

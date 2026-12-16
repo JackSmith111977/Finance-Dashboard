@@ -16,6 +16,7 @@ import {
   type CompareOverlayItem,
   type KlineCursorInspection,
 } from "./types";
+import { createPriceAxisMappers } from "./viewport-math";
 
 function formatCompactVol(v: number): string {
   if (!Number.isFinite(v) || v <= 0) return "0";
@@ -164,6 +165,49 @@ export function ChartSvgCanvas(props: ChartSvgCanvasProps) {
   const intradayLineColor = chartTheme.seriesColors[0] ?? "#2563eb";
   const avgYellowColor = "#f59e0b";
   const isCompareMode = compareOverlays.length > 0 && mainComparePct !== null;
+  const isIntradayCompare = isIntraday && isCompareMode && intradayData !== null;
+  const isKlineCompare = !isIntraday && isCompareMode;
+
+  const { effectiveMinPrice, effectiveMaxPrice, effectivePriceToY, effectiveYTicks } = (() => {
+    if (!isIntradayCompare || !intradayData) {
+      return {
+        effectiveMinPrice: minPrice,
+        effectiveMaxPrice: maxPrice,
+        effectivePriceToY: priceToY,
+        effectiveYTicks: yTicks,
+      };
+    }
+    const base = intradayData.prevClose;
+    let mergedMin = minPrice;
+    let mergedMax = maxPrice;
+    for (const ov of compareOverlays) {
+      for (const pct of ov.pctValues) {
+        if (pct !== null && Number.isFinite(pct)) {
+          const projected = base * (1 + pct);
+          if (projected < mergedMin) mergedMin = projected;
+          if (projected > mergedMax) mergedMax = projected;
+        }
+      }
+    }
+    if (mergedMin === minPrice && mergedMax === maxPrice) {
+      return {
+        effectiveMinPrice: minPrice,
+        effectiveMaxPrice: maxPrice,
+        effectivePriceToY: priceToY,
+        effectiveYTicks: yTicks,
+      };
+    }
+    const pad = Math.max((mergedMax - mergedMin) * 0.06, base * 0.002);
+    const nextMin = mergedMin < minPrice ? mergedMin - pad : minPrice;
+    const nextMax = mergedMax > maxPrice ? mergedMax + pad : maxPrice;
+    const mappers = createPriceAxisMappers(nextMin, nextMax, "linear");
+    return {
+      effectiveMinPrice: nextMin,
+      effectiveMaxPrice: nextMax,
+      effectivePriceToY: mappers.priceToY,
+      effectiveYTicks: mappers.buildTicks(yTicks.length, decimals),
+    };
+  })();
 
   return (
     <svg
@@ -202,40 +246,77 @@ export function ChartSvgCanvas(props: ChartSvgCanvasProps) {
         />
       ))}
 
-      {yTicks.map((tick) => (
-        <g key={tick.y}>
-          <line
-            x1={padL}
-            y1={tick.y}
-            x2={padL + plotW}
-            y2={tick.y}
-            stroke={chartTheme.splitLineColor}
-            strokeWidth="1"
-            strokeDasharray="3 4"
-          />
-          {!isCompareMode ? (
-            <text
-              x={padL + plotW + 8}
-              y={tick.y + 4}
-              fill={chartTheme.textMuted}
-              fontSize={yTicks.length >= 8 ? "10" : "11"}
-              fontFamily={chartTheme.monoFontFamily}
-            >
-              {tick.label}
-            </text>
-          ) : null}
-        </g>
-      ))}
+      {effectiveYTicks.map((tick) => {
+        const tickPrice = Number(tick.label);
+        const pctLabel =
+          isIntradayCompare &&
+          intradayData &&
+          intradayData.prevClose > 0 &&
+          Number.isFinite(tickPrice)
+            ? (() => {
+                const pct = ((tickPrice - intradayData.prevClose) / intradayData.prevClose) * 100;
+                return `${pct > 0 ? "+" : ""}${pct.toFixed(2)}%`;
+              })()
+            : null;
+        return (
+          <g key={`${tick.y}_${tick.label}`}>
+            <line
+              x1={padL}
+              y1={tick.y}
+              x2={padL + plotW}
+              y2={tick.y}
+              stroke={chartTheme.splitLineColor}
+              strokeWidth="1"
+              strokeDasharray="3 4"
+            />
+            {isIntradayCompare ? (
+              <>
+                <text
+                  x={padL + 4}
+                  y={Math.max(priceTop + 10, tick.y - 3)}
+                  fill={chartTheme.textMuted}
+                  fontSize="10"
+                  opacity="0.85"
+                  fontFamily={chartTheme.monoFontFamily}
+                >
+                  {tick.label}
+                </text>
+                {pctLabel ? (
+                  <text
+                    x={padL + plotW + 8}
+                    y={tick.y + 4}
+                    fill={chartTheme.textMuted}
+                    fontSize={effectiveYTicks.length >= 8 ? "10" : "11"}
+                    fontFamily={chartTheme.monoFontFamily}
+                  >
+                    {pctLabel}
+                  </text>
+                ) : null}
+              </>
+            ) : !isKlineCompare ? (
+              <text
+                x={padL + plotW + 8}
+                y={tick.y + 4}
+                fill={chartTheme.textMuted}
+                fontSize={effectiveYTicks.length >= 8 ? "10" : "11"}
+                fontFamily={chartTheme.monoFontFamily}
+              >
+                {tick.label}
+              </text>
+            ) : null}
+          </g>
+        );
+      })}
 
-      {!isCompareMode ? (
+      {!isKlineCompare ? (
         <ChartTargetRulersOverlay
           buyTargetNum={buyTargetNum}
           sellTargetNum={sellTargetNum}
-          minPrice={minPrice}
-          maxPrice={maxPrice}
+          minPrice={effectiveMinPrice}
+          maxPrice={effectiveMaxPrice}
           decimals={decimals}
           monoFontFamily={chartTheme.monoFontFamily}
-          priceToY={priceToY}
+          priceToY={effectivePriceToY}
         />
       ) : null}
 
@@ -244,9 +325,9 @@ export function ChartSvgCanvas(props: ChartSvgCanvasProps) {
           <g clipPath={`url(#${priceClipId})`}>
             <line
               x1={padL}
-              y1={priceToY(intradayData.prevClose)}
+              y1={effectivePriceToY(intradayData.prevClose)}
               x2={padL + plotW}
-              y2={priceToY(intradayData.prevClose)}
+              y2={effectivePriceToY(intradayData.prevClose)}
               stroke={chartTheme.textMuted}
               strokeWidth="1"
               strokeDasharray="2 3"
@@ -256,7 +337,7 @@ export function ChartSvgCanvas(props: ChartSvgCanvasProps) {
               const linePath = intradayBars
                 .map(
                   (b, idx) =>
-                    `${idx === 0 ? "M" : "L"}${idxToX(idx).toFixed(1)},${priceToY(b.close).toFixed(1)}`,
+                    `${idx === 0 ? "M" : "L"}${idxToX(idx).toFixed(1)},${effectivePriceToY(b.close).toFixed(1)}`,
                 )
                 .join(" ");
               const areaPath = `${linePath} L${idxToX(intradayBars.length - 1).toFixed(1)},${priceBottom} L${idxToX(0).toFixed(1)},${priceBottom} Z`;
@@ -278,7 +359,7 @@ export function ChartSvgCanvas(props: ChartSvgCanvasProps) {
                 d={intradayBars
                   .map((b, idx) =>
                     b.avg_price !== null
-                      ? `${idx === 0 ? "M" : "L"}${idxToX(idx).toFixed(1)},${priceToY(b.avg_price).toFixed(1)}`
+                      ? `${idx === 0 ? "M" : "L"}${idxToX(idx).toFixed(1)},${effectivePriceToY(b.avg_price).toFixed(1)}`
                       : "",
                   )
                   .join(" ")}
@@ -316,7 +397,7 @@ export function ChartSvgCanvas(props: ChartSvgCanvasProps) {
 
       {!isIntraday && klineBars.length > 0 ? (
         <>
-          {!isCompareMode ? (
+          {!isKlineCompare ? (
             <g clipPath={`url(#${priceClipId})`}>
               {klineBars.map((bar, idx) => {
                 const x = idxToX(idx);
@@ -389,9 +470,11 @@ export function ChartSvgCanvas(props: ChartSvgCanvasProps) {
         chartTheme={chartTheme}
         priceClipId={priceClipId}
         decimals={decimals}
-        minPrice={minPrice}
-        maxPrice={maxPrice}
-        priceToY={priceToY}
+        isIntraday={isIntraday}
+        intradayPrevClose={intradayData?.prevClose ?? null}
+        minPrice={effectiveMinPrice}
+        maxPrice={effectiveMaxPrice}
+        priceToY={effectivePriceToY}
         idxToX={idxToX}
         bollUpper={bollUpper}
         bollMid={bollMid}
@@ -450,7 +533,7 @@ export function ChartSvgCanvas(props: ChartSvgCanvasProps) {
         );
       })}
 
-      {!isPanning && !isCompareMode && hoverIdx !== null && barsCount > 0 ? (
+      {!isPanning && !isKlineCompare && hoverIdx !== null && barsCount > 0 ? (
         <ChartCrosshairOverlay
           chartTheme={chartTheme}
           priceClipId={priceClipId}
@@ -463,12 +546,12 @@ export function ChartSvgCanvas(props: ChartSvgCanvasProps) {
           klineBars={klineBars}
           rawCursorPrice={rawCursorPrice}
           klineCursorInspection={klineCursorInspection}
-          priceToY={priceToY}
+          priceToY={effectivePriceToY}
           idxToX={idxToX}
         />
       ) : null}
 
-      {!isIntraday && !isCompareMode && showTradeMarkers && tradeMarkersMap.size > 0 ? (
+      {!isIntraday && !isKlineCompare && showTradeMarkers && tradeMarkersMap.size > 0 ? (
         <ChartTradeMarkersOverlay
           klineBars={klineBars}
           tradeMarkersMap={tradeMarkersMap}

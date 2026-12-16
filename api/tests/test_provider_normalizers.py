@@ -194,6 +194,16 @@ def test_intraday_vwap_and_cache_ttl() -> None:
     assert stock_bars[1]["high"] == Decimal("10.2000")
     assert stock_bars[1]["low"] == Decimal("10.2000")
 
+    cross_day_bars = compute_intraday_vwap(
+        [
+            {"day": "2026-03-02 15:00:00", "close": "10.00", "volume": "500", "amount": "5000"},
+            {"day": "2026-03-03 09:30:00", "close": "11.00", "volume": "100", "amount": "1100"},
+        ],
+        asset_type="STOCK",
+        pre_close=Decimal("10.00"),
+    )
+    assert cross_day_bars[1]["avg_price"] == Decimal("11.0000")
+
     index_bars = compute_intraday_vwap(
         [{"day": "2026-03-03 09:30:00", "close": "3500.00", "volume": "100", "amount": "1000"}],
         asset_type="INDEX",
@@ -348,6 +358,22 @@ def test_market_activity_legu_and_overview_snapshot_fallback() -> None:
         "as_of_date": "2026-12-10",
     }
 
+    parsed_rich = normalize_market_activity_legu(
+        [
+            {"item": "上涨", "value": 3800},
+            {"item": "平盘", "value": 120},
+            {"item": "下跌", "value": 1100},
+            {"item": "涨停", "value": 85},
+            {"item": "跌停", "value": 9},
+            {"item": "活跃度", "value": "74.25%"},
+            {"item": "统计日期", "value": "2026-12-10 15:00:00"},
+        ]
+    )
+    assert parsed_rich is not None
+    assert parsed_rich["limit_up_count"] == 85
+    assert parsed_rich["limit_down_count"] == 9
+    assert parsed_rich["activity_pct"] == Decimal("0.7425")
+
     class _OverviewMockAK:
         def __init__(self) -> None:
             self.legu_calls = 0
@@ -414,6 +440,7 @@ def test_market_activity_legu_and_overview_snapshot_fallback() -> None:
     assert snap1["flat_count"] == 100
     assert snap1["down_count"] == 1800
     assert snap1["total_amount"] == Decimal("1700000000000.0000")
+    assert snap1["prev_total_amount"] == Decimal("1300000000000.0000")
     assert snap1["as_of_date"] == "2026-12-10"
     assert mock_ak.tx_calls == 2
     assert mock_ak.em_calls == 0
@@ -601,3 +628,95 @@ def test_fetch_realtime_quotes_batch_runs_after_lazy_ak_load(
     cached = cache.get("SPOT:600036.SSE")
     assert cached is not None
     assert cached[0]["close"] == Decimal("42.5100")
+
+
+def test_parse_tx_realtime_quotes_order_book_and_index_guard() -> None:
+    """校验腾讯实时快照五档盘口、委比/委差、内外盘、量比、涨跌停价与指数空盘口边界。"""
+    from app.plugins.providers import parse_tx_realtime_quotes
+
+    stk_fields = [""] * 52
+    stk_fields[1] = "招商银行"
+    stk_fields[2] = "600036"
+    stk_fields[3] = "42.51"
+    stk_fields[4] = "42.00"
+    stk_fields[5] = "42.10"
+    stk_fields[6] = "1000000"
+    stk_fields[7] = "580000"  # 外盘
+    stk_fields[8] = "420000"  # 内盘
+    # 买一~买五：总买 600 手
+    stk_fields[9:19] = [
+        "42.50",
+        "200",
+        "42.49",
+        "150",
+        "42.48",
+        "100",
+        "42.47",
+        "100",
+        "42.46",
+        "50",
+    ]
+    # 卖一~卖五：总卖 400 手
+    stk_fields[19:29] = [
+        "42.51",
+        "100",
+        "42.52",
+        "100",
+        "42.53",
+        "100",
+        "42.54",
+        "50",
+        "42.55",
+        "50",
+    ]
+    stk_fields[30] = "20261216143015"
+    stk_fields[33] = "42.90"
+    stk_fields[34] = "41.90"
+    stk_fields[37] = "425000"
+    stk_fields[38] = "0.52"
+    stk_fields[39] = "7.01"
+    stk_fields[43] = "2.38"  # 振幅%
+    stk_fields[44] = "8800.50"  # 流通市值(亿)
+    stk_fields[45] = "10720.96"
+    stk_fields[46] = "0.91"
+    stk_fields[47] = "46.20"  # 涨停价
+    stk_fields[48] = "37.80"  # 跌停价
+    stk_fields[49] = "1.35"  # 量比
+
+    idx_fields = [""] * 50
+    idx_fields[1] = "上证指数"
+    idx_fields[2] = "000001"
+    idx_fields[3] = "3350.00"
+    idx_fields[4] = "3320.00"
+    idx_fields[5] = "3325.00"
+    idx_fields[6] = "5000000"
+    idx_fields[9:29] = ["0"] * 20
+    idx_fields[30] = "20261216143015"
+    idx_fields[33] = "3360.00"
+    idx_fields[34] = "3310.00"
+    idx_fields[37] = "75000000"
+    idx_fields[43] = "1.51"
+
+    raw = f'v_sh600036="{"~".join(stk_fields)}";\nv_sh000001="{"~".join(idx_fields)}";'
+    parsed = parse_tx_realtime_quotes(raw, {"sh600036": "600036.SSE", "sh000001": "000001.SSE"})
+    cmb = parsed["600036.SSE"]
+    assert len(cmb["bids"]) == 5
+    assert len(cmb["asks"]) == 5
+    assert cmb["bids"][0] == {"price": Decimal("42.5000"), "volume": 200}
+    assert cmb["asks"][4] == {"price": Decimal("42.5500"), "volume": 50}
+    # (600 - 400) / (600 + 400) = 0.2000
+    assert cmb["bid_ask_diff"] == 200
+    assert cmb["bid_ask_ratio"] == Decimal("0.2000")
+    assert cmb["outer_vol"] == 580000
+    assert cmb["inner_vol"] == 420000
+    assert cmb["amplitude"] == Decimal("0.023800")
+    assert cmb["circulating_market_cap"] == Decimal("880050000000.0000")
+    assert cmb["limit_up"] == Decimal("46.2000")
+    assert cmb["limit_down"] == Decimal("37.8000")
+    assert cmb["volume_ratio"] == Decimal("1.35")
+
+    sh = parsed["000001.SSE"]
+    assert sh["bids"] == []
+    assert sh["asks"] == []
+    assert sh["bid_ask_ratio"] is None
+    assert sh["amplitude"] == Decimal("0.015100")

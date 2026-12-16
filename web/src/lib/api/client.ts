@@ -4,6 +4,9 @@ export type ApiSchemas = components["schemas"];
 export type HealthResponse = ApiSchemas["HealthResponse"];
 export type AssetSearchResponse = ApiSchemas["AssetSearchResponse"];
 export type AssetDetailResponse = ApiSchemas["AssetDetailResponse"];
+export type AssetPeersResponse = ApiSchemas["AssetPeersResponse"];
+export type OrderBookLevelDTO = ApiSchemas["OrderBookLevelDTO"];
+export type RealtimeSnapshotDTO = ApiSchemas["RealtimeSnapshotDTO"];
 export type MarketOverviewResponse = ApiSchemas["MarketOverviewResponse"];
 export type IndustryHeatmapResponse = ApiSchemas["IndustryHeatmapResponse"];
 export type IndustryConstituentsHeatmapResponse = ApiSchemas["IndustryConstituentsHeatmapResponse"];
@@ -149,6 +152,11 @@ export function fetchAssetDetailApi(
   return apiFetch<AssetDetailResponse>(`/api/v1/assets/${encodeURIComponent(assetId)}${qs}`);
 }
 
+export function fetchAssetPeersApi(assetId: string, limit = 6): Promise<AssetPeersResponse> {
+  const qs = buildQueryString({ limit });
+  return apiFetch<AssetPeersResponse>(`/api/v1/assets/${encodeURIComponent(assetId)}/peers${qs}`);
+}
+
 export function fetchMarketOverviewApi(assetIds?: string[]): Promise<MarketOverviewResponse> {
   const qs =
     assetIds && assetIds.length > 0 ? buildQueryString({ asset_ids: assetIds.join(",") }) : "";
@@ -194,6 +202,30 @@ export function fetchAssetIntradayApi(
   const qs = buildQueryString(params ?? {});
   return apiFetch<AssetIntradayResponse>(
     `/api/v1/market/assets/${encodeURIComponent(assetId)}/intraday${qs}`,
+  );
+}
+
+export function fetchBoardKlineApi(
+  boardName: string,
+  params?: {
+    period?: "1D" | "1W" | "1M";
+  },
+): Promise<AssetKlineResponse> {
+  const qs = buildQueryString(params ?? {});
+  return apiFetch<AssetKlineResponse>(
+    `/api/v1/market/boards/${encodeURIComponent(boardName)}/kline${qs}`,
+  );
+}
+
+export function fetchBoardIntradayApi(
+  boardName: string,
+  params?: {
+    range?: "1D" | "5D";
+  },
+): Promise<AssetIntradayResponse> {
+  const qs = buildQueryString(params ?? {});
+  return apiFetch<AssetIntradayResponse>(
+    `/api/v1/market/boards/${encodeURIComponent(boardName)}/intraday${qs}`,
   );
 }
 

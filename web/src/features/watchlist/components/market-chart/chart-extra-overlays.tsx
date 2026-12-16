@@ -29,6 +29,8 @@ interface ChartExtraOverlaysProps {
   chartTheme: ChartThemeConfig;
   priceClipId: string;
   decimals: number;
+  isIntraday?: boolean;
+  intradayPrevClose?: number | null;
   minPrice: number;
   maxPrice: number;
   priceToY: (p: number) => number;
@@ -54,6 +56,8 @@ export function ChartExtraOverlays({
   chartTheme,
   priceClipId,
   decimals,
+  isIntraday = false,
+  intradayPrevClose = null,
   minPrice,
   maxPrice,
   priceToY,
@@ -73,9 +77,12 @@ export function ChartExtraOverlays({
 }: ChartExtraOverlaysProps) {
   const { padL, plotW, priceTop, priceBottom, priceH } = CHART_GEOMETRY;
   const isCompareMode = compareOverlays.length > 0 && mainComparePct !== null;
+  const isKlineCompare = isCompareMode && !isIntraday;
+  const isIntradayCompare =
+    isCompareMode && isIntraday && intradayPrevClose !== null && intradayPrevClose > 0;
 
   const compareYMapper = (() => {
-    if (!isCompareMode || !mainComparePct) return null;
+    if (!isKlineCompare || !mainComparePct) return null;
     const allVals: number[] = [];
     for (const v of mainComparePct) if (v !== null && Number.isFinite(v)) allVals.push(v);
     for (const s of compareOverlays) {
@@ -101,7 +108,7 @@ export function ChartExtraOverlays({
 
   return (
     <>
-      {!isCompareMode ? (
+      {!isKlineCompare ? (
         <g clipPath={`url(#${priceClipId})`}>
           {showBoll && bollUpper.length > 0 ? (
             <>
@@ -145,7 +152,7 @@ export function ChartExtraOverlays({
         </g>
       ) : null}
 
-      {!isCompareMode
+      {!isKlineCompare
         ? priceLevels.map((lvl) => {
             if (hiddenLevelIds.has(lvl.id)) return null;
             const p = Number(lvl.price);
@@ -189,7 +196,25 @@ export function ChartExtraOverlays({
           })
         : null}
 
-      {isCompareMode && compareYMapper && mainComparePct ? (
+      {isIntradayCompare && intradayPrevClose ? (
+        <g clipPath={`url(#${priceClipId})`} pointerEvents="none">
+          {compareOverlays.map((item) => (
+            <path
+              key={item.assetId}
+              d={buildLinePath(item.pctValues, idxToX, (pct) =>
+                priceToY(intradayPrevClose * (1 + pct)),
+              )}
+              fill="none"
+              stroke={item.color}
+              strokeWidth="1.6"
+              strokeDasharray="4 3"
+              strokeLinejoin="round"
+            />
+          ))}
+        </g>
+      ) : null}
+
+      {isKlineCompare && compareYMapper && mainComparePct ? (
         <g pointerEvents="none">
           <rect
             x={padL + plotW + 2}
@@ -241,7 +266,7 @@ export function ChartExtraOverlays({
         </g>
       ) : null}
 
-      {pinnedBarIdx !== null && !measureRange && !isCompareMode ? (
+      {pinnedBarIdx !== null && !measureRange && !isKlineCompare ? (
         <g pointerEvents="none">
           {(() => {
             const px = idxToX(pinnedBarIdx);

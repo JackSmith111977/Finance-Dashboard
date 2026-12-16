@@ -1,6 +1,6 @@
 # 自选观测 — API 接口契约（API Contract）
 
-> **更新日期**：2026-12-14 ｜ **状态**：已落地
+> **更新日期**：2026-12-16 ｜ **状态**：已落地
 > **所属模块**：[自选观测总览](README.md) ｜ **关联规范**：[data-model.md](data-model.md)、[calculations.md](calculations.md)、[data-sync.md](data-sync.md)
 
 ---
@@ -67,14 +67,15 @@
 
 ---
 
-## 二、 端点契约明细（6 组、26 个端点）
+## 二、 端点契约明细（6 组、29 个端点）
 
 ### 1. 标的搜索与详情（`assets`）
 
 | 方法与路径 | 用途 | 核心参数与响应契约 |
 |---|---|---|
 | `GET /api/v1/assets/search` | 全局搜索框 / 全市场虚拟列表无限分页 | Query：`q`（可选，默认 `""`；为空时返回自选优先的全市场清单）、`asset_types`（逗号分隔，可选 `STOCK,ETF,INDEX`）、`include_inactive`（默认 `false`）、`limit`（默认 `20`，上限 `100`）、`offset`（默认 `0`）。仅查本地 `market.assets` 匹配 `symbol / name / pinyin`（确定性排序）；返回 `{ items: AssetSummary[], total, has_more }`，含是否已在默认/任意自选标记。 |
-| `GET /api/v1/assets/{asset_id}` | 标的详情页首屏聚合 | Query：`include_intraday`（默认 `true`）、`valuation_window`（`3Y\|5Y\|10Y\|ALL`，默认 `5Y`）。库内零日线时触发 Lazy Fetch（**短等 `4.5s`**，超时返回基础元数据 + `freshness.sync_status = "SYNCING"` + `retry_after_sec = 5`，处于 L2 冷却期返回 `DEFERRED` + 剩余冷却秒数）；已有日线时并行短等批量实时快照 `2.0s`（未命中再短等分时 `2.5s`）合成盘中虚拟当日行。响应含 `{ asset, latest_quote, watchlist_ids, meta, metrics, triggered_alerts, freshness }`。 |
+| `GET /api/v1/assets/{asset_id}` | 标的详情页首屏聚合 | Query：`include_intraday`（默认 `true`）、`valuation_window`（`3Y\|5Y\|10Y\|ALL`，默认 `5Y`）。库内零日线时触发 Lazy Fetch（**短等 `4.5s`**，超时返回基础元数据 + `freshness.sync_status = "SYNCING"` + `retry_after_sec = 5`，处于 L2 冷却期返回 `DEFERRED` + 剩余冷却秒数）；已有日线时并行短等批量实时快照 `2.0s`（未命中再短等分时 `2.5s`）合成盘中虚拟当日行。响应含 `{ asset, latest_quote, realtime_snapshot?, watchlist_ids, meta, metrics, triggered_alerts, freshness }`；其中 `realtime_snapshot`（`RealtimeSnapshotDTO`）透出五档买卖盘口 `bids/asks`、委比/委差、外盘/内盘、量比、振幅、涨/跌停价与流通市值（指数自动置空五档与涨跌停）。 |
+| `GET /api/v1/assets/{asset_id}/peers` | 同行业龙头/同行推荐 | Query：`limit`（`1..20`，默认 `6`）。纯本地查询同 `industry_name` 活跃标的并按最新总市值降序返回 `{ asset_id, industry_name, items: AssetSummary[] }`。 |
 
 ---
 
@@ -82,7 +83,7 @@
 
 #### `GET /api/v1/market/overview`
 - **Query 参数**：`asset_ids?`（逗号分隔的指数 ID，默认上证 `000001.SSE`、深成 `399001.SZSE`、创业板 `399006.SZSE`、沪深300 `000300.SSE`、中证500 `000905.SSE`，最多 5 个）。
-- **响应结构**：`{ total_amount, breadth: { up_count, flat_count, down_count }, indices: [{ asset, quote, sparkline }], freshness }`；实时模式下 `breadth` 与 `total_amount` 优先取 `CN_MARKET:OVERVIEW_SNAPSHOT` 全市场快照（并发短等 `4.5s`，超时返 `SYNCING` + `retry_after_sec = 2`，不回退局部自选股计数）；`total_amount` 优先取腾讯批量实时快照的沪深当日成交额，缺失时回退日线求和。各指数 `quote` 优先取批量实时快照 `SPOT:{asset_id}`（短等 `2.5s`）合成虚拟当日行，自动推导缺失 `prev_close`/`change_pct`；`sparkline` 为当日分时采样收盘价字符串序列（分时后台预热未完成时为空数组，轮询收敛后返回）。
+- **响应结构**：`{ total_amount, prev_total_amount?, amount_delta?, amount_delta_pct?, breadth: { up_count, flat_count, down_count, limit_up_count, limit_down_count, activity_pct? }, indices: [{ asset, quote, sparkline }], freshness }`；实时模式下 `breadth` 与 `total_amount` 优先取 `CN_MARKET:OVERVIEW_SNAPSHOT` 全市场快照（并发短等 `4.5s`，超时返 `SYNCING` + `retry_after_sec = 2`，不回退局部自选股计数）；`total_amount` 优先取腾讯批量实时快照的沪深当日成交额，`prev_total_amount` 优先取本地 `000001.SSE + 399001.SZSE` 上一共同交易日 `amount` 之和（用于计算昨日放缩量差额 `amount_delta` 与百分比 `amount_delta_pct`）。各指数 `quote` 优先取批量实时快照 `SPOT:{asset_id}`（短等 `2.5s`）合成虚拟当日行，自动推导缺失 `prev_close`/`change_pct`；`sparkline` 为当日分时采样收盘价字符串序列。
 
 #### `GET /api/v1/market/assets/{asset_id}/kline`
 - **Query 参数**：
@@ -97,7 +98,7 @@
 - **Query 参数**：
   - `range`：`1D`（默认当日分时）/ `5D`（5 日分时，仅当 `period=1` 时有效）
   - `period`：`1`（默认）/ `5` / `15` / `30` / `60`（分钟周期）
-- **响应结构**：`{ asset_id, range, period, prev_close, bars: IntradayBar[], freshness }`；每根 `IntradayBar` 含 `{ bar_time, open, high, low, close, volume, amount, avg_price }`。其中 `avg_price` 为 `period=1` 时按上游返回序列的累计 `amount / volume` 推导的 VWAP 均价黄线（指数置 `null`；`period>1` 聚合桶置 `null`）；`range=5D` 返回上游近 8~9 个交易日的完整分时序列，`prev_close` 取库内最新日线收盘价。分时缓存未命中时同步拉取，失败返回空序列 + `sync_status: "DEFERRED"` + `retry_after_sec = 60`。
+- **响应结构**：`{ asset_id, range, period, prev_close, bars: IntradayBar[], freshness }`；每根 `IntradayBar` 含 `{ bar_time, open, high, low, close, volume, amount, avg_price }`。其中 `avg_price` 为 `period=1` 时按交易日独立重置累计 `amount / volume` 推导的 VWAP 均价黄线（指数置 `null`；`period>1` 聚合桶置 `null`）；`range=1D & period=1` 严格过滤仅返回最新交易日点位并对齐当日昨收 `prev_close`，`range=5D` 返回最近 5 个交易日序列，`period>1` 保留多日序列供分钟 K 线聚合。分时缓存未命中时同步拉取，失败返回空序列 + `sync_status: "DEFERRED"` + `retry_after_sec = 60`。
 
 #### `GET /api/v1/market/heatmap/industries`
 - **用途**：获取全市场一级行业板块热力图汇总（优先同花顺 `stock_board_industry_summary_ths`，失败回退东财 `stock_board_industry_name_em`；盘中 60s / 盘后 6h 内存分级缓存）。
@@ -106,6 +107,16 @@
 #### `GET /api/v1/market/heatmap/industries/{board_name}`
 - **用途**：按行业名称下钻获取板块内成分股实时热力图数据（内存分级缓存）。
 - **响应结构**：`{ board_name, items: [{ asset_id, symbol, name, close, change_pct, amount, total_market_cap, turnover_rate }], total, freshness }`。
+
+#### `GET /api/v1/market/boards/{board_name}/kline`
+- **Query 参数**：`period`（`1D` | `1W` | `1M`，默认 `1D`）。
+- **用途**：获取指定行业板块历史日/周/月 K 线序列供跨品种对比叠加（东财为主 + 同花顺 `1D` 回退，支持申万/东财行业别名匹配与分级内存缓存）。
+- **响应结构**：复用 `AssetKlineResponse`（`asset_id = "BOARD:{board_name}"`）。
+
+#### `GET /api/v1/market/boards/{board_name}/intraday`
+- **Query 参数**：`range`（`1D` | `5D`，默认 `1D`）。
+- **用途**：获取指定行业板块 `1D`（最新 1 日）/ `5D`（最近 5 日）分钟分时序列，结合板块日 K 推导 `prev_close` 归一化基线供分时原图对比叠加。
+- **响应结构**：复用 `AssetIntradayResponse`（`asset_id = "BOARD:{board_name}"`）。
 
 ---
 

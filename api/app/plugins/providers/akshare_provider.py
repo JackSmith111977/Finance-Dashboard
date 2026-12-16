@@ -635,7 +635,7 @@ class AKShareProvider:
                 )
             return self._extract_index_amount_map(raw)
 
-        def _fetch_turnover_pair() -> tuple[Decimal | None, date | None]:
+        def _fetch_turnover_pair() -> tuple[Decimal | None, Decimal | None, date | None]:
             try:
                 spots = self.fetch_realtime_quotes_batch(
                     [("000001.SSE", "INDEX"), ("399001.SZSE", "INDEX")],
@@ -654,7 +654,7 @@ class AKShareProvider:
                         Decimal(str(sh_spot["amount"])) + Decimal(str(sz_spot["amount"]))
                     ).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
                     dt_val = parse_trade_date(sh_spot.get("trade_date"))
-                    return amt_sum, dt_val
+                    return amt_sum, None, dt_val
             except Exception as exc:  # noqa: BLE001
                 log_event(
                     logger,
@@ -670,23 +670,38 @@ class AKShareProvider:
                 sh_amounts = f_sh.result()
                 sz_amounts = f_sz.result()
 
-            common_dates = set(sh_amounts.keys()) & set(sz_amounts.keys())
+            common_dates = sorted(set(sh_amounts.keys()) & set(sz_amounts.keys()))
             if common_dates:
-                t_dt = max(common_dates)
-                return (sh_amounts[t_dt] + sz_amounts[t_dt]).quantize(
-                    PRICE_QUANT, rounding=ROUND_HALF_UP
-                ), t_dt
+                t_dt = common_dates[-1]
+                prev_sum: Decimal | None = None
+                if len(common_dates) >= 2:
+                    p_dt = common_dates[-2]
+                    prev_sum = (sh_amounts[p_dt] + sz_amounts[p_dt]).quantize(
+                        PRICE_QUANT, rounding=ROUND_HALF_UP
+                    )
+                return (
+                    (sh_amounts[t_dt] + sz_amounts[t_dt]).quantize(
+                        PRICE_QUANT, rounding=ROUND_HALF_UP
+                    ),
+                    prev_sum,
+                    t_dt,
+                )
             if sh_amounts and sz_amounts:
                 sh_latest = max(sh_amounts.keys())
                 sz_latest = max(sz_amounts.keys())
                 t_dt = max(sh_latest, sz_latest)
-                return (sh_amounts[sh_latest] + sz_amounts[sz_latest]).quantize(
-                    PRICE_QUANT, rounding=ROUND_HALF_UP
-                ), t_dt
-            return None, None
+                return (
+                    (sh_amounts[sh_latest] + sz_amounts[sz_latest]).quantize(
+                        PRICE_QUANT, rounding=ROUND_HALF_UP
+                    ),
+                    None,
+                    t_dt,
+                )
+            return None, None, None
 
         breadth_data: dict[str, Any] | None = None
         total_amount: Decimal | None = None
+        prev_total_amount: Decimal | None = None
         turnover_date: date | None = None
         errors: list[Exception] = []
 
@@ -707,7 +722,7 @@ class AKShareProvider:
                 )
 
             try:
-                total_amount, turnover_date = fut_turnover.result()
+                total_amount, prev_total_amount, turnover_date = fut_turnover.result()
             except Exception as exc:  # noqa: BLE001
                 errors.append(exc)
                 log_event(
@@ -736,7 +751,15 @@ class AKShareProvider:
             "up_count": breadth_data["up_count"] if breadth_data is not None else None,
             "flat_count": breadth_data["flat_count"] if breadth_data is not None else None,
             "down_count": breadth_data["down_count"] if breadth_data is not None else None,
+            "limit_up_count": breadth_data.get("limit_up_count")
+            if breadth_data is not None
+            else None,
+            "limit_down_count": breadth_data.get("limit_down_count")
+            if breadth_data is not None
+            else None,
+            "activity_pct": breadth_data.get("activity_pct") if breadth_data is not None else None,
             "total_amount": total_amount,
+            "prev_total_amount": prev_total_amount,
             "as_of_date": as_of_date,
         }
         if use_cache:

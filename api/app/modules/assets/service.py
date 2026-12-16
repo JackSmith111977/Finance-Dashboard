@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Literal, cast
+from decimal import Decimal
+from typing import Any, Literal, cast
 
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
@@ -16,8 +17,11 @@ from app.modules.assets.models import Asset, SyncState
 from app.modules.assets.schemas import (
     AssetDetailMeta,
     AssetDetailResponse,
+    AssetPeersResponse,
     AssetSearchItem,
     AssetSearchResponse,
+    OrderBookLevelDTO,
+    RealtimeSnapshotDTO,
 )
 from app.modules.market.helpers import (
     DEFAULT_USER_ID,
@@ -46,6 +50,7 @@ from app.modules.sync.executor import (
 from app.modules.watchlist.models import UserAssetMeta, Watchlist, WatchlistItem
 from app.plugins.metrics import MetricContext, metric_registry
 from app.plugins.providers import akshare_provider, intraday_cache
+from app.plugins.providers.normalizers import to_decimal
 
 CORE_DEFAULT_SEARCH_IDS: tuple[str, ...] = (
     "000001.SSE",
@@ -140,6 +145,135 @@ def search_assets(
     ]
     has_more = (offset + len(items)) < int(total)
     return AssetSearchResponse(items=items, total=int(total), has_more=has_more)
+
+
+def _build_realtime_snapshot(
+    spot_data: dict[str, Any] | None,
+    asset_type: str,
+    latest_db_quote: DailyQuote | None,
+) -> RealtimeSnapshotDTO | None:
+    """将 SPOT 内存快照归一化为分钟级五档盘口与盘面指标视图模型。"""
+    db_circ_mv = latest_db_quote.circulating_market_cap if latest_db_quote is not None else None
+    if spot_data is None:
+        if db_circ_mv is None:
+            return None
+        return RealtimeSnapshotDTO(circulating_market_cap=db_circ_mv)
+
+    is_index = asset_type == "INDEX"
+
+    def _convert_levels(raw_levels: Any) -> list[OrderBookLevelDTO]:
+        if is_index or not isinstance(raw_levels, list):
+            return []
+        items: list[OrderBookLevelDTO] = []
+        for entry in raw_levels:
+            if not isinstance(entry, dict):
+                continue
+            px = to_decimal(entry.get("price"))
+            vol = entry.get("volume")
+            if px is None or vol is None:
+                continue
+            try:
+                vol_int = int(vol)
+            except (TypeError, ValueError):
+                continue
+            if px > Decimal("0") and vol_int > 0:
+                items.append(OrderBookLevelDTO(price=px, volume=vol_int))
+        return items
+
+    circ_mv = to_decimal(spot_data.get("circulating_market_cap"))
+    if circ_mv is None:
+        circ_mv = db_circ_mv
+
+    as_of_raw = spot_data.get("timestamp")
+    as_of_time = str(as_of_raw) if as_of_raw else None
+
+    return RealtimeSnapshotDTO(
+        as_of_time=as_of_time,
+        bids=_convert_levels(spot_data.get("bids")),
+        asks=_convert_levels(spot_data.get("asks")),
+        bid_ask_ratio=None if is_index else to_decimal(spot_data.get("bid_ask_ratio")),
+        bid_ask_diff=(
+            None
+            if is_index or spot_data.get("bid_ask_diff") is None
+            else int(spot_data["bid_ask_diff"])
+        ),
+        outer_vol=(
+            None if is_index or spot_data.get("outer_vol") is None else int(spot_data["outer_vol"])
+        ),
+        inner_vol=(
+            None if is_index or spot_data.get("inner_vol") is None else int(spot_data["inner_vol"])
+        ),
+        volume_ratio=None if is_index else to_decimal(spot_data.get("volume_ratio")),
+        amplitude=to_decimal(spot_data.get("amplitude")),
+        limit_up=None if is_index else to_decimal(spot_data.get("limit_up")),
+        limit_down=None if is_index else to_decimal(spot_data.get("limit_down")),
+        circulating_market_cap=circ_mv,
+    )
+
+
+def list_asset_peers(
+    db: Session,
+    *,
+    asset_id: str,
+    limit: int = 8,
+) -> AssetPeersResponse:
+    """检索同行业（industry_name）同类型的本地同行标的清单，优先按最新总市值降序排列。"""
+    asset = db.get(Asset, asset_id)
+    if asset is None:
+        raise NotFoundError(
+            "ASSET_NOT_FOUND",
+            f"未找到指定标的：{asset_id}",
+            detail={"asset_id": asset_id},
+        )
+
+    industry_name = asset.industry_name.strip() if asset.industry_name else None
+    if not industry_name:
+        return AssetPeersResponse(asset_id=asset_id, industry_name=None, items=[])
+
+    ranked_sq = (
+        select(
+            DailyQuote.asset_id.label("dq_asset_id"),
+            DailyQuote.total_market_cap.label("total_market_cap"),
+            func.row_number()
+            .over(
+                partition_by=DailyQuote.asset_id,
+                order_by=DailyQuote.trade_date.desc(),
+            )
+            .label("rn"),
+        )
+        .select_from(DailyQuote)
+        .subquery()
+    )
+    latest_mv_sq = (
+        select(
+            ranked_sq.c.dq_asset_id,
+            ranked_sq.c.total_market_cap,
+        )
+        .where(ranked_sq.c.rn == 1)
+        .subquery()
+    )
+
+    stmt = (
+        select(Asset)
+        .outerjoin(latest_mv_sq, latest_mv_sq.c.dq_asset_id == Asset.asset_id)
+        .where(
+            Asset.industry_name == industry_name,
+            Asset.asset_type == asset.asset_type,
+            Asset.is_active.is_(True),
+            Asset.asset_id != asset_id,
+        )
+        .order_by(
+            func.coalesce(latest_mv_sq.c.total_market_cap, Decimal("-1")).desc(),
+            Asset.symbol.asc(),
+        )
+        .limit(limit)
+    )
+    peers = list(db.scalars(stmt).all())
+    return AssetPeersResponse(
+        asset_id=asset_id,
+        industry_name=industry_name,
+        items=[asset_orm_to_summary(p) for p in peers],
+    )
 
 
 def get_asset_detail(
@@ -322,6 +456,7 @@ def get_asset_detail(
     return AssetDetailResponse(
         asset=asset_orm_to_summary(asset),
         latest_quote=latest_quote_dto,
+        realtime_snapshot=_build_realtime_snapshot(spot_data, asset.asset_type, latest_db_quote),
         watchlist_ids=watchlist_ids,
         meta=AssetDetailMeta(
             industry_code=asset.industry_code,

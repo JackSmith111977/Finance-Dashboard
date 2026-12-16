@@ -17,7 +17,10 @@ import {
   fetchAssetDetailApi,
   fetchAssetIntradayApi,
   fetchAssetKlineApi,
+  fetchAssetPeersApi,
   fetchAssetTradesApi,
+  fetchBoardIntradayApi,
+  fetchBoardKlineApi,
   fetchHealth,
   fetchIndustryConstituentsHeatmapApi,
   fetchIndustryHeatmapApi,
@@ -52,10 +55,14 @@ export const watchlistQueryKeys = {
   assetSearch: (q: string, assetTypes?: string) =>
     ["asset-search", q, assetTypes ?? "ALL"] as const,
   assetDetail: (assetId: string, window: string) => ["asset-detail", assetId, window] as const,
+  assetPeers: (assetId: string, limit: number) => ["asset-peers", assetId, limit] as const,
   assetKline: (assetId: string, params: Record<string, unknown>) =>
     ["asset-kline", assetId, params] as const,
   assetIntraday: (assetId: string, params: Record<string, unknown>) =>
     ["asset-intraday", assetId, params] as const,
+  boardKline: (boardName: string, period: string) => ["board-kline", boardName, period] as const,
+  boardIntraday: (boardName: string, range: string) =>
+    ["board-intraday", boardName, range] as const,
   assetTrades: (assetId: string) => ["asset-trades", assetId] as const,
   syncStatus: ["sync-status"] as const,
   syncLogs: (params: SyncLogsQueryParams) => ["sync-logs", params] as const,
@@ -291,6 +298,43 @@ export function useAssetIntradayQuery(
     queryKey: watchlistQueryKeys.assetIntraday(assetId, params),
     queryFn: () => fetchAssetIntradayApi(assetId, params),
     enabled: enabled && Boolean(assetId),
+    staleTime: cachePolicy.intraday,
+    gcTime: cachePolicy.gcTime,
+  });
+}
+
+export function useAssetPeersQuery(assetId: string, enabled: boolean, limit = 6) {
+  const cachePolicy = getCacheStaleTimes();
+  return useQuery({
+    queryKey: watchlistQueryKeys.assetPeers(assetId, limit),
+    queryFn: () => fetchAssetPeersApi(assetId, limit),
+    enabled: enabled && Boolean(assetId),
+    staleTime: cachePolicy.staticMeta,
+    gcTime: cachePolicy.gcTime,
+  });
+}
+
+export function useBoardKlineQuery(
+  boardName: string,
+  period: "1D" | "1W" | "1M",
+  enabled: boolean,
+) {
+  const cachePolicy = getCacheStaleTimes();
+  return useQuery({
+    queryKey: watchlistQueryKeys.boardKline(boardName, period),
+    queryFn: () => fetchBoardKlineApi(boardName, { period }),
+    enabled: enabled && Boolean(boardName),
+    staleTime: cachePolicy.kline,
+    gcTime: cachePolicy.gcTime,
+  });
+}
+
+export function useBoardIntradayQuery(boardName: string, range: "1D" | "5D", enabled: boolean) {
+  const cachePolicy = getCacheStaleTimes();
+  return useQuery({
+    queryKey: watchlistQueryKeys.boardIntraday(boardName, range),
+    queryFn: () => fetchBoardIntradayApi(boardName, { range }),
+    enabled: enabled && Boolean(boardName),
     staleTime: cachePolicy.intraday,
     gcTime: cachePolicy.gcTime,
   });
