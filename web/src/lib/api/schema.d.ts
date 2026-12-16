@@ -64,6 +64,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assets/{asset_id}/peers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取同行业本地同行标的推荐列表（按最新市值优先）
+         * @description 基于本地 market.assets.industry_name 查询同行标的清单，0 额外外部请求。
+         */
+        get: operations["api_get_asset_peers_api_v1_assets__asset_id__peers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/market/overview": {
         parameters: {
             query?: never;
@@ -156,6 +176,46 @@ export interface paths {
          * @description 按行业名称下钻返回板块内成分股实时涨跌、成交额与市值。
          */
         get: operations["api_get_industry_constituents_heatmap_api_v1_market_heatmap_industries__board_name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/market/boards/{board_name}/kline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取行业板块日/周/月 K 线序列（供跨品种板块对比叠加）
+         * @description 返回指定行业板块的历史日/周/月 K 线与涨跌幅序列。
+         */
+        get: operations["api_get_board_kline_api_v1_market_boards__board_name__kline_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/market/boards/{board_name}/intraday": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取行业板块 1D/5D 分钟分时序列（供分时跨品种对比叠加）
+         * @description 返回指定行业板块的分钟分时走势与昨日收盘基线。
+         */
+        get: operations["api_get_board_intraday_api_v1_market_boards__board_name__intraday_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -509,6 +569,7 @@ export interface components {
         AssetDetailResponse: {
             asset: components["schemas"]["AssetSummaryDTO"];
             latest_quote?: components["schemas"]["DailyQuoteDTO"] | null;
+            realtime_snapshot?: components["schemas"]["RealtimeSnapshotDTO"] | null;
             /** Watchlist Ids */
             watchlist_ids?: number[];
             meta: components["schemas"]["AssetDetailMeta"];
@@ -551,6 +612,18 @@ export interface components {
             /** Bars */
             bars?: components["schemas"]["KlineBarItem"][];
             freshness: components["schemas"]["FreshnessMeta"];
+        };
+        /**
+         * AssetPeersResponse
+         * @description 同行业同行标的推荐清单响应。
+         */
+        AssetPeersResponse: {
+            /** Asset Id */
+            asset_id: string;
+            /** Industry Name */
+            industry_name?: string | null;
+            /** Items */
+            items?: components["schemas"]["AssetSummaryDTO"][];
         };
         /**
          * AssetSearchItem
@@ -966,7 +1039,7 @@ export interface components {
         };
         /**
          * MarketBreadthDTO
-         * @description 市场涨平跌家数统计。
+         * @description 市场涨平跌家数及情绪温度统计。
          */
         MarketBreadthDTO: {
             /**
@@ -984,6 +1057,18 @@ export interface components {
              * @default 0
              */
             down_count: number;
+            /**
+             * Limit Up Count
+             * @default 0
+             */
+            limit_up_count: number;
+            /**
+             * Limit Down Count
+             * @default 0
+             */
+            limit_down_count: number;
+            /** Activity Pct */
+            activity_pct?: string | null;
         };
         /**
          * MarketOverviewIndexItem
@@ -1005,6 +1090,12 @@ export interface components {
              * Format: decimal
              */
             total_amount: string;
+            /** Prev Total Amount */
+            prev_total_amount?: string | null;
+            /** Amount Delta */
+            amount_delta?: string | null;
+            /** Amount Delta Pct */
+            amount_delta_pct?: string | null;
             breadth: components["schemas"]["MarketBreadthDTO"];
             /** Indices */
             indices?: components["schemas"]["MarketOverviewIndexItem"][];
@@ -1055,6 +1146,19 @@ export interface components {
             value?: string | null;
             /** Zone */
             zone?: string | null;
+        };
+        /**
+         * OrderBookLevelDTO
+         * @description 五档买卖盘口单档价量（手）。
+         */
+        OrderBookLevelDTO: {
+            /**
+             * Price
+             * Format: decimal
+             */
+            price: string;
+            /** Volume */
+            volume: number;
         };
         /**
          * PriceLevelDTO
@@ -1110,6 +1214,36 @@ export interface components {
              * @default #3b82f6
              */
             color: string;
+        };
+        /**
+         * RealtimeSnapshotDTO
+         * @description 分钟级实时盘口快照与盘面衍生字段（源自 qt.gtimg.cn）。
+         */
+        RealtimeSnapshotDTO: {
+            /** As Of Time */
+            as_of_time?: string | null;
+            /** Bids */
+            bids?: components["schemas"]["OrderBookLevelDTO"][];
+            /** Asks */
+            asks?: components["schemas"]["OrderBookLevelDTO"][];
+            /** Bid Ask Ratio */
+            bid_ask_ratio?: string | null;
+            /** Bid Ask Diff */
+            bid_ask_diff?: number | null;
+            /** Outer Vol */
+            outer_vol?: number | null;
+            /** Inner Vol */
+            inner_vol?: number | null;
+            /** Volume Ratio */
+            volume_ratio?: string | null;
+            /** Amplitude */
+            amplitude?: string | null;
+            /** Limit Up */
+            limit_up?: string | null;
+            /** Limit Down */
+            limit_down?: string | null;
+            /** Circulating Market Cap */
+            circulating_market_cap?: string | null;
         };
         /**
          * ScheduledJobDTO
@@ -1756,6 +1890,40 @@ export interface operations {
             };
         };
     };
+    api_get_asset_peers_api_v1_assets__asset_id__peers_get: {
+        parameters: {
+            query?: {
+                /** @description 返回同行数量上限（1..20，默认 8） */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetPeersResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     api_get_market_overview_api_v1_market_overview_get: {
         parameters: {
             query?: {
@@ -1906,6 +2074,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IndustryConstituentsHeatmapResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_get_board_kline_api_v1_market_boards__board_name__kline_get: {
+        parameters: {
+            query?: {
+                /** @description 板块 K 线周期 */
+                period?: "1D" | "1W" | "1M";
+            };
+            header?: never;
+            path: {
+                board_name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetKlineResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_get_board_intraday_api_v1_market_boards__board_name__intraday_get: {
+        parameters: {
+            query?: {
+                /** @description 板块分时区间（1D / 5D） */
+                range?: "1D" | "5D";
+            };
+            header?: never;
+            path: {
+                board_name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetIntradayResponse"];
                 };
             };
             /** @description Validation Error */

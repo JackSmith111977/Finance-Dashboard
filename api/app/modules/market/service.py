@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from collections import OrderedDict
 from datetime import UTC, date, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal, cast
 
 from sqlalchemy import func, select
@@ -55,6 +55,7 @@ from app.plugins.providers import (
     akshare_provider,
     intraday_cache,
 )
+from app.plugins.providers.normalizers import PCT_QUANT, PRICE_QUANT, to_decimal
 
 DEFAULT_OVERVIEW_ASSET_IDS: tuple[str, ...] = (
     "000001.SSE",
@@ -115,6 +116,9 @@ def get_market_overview(
     up_count = 0
     flat_count = 0
     down_count = 0
+    limit_up_count = 0
+    limit_down_count = 0
+    activity_pct: Decimal | None = None
     has_pending_overview = False
 
     cached_overview = intraday_cache.get(MARKET_OVERVIEW_CACHE_KEY)
@@ -143,6 +147,12 @@ def get_market_overview(
             flat_count = int(overview_snapshot["flat_count"])
         if overview_snapshot.get("down_count") is not None:
             down_count = int(overview_snapshot["down_count"])
+        if overview_snapshot.get("limit_up_count") is not None:
+            limit_up_count = int(overview_snapshot["limit_up_count"])
+        if overview_snapshot.get("limit_down_count") is not None:
+            limit_down_count = int(overview_snapshot["limit_down_count"])
+        if overview_snapshot.get("activity_pct") is not None:
+            activity_pct = to_decimal(overview_snapshot["activity_pct"])
         if overview_snapshot.get("total_amount") is not None:
             total_amount = Decimal(str(overview_snapshot["total_amount"]))
         as_of_raw = overview_snapshot.get("as_of_date")
@@ -352,12 +362,62 @@ def get_market_overview(
         )
     )
 
+    # 推导前一交易日两市（上证 + 深证成指）成交额之和，用于计算放缩量对比
+    prev_total_amount: Decimal | None = None
+    ref_trade_date = latest_date
+    if ref_trade_date is not None:
+        prev_rows = db.execute(
+            select(DailyQuote.trade_date, DailyQuote.asset_id, DailyQuote.amount)
+            .where(
+                DailyQuote.asset_id.in_(("000001.SSE", "399001.SZSE")),
+                DailyQuote.trade_date < ref_trade_date,
+                DailyQuote.amount.is_not(None),
+            )
+            .order_by(DailyQuote.trade_date.desc())
+            .limit(20)
+        ).all()
+        by_day: dict[date, dict[str, Decimal]] = {}
+        for row_dt, row_aid, row_amt in prev_rows:
+            if row_amt is not None:
+                by_day.setdefault(row_dt, {})[row_aid] = row_amt
+        for day_dt in sorted(by_day.keys(), reverse=True):
+            pair = by_day[day_dt]
+            if "000001.SSE" in pair and "399001.SZSE" in pair:
+                prev_total_amount = (pair["000001.SSE"] + pair["399001.SZSE"]).quantize(
+                    PRICE_QUANT, rounding=ROUND_HALF_UP
+                )
+                break
+
+    if (
+        prev_total_amount is None
+        and overview_snapshot is not None
+        and not overview_snapshot.get("failed")
+        and overview_snapshot.get("prev_total_amount") is not None
+    ):
+        prev_total_amount = to_decimal(overview_snapshot.get("prev_total_amount"))
+
+    amount_delta: Decimal | None = None
+    amount_delta_pct: Decimal | None = None
+    if total_amount > ZERO and prev_total_amount is not None and prev_total_amount > ZERO:
+        amount_delta = (total_amount - prev_total_amount).quantize(
+            PRICE_QUANT, rounding=ROUND_HALF_UP
+        )
+        amount_delta_pct = (amount_delta / prev_total_amount).quantize(
+            PCT_QUANT, rounding=ROUND_HALF_UP
+        )
+
     return MarketOverviewResponse(
         total_amount=total_amount,
+        prev_total_amount=prev_total_amount,
+        amount_delta=amount_delta,
+        amount_delta_pct=amount_delta_pct,
         breadth=MarketBreadthDTO(
             up_count=up_count,
             flat_count=flat_count,
             down_count=down_count,
+            limit_up_count=limit_up_count,
+            limit_down_count=limit_down_count,
+            activity_pct=activity_pct,
         ),
         indices=indices_out,
         freshness=freshness,
@@ -587,6 +647,36 @@ def _aggregate_intraday_buckets(
     return buckets
 
 
+def _filter_intraday_by_range(
+    raw_bars: list[dict[str, Any]],
+    range_mode: Literal["1D", "5D"],
+    period: int,
+) -> list[dict[str, Any]]:
+    """按请求区间裁切分时缓存：1D 取最新交易日，5D 取最近 5 个交易日，分钟 K 线保留多日序列。"""
+    if not raw_bars or period != 1:
+        return raw_bars
+
+    def _extract_day(item: dict[str, Any]) -> str | None:
+        ts = str(item.get("timestamp") or item.get("bar_time") or "").strip()
+        if len(ts) >= 10 and ts[4] == "-" and ts[7] == "-":
+            return ts[:10]
+        return None
+
+    ordered_days: list[str] = []
+    seen_days: set[str] = set()
+    for bar in raw_bars:
+        day = _extract_day(bar)
+        if day is not None and day not in seen_days:
+            seen_days.add(day)
+            ordered_days.append(day)
+
+    if not ordered_days:
+        return raw_bars
+
+    keep_days = {ordered_days[-1]} if range_mode == "1D" else set(ordered_days[-5:])
+    return [bar for bar in raw_bars if (_extract_day(bar) in keep_days)]
+
+
 def get_asset_intraday(
     db: Session,
     *,
@@ -645,11 +735,21 @@ def get_asset_intraday(
             sync_status = "DEFERRED"
             retry_after_sec = 60
 
+    filtered_bars = _filter_intraday_by_range(cached_bars or [], range_mode, period)
     bars_out = _aggregate_intraday_buckets(
-        cached_bars or [],
+        filtered_bars,
         period,
         is_index=(asset.asset_type == "INDEX"),
     )
+    if bars_out and latest_quote is not None:
+        last_bar_day = bars_out[-1].bar_time[:10]
+        if (
+            len(last_bar_day) == 10
+            and last_bar_day == latest_quote.trade_date.isoformat()
+            and latest_quote.prev_close is not None
+            and latest_quote.prev_close > ZERO
+        ):
+            prev_close = latest_quote.prev_close
     return AssetIntradayResponse(
         asset_id=asset_id,
         range=range_mode,

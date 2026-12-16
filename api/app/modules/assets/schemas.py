@@ -6,7 +6,7 @@ from datetime import date
 
 from pydantic import BaseModel, Field
 
-from app.core.schemas import FreshnessMeta
+from app.core.schemas import DecimalStr, FreshnessMeta
 from app.modules.market.helpers import (
     AssetSummaryDTO,
     DailyQuoteDTO,
@@ -41,11 +41,44 @@ class AssetDetailMeta(BaseModel):
     user_meta: UserAssetMetaDTO = Field(default_factory=UserAssetMetaDTO)
 
 
+class OrderBookLevelDTO(BaseModel):
+    """五档买卖盘口单档价量（手）。"""
+
+    price: DecimalStr
+    volume: int
+
+
+class RealtimeSnapshotDTO(BaseModel):
+    """分钟级实时盘口快照与盘面衍生字段（源自 qt.gtimg.cn）。"""
+
+    as_of_time: str | None = None
+    bids: list[OrderBookLevelDTO] = Field(default_factory=list)
+    asks: list[OrderBookLevelDTO] = Field(default_factory=list)
+    bid_ask_ratio: DecimalStr | None = None
+    bid_ask_diff: int | None = None
+    outer_vol: int | None = None
+    inner_vol: int | None = None
+    volume_ratio: DecimalStr | None = None
+    amplitude: DecimalStr | None = None
+    limit_up: DecimalStr | None = None
+    limit_down: DecimalStr | None = None
+    circulating_market_cap: DecimalStr | None = None
+
+
+class AssetPeersResponse(BaseModel):
+    """同行业同行标的推荐清单响应。"""
+
+    asset_id: str
+    industry_name: str | None = None
+    items: list[AssetSummaryDTO] = Field(default_factory=list)
+
+
 class AssetDetailResponse(BaseModel):
     """标的详情页首屏全量聚合响应结构。"""
 
     asset: AssetSummaryDTO
     latest_quote: DailyQuoteDTO | None = None
+    realtime_snapshot: RealtimeSnapshotDTO | None = None
     watchlist_ids: list[int] = Field(default_factory=list)
     meta: AssetDetailMeta
     metrics: dict[str, MetricValueDTO] = Field(default_factory=dict)

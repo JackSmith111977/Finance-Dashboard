@@ -21,6 +21,7 @@ interface ChartIndicatorLegendProps {
   decimals: number;
   canAddLevel?: boolean;
   onQuickAddLevel?: () => void;
+  embedded?: boolean;
 }
 
 function LegendItemButton({ item, decimals }: { item: TechnicalLineLegendItem; decimals: number }) {
@@ -95,6 +96,7 @@ export function ChartIndicatorLegend({
   decimals,
   canAddLevel = false,
   onQuickAddLevel,
+  embedded = false,
 }: ChartIndicatorLegendProps) {
   if (items.length === 0 && !canAddLevel) return null;
 
@@ -102,11 +104,8 @@ export function ChartIndicatorLegend({
   const targetItems = items.filter((item) => item.group === "target");
   const levelItems = items.filter((item) => item.group === "level");
 
-  return (
-    <aside
-      aria-label="图表线条图例"
-      className="flex shrink-0 flex-wrap items-center gap-1.5 pt-1 lg:max-h-[420px] lg:w-[140px] lg:flex-col lg:flex-nowrap lg:items-stretch lg:overflow-y-auto lg:border-l lg:border-[var(--hairline)] lg:pl-2.5"
-    >
+  const content = (
+    <>
       {indicatorItems.length > 0 ? (
         <div className="flex flex-wrap items-center gap-1.5 lg:flex-col lg:items-stretch">
           <div className="hidden px-1 pb-0.5 text-[10px] font-medium tracking-wider text-[var(--text-muted)] lg:block">
@@ -164,6 +163,23 @@ export function ChartIndicatorLegend({
           ))}
         </div>
       ) : null}
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className="flex flex-wrap items-center gap-1.5 lg:flex-col lg:flex-nowrap lg:items-stretch">
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <aside
+      aria-label="图表线条图例"
+      className="flex shrink-0 flex-wrap items-center gap-1.5 pt-1 lg:max-h-[420px] lg:w-[140px] lg:flex-col lg:flex-nowrap lg:items-stretch lg:overflow-y-auto lg:border-l lg:border-[var(--hairline)] lg:pl-2.5"
+    >
+      {content}
     </aside>
   );
 }

@@ -65,7 +65,7 @@ function fmtVal(v: number | null | undefined, digits = 2): string {
 }
 
 /**
- * 常驻技术副图容器（左侧与主图绘图区 100% 垂直对齐，右侧 140px 独立承载副图指标与 VOL 切换控件）。
+ * 常驻技术副图容器（左侧与主图绘图区 100% 垂直对齐，右侧 164px 独立承载副图指标与 VOL 切换控件）。
  */
 export function ChartSubpaneCanvas({
   chartTheme,
@@ -309,10 +309,10 @@ export function ChartSubpaneCanvas({
         )}
       </div>
 
-      {/* 右侧 140px 副图控件区（与主图右侧图例栏严格垂直对齐） */}
+      {/* 右侧 164px 副图控件区（与主图右侧图例栏严格垂直对齐） */}
       <aside
         aria-label="副图指标控件"
-        className="flex shrink-0 flex-wrap items-center gap-1.5 lg:w-[140px] lg:flex-col lg:items-stretch lg:border-l lg:border-[var(--hairline)] lg:pl-2.5"
+        className="flex shrink-0 flex-wrap items-center gap-1.5 lg:w-[164px] lg:flex-col lg:items-stretch lg:border-l lg:border-[var(--hairline)] lg:pl-2.5"
       >
         <div className="hidden px-1 pb-0.5 text-[10px] font-medium tracking-wider text-[var(--text-muted)] lg:block">
           副图控件

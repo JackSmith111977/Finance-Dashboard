@@ -88,6 +88,23 @@ export function ChartToolbar({
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        {!isMinuteKline ? (
+          <button
+            type="button"
+            onClick={onToggleComparePanel}
+            title="叠加宽基、行业板块、同行股或避险对冲 ETF 对比相对强弱"
+            className={cn(
+              "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
+              compareCount > 0
+                ? "border-violet-500/50 bg-violet-500/15 text-violet-700 dark:text-violet-300"
+                : "border-[var(--hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)]",
+            )}
+          >
+            <GitCompareArrows className="h-3 w-3" />
+            <span>对比{compareCount > 0 ? ` (${compareCount})` : ""}</span>
+          </button>
+        ) : null}
+
         {!isIntraday ? (
           <>
             <button
@@ -119,23 +136,6 @@ export function ChartToolbar({
               <span>区间统计</span>
             </button>
 
-            {!isMinuteKline ? (
-              <button
-                type="button"
-                onClick={onToggleComparePanel}
-                title="叠加指数或同行个股归一化对比相对强弱"
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
-                  compareCount > 0
-                    ? "border-violet-500/50 bg-violet-500/15 text-violet-700 dark:text-violet-300"
-                    : "border-[var(--hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)]",
-                )}
-              >
-                <GitCompareArrows className="h-3 w-3" />
-                <span>对比{compareCount > 0 ? ` (${compareCount})` : ""}</span>
-              </button>
-            ) : null}
-
             {!isIndex && !isMinuteKline ? (
               <button
                 type="button"
@@ -152,7 +152,7 @@ export function ChartToolbar({
             ) : null}
           </>
         ) : (
-          <span className="text-[11px] text-[var(--text-muted)]">
+          <span className="hidden text-[11px] text-[var(--text-muted)] xl:inline">
             {isIndex ? "指数分时 · 无均价黄线" : "白/蓝线现价 · 黄线 VWAP 均价 · 虚线昨收"}
           </span>
         )}

@@ -10,6 +10,32 @@
 
 ---
 
+## [0.1.2] - 2026-12-16
+
+> **盘口快照、市场温度与跨品种联动对比（`v0.1.2`）**：五档盘口深度、大盘 5 档市场温度结构与分时/K 线原图同 `%` 轴跨品种联动对比。
+
+### Added
+
+- **腾讯五档盘口快照与主图右侧双 Tab**：
+  - 后端解析 `qt.gtimg.cn` 五档买卖盘、委比/委差、外盘/内盘、量比、振幅、涨跌停价与流通市值，经 `AssetDetailResponse.realtime_snapshot`（`RealtimeSnapshotDTO`）透出；
+  - 前端新增 `OrderBookPanel` 与主图右侧 `ChartRightSidebar`（「技术图例 / 五档盘口」双 Tab，分时模式自动切至五档盘口，K 线自动切至技术图例，指数自动隐藏盘口）。
+- **大盘 5 档市场温度与昨日成交额对比**：
+  - 后端扩展 `MarketOverviewResponse` 透出 `limit_up_count`、`limit_down_count`、`activity_pct` 及 `prev_total_amount / amount_delta / amount_delta_pct`（基于本地 `000001.SSE + 399001.SZSE` 上一交易日成交额之和推导）；
+  - 前端新增 `MarketBreadthBar`，展示 5 档涨跌结构分布条、涨跌停家数、赚钱效应活跃度及较昨日放/缩量徽标。
+- **同行推荐、行业板块行情接口与分时/K 线跨品种原图对比**：
+  - 后端新增 `GET /api/v1/assets/{asset_id}/peers` 与 `GET /api/v1/market/boards/{board_name}/{kline,intraday}`；
+  - 前端分时（1D / 5D）与日/周/月 K 线全面开放「对比」，支持「宽基锚点」「所属行业板块与同行龙头」「风格与避险对冲 ETF（红利/黄金/国债/银行）」三组预设与全市场搜索；分时叠加保留左侧主标价格刻度、主实线与均价黄线并在右侧对齐统一 `%` 刻度，顶部 `ChartCompareHud` 实时计算同分钟涨跌幅、超额强弱差 `Alpha` 与窗口皮尔逊相关系数 $r$。
+
+### Changed
+
+- **个股详情页头部三段式重构与主副图宽度对齐**：重构 `web/src/features/watchlist/components/asset-detail-header.tsx` 为「左身份+右操作 / 左现价+右 5 列指标矩阵 / 底部 Tab」紧凑布局；同步主图与副图右侧边栏宽度为 `164px`；当日分时默认完整展示 `242` 点（09:30–15:00）。
+
+### Fixed
+
+- **分时跨日残留与 VWAP 失真修复**：修复 `range=1D` 个股及行业板块分时接口混入前一日分钟点位的问题，并在 `compute_intraday_vwap` 中按日期前缀重置累计成交额与成交量，消除跨日均价黄线污染。
+
+---
+
 ## [0.1.1] - 2026-12-14
 
 > **看盘专业化增强（`v0.1.1`）**：全市场行业热力图 + 自选热力图、常驻双副图右侧控件与 K 线三态点击交互。

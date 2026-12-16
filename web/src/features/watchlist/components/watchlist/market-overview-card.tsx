@@ -10,7 +10,6 @@ import { cn } from "@/lib/utils";
 import { adaptMarketOverview } from "../../api/adapters";
 import { useBackendAvailability, useMarketOverviewQuery } from "../../api/hooks";
 import {
-  formatCompactAmount,
   formatDecimal,
   formatSignedPct,
   getDeltaBadgeClass,
@@ -19,6 +18,7 @@ import {
 import { getDemoMarketOverview } from "../../mock-data";
 import { useWatchlistDemoStore } from "../../use-watchlist-demo-store";
 import { MiniSparkline } from "../mini-sparkline";
+import { MarketBreadthBar } from "./market-breadth-bar";
 import { MarketIndustryHeatmap } from "./market-industry-heatmap";
 
 type OverviewIndexItem = ReturnType<typeof getDemoMarketOverview>["indices"][number];
@@ -145,7 +145,6 @@ export function MarketOverviewStrip() {
   );
 
   const { up_count, flat_count, down_count } = overview.breadth;
-  const totalBreadth = Math.max(1, up_count + flat_count + down_count);
   const isColdLoading = isLiveApi && liveOverviewQuery.isLoading && !liveOverviewQuery.data;
   const isOverviewSyncing =
     isLiveApi && liveOverviewQuery.data?.freshness?.sync_status === "SYNCING";
@@ -166,54 +165,13 @@ export function MarketOverviewStrip() {
     <section className="surface-card relative w-full">
       <TopLoadingBar active={isLiveApi && (liveOverviewQuery.isFetching || isOverviewSyncing)} />
 
-      {/* 第一行：两市涨平跌 + 比例条 + 两市成交额 + 右侧编辑按钮 */}
+      {/* 第一行：市场温度（5 档结构 + 涨跌停 + 放缩量）+ 右侧 Tab 与编辑按钮 */}
       <div className="flex h-11 items-center justify-between gap-4 border-b border-[var(--hairline)] px-4">
-        {isBreadthLoading ? (
-          <div className="flex min-w-0 flex-1 items-center gap-4">
-            <div className="flex shrink-0 items-center gap-3">
-              <ShimmerBlock className="h-3.5 w-11" />
-              <ShimmerBlock className="h-3.5 w-10" />
-              <ShimmerBlock className="h-3.5 w-11" />
-            </div>
-            <ShimmerBlock className="hidden h-1.5 max-w-sm flex-1 rounded-full sm:block" />
-            <ShimmerBlock className="hidden h-3.5 w-28 md:block" />
-          </div>
-        ) : (
-          <div
-            className={cn(
-              "flex min-w-0 flex-1 items-center gap-4 transition-opacity duration-150",
-              isRefetching && "opacity-75",
-            )}
-          >
-            <div className="num-tabular flex shrink-0 items-center gap-3 text-xs">
-              <span className="font-medium text-[var(--up)]">涨 {up_count}</span>
-              <span className="text-[var(--flat)]">平 {flat_count}</span>
-              <span className="font-medium text-[var(--down)]">跌 {down_count}</span>
-            </div>
-
-            <div className="hidden h-1.5 max-w-sm flex-1 overflow-hidden rounded-full bg-[var(--surface-muted)] sm:flex">
-              <div
-                style={{ width: `${(up_count / totalBreadth) * 100}%` }}
-                className="bg-[var(--up)]"
-              />
-              <div
-                style={{ width: `${(flat_count / totalBreadth) * 100}%` }}
-                className="bg-[var(--flat)]/40"
-              />
-              <div
-                style={{ width: `${(down_count / totalBreadth) * 100}%` }}
-                className="bg-[var(--down)]"
-              />
-            </div>
-
-            <div className="hidden items-baseline gap-1.5 text-xs md:flex">
-              <span className="text-[var(--text-muted)]">两市成交</span>
-              <span className="num-tabular font-semibold text-[var(--text-primary)]">
-                {formatCompactAmount(overview.total_amount)}
-              </span>
-            </div>
-          </div>
-        )}
+        <MarketBreadthBar
+          overview={overview}
+          isLoading={isBreadthLoading}
+          isRefetching={isRefetching}
+        />
 
         <div className="flex shrink-0 items-center gap-2">
           <div className="inline-flex items-center rounded-full border border-[var(--hairline)] bg-[var(--surface-muted)] p-0.5 text-[11px]">

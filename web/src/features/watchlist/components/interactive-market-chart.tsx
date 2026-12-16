@@ -12,15 +12,14 @@ import { cn } from "@/lib/utils";
 
 import { adaptIntradayResponse, adaptKlineBars } from "../api/adapters";
 import { useAssetIntradayQuery, useAssetKlineQuery, useBackendAvailability } from "../api/hooks";
-import type { PriceLevelItem, TradeRecord } from "../mock-data";
+import type { PriceLevelItem, RealtimeSnapshot, TradeRecord } from "../mock-data";
 import { AxisDensityWheel } from "./market-chart/axis-density-wheel";
+import { ChartCompareHud } from "./market-chart/chart-compare-hud";
 import { ChartComparePopover, type CompareTargetSpec } from "./market-chart/chart-compare-popover";
 import { ChartFloatingStack, type ViewportAnchor } from "./market-chart/chart-floating-stack";
 import { ChartHudReadout } from "./market-chart/chart-hud-readout";
-import {
-  ChartIndicatorLegend,
-  type TechnicalLineLegendItem,
-} from "./market-chart/chart-indicator-legend";
+import { type TechnicalLineLegendItem } from "./market-chart/chart-indicator-legend";
+import { ChartRightSidebar } from "./market-chart/chart-right-sidebar";
 import { ChartSubpaneCanvas } from "./market-chart/chart-subpane-canvas";
 import { ChartSvgCanvas } from "./market-chart/chart-svg-canvas";
 import { ChartToolbar } from "./market-chart/chart-toolbar";
@@ -51,6 +50,7 @@ export type { AdjustMode, ChartAssetSeedInput, ChartMode };
 
 interface InteractiveMarketChartProps {
   seed: ChartAssetSeedInput;
+  realtimeSnapshot?: RealtimeSnapshot | null;
   targetBuyPrice: string | null;
   targetSellPrice: string | null;
   priceLevels?: PriceLevelItem[];
@@ -67,6 +67,7 @@ interface InteractiveMarketChartProps {
  */
 export function InteractiveMarketChart({
   seed,
+  realtimeSnapshot,
   targetBuyPrice,
   targetSellPrice,
   priceLevels = [],
@@ -187,9 +188,11 @@ export function InteractiveMarketChart({
   const { mainComparePct, compareOverlays } = useChartCompareData({
     targets: compareTargets,
     mainVisibleBars: vp.klineBars,
+    mainIntradayBars: vp.intradayBars,
+    mainIntradayPrevClose: vp.intradayData?.prevClose ?? null,
     mode,
     adjust,
-    enabled: !isIntradayLine && !isMinuteKline && compareTargets.length > 0,
+    enabled: !isMinuteKline && compareTargets.length > 0,
   });
 
   const canShowTargets = vp.isIntraday || (!isMinuteKline && adjust !== "hfq");
@@ -540,10 +543,12 @@ export function InteractiveMarketChart({
         onResetViewport={vp.resetViewport}
       />
 
-      {compareOpen && !usesIntradayApi ? (
+      {compareOpen && !isMinuteKline ? (
         <div className="mt-2.5">
           <ChartComparePopover
             currentAssetId={seed.asset.asset_id}
+            currentIndustry={seed.asset.industry_name}
+            isIntraday={vp.isIntraday}
             targets={compareTargets}
             onAddTarget={(spec) => setCompareTargets((prev) => [...prev, spec])}
             onRemoveTarget={(aid) =>
@@ -583,6 +588,14 @@ export function InteractiveMarketChart({
           <SyncStatusPill label="同步最新行情" className="shrink-0" />
         ) : null}
       </div>
+
+      <ChartCompareHud
+        mainName={seed.asset.name}
+        mainComparePct={mainComparePct}
+        compareOverlays={compareOverlays}
+        activeIdx={vp.activeIdx}
+        onRemoveTarget={(aid) => setCompareTargets((prev) => prev.filter((x) => x.assetId !== aid))}
+      />
 
       <div className="mt-2 flex flex-col gap-3 lg:flex-row lg:items-start">
         <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
@@ -771,7 +784,9 @@ export function InteractiveMarketChart({
           </div>
         </div>
 
-        <ChartIndicatorLegend
+        <ChartRightSidebar
+          isIntraday={vp.isIntraday}
+          isIndex={isIndex}
           items={legendItems}
           decimals={decimals}
           canAddLevel={canShowTargets && Boolean(onUpdatePriceLevels)}
@@ -780,6 +795,8 @@ export function InteractiveMarketChart({
               ((vp.activeKlineBar?.close ?? Number(seed.quote.close)) || 10).toFixed(decimals),
             )
           }
+          realtimeSnapshot={realtimeSnapshot}
+          prevClose={vp.intradayData?.prevClose ?? Number(seed.quote.prev_close)}
         />
       </div>
 
