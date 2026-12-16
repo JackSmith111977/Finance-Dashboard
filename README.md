@@ -1,63 +1,168 @@
-# 综合个人金融看板（Finance Dashboard）
+<div align="center">
 
-面向个人投资与投研闭环的综合金融 Web 工作台，基于 **Next.js + Python FastAPI + PostgreSQL** 构建，并原生预留 **MCP（Model Context Protocol）** 与插件扩展接口。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/png/meowfin-lockup-dark-1200w.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/brand/png/meowfin-lockup-light-1200w.png">
+  <img alt="MeowFin" src="docs/assets/brand/png/meowfin-lockup-light-1200w.png" width="320">
+</picture>
 
-> **当前状态**：**`v0.1.3` 已发布（Slice 1 全栈闭环 + `v0.1.1`~`v0.1.3` 看盘专业化增强）** —— 涵盖 PostgreSQL 8 表迁移、6 组 **31 个** REST API 端点、`AKShare 1.20.76` 多源同步与域名级熔断、前后端 4 级分级缓存、`/data-ops` 任务与 `.jsonl` 日志中心、全市场/自选行业热力图、五档盘口与大盘市场温度、跨品种分时/K 线对比、三态 K 线交互、ETF 实时 IOPV/折溢价及 ETF/指数成分股穿透分析。
+<p><strong>MeowFin · 面向个人投资与投研闭环的综合金融工作台</strong></p>
 
-## 核心模块规划
+<p>
+  <a href="https://github.com/JackSmith111977/Finance-Dashboard/actions/workflows/ci.yml">
+    <img src="https://github.com/JackSmith111977/Finance-Dashboard/actions/workflows/ci.yml/badge.svg" alt="CI Status">
+  </a>
+  <a href="https://github.com/JackSmith111977/Finance-Dashboard/tags">
+    <img src="https://img.shields.io/github/v/tag/JackSmith111977/Finance-Dashboard?label=version&style=flat-square&color=111827" alt="Latest Tag">
+  </a>
+  <img src="https://img.shields.io/badge/Next.js-15-000000?style=flat-square&logo=nextdotjs&logoColor=white" alt="Next.js 15">
+  <img src="https://img.shields.io/badge/FastAPI-Python%203.12-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/PostgreSQL-16-336791?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL 16">
+  <img src="https://img.shields.io/badge/Apache%20ECharts-5-AA344D?style=flat-square&logo=apacheecharts&logoColor=white" alt="Apache ECharts">
+</p>
 
-- **驾驶舱（Dashboard）**：市场温度、资产全貌与关键异动提醒
-- **自选观测（Watchlist & Screener）**：自定义分组、估值红绿灯与条件筛选
-- **标的研究与财报分析（Asset Detail）**：财务体检卡、趋势与杜邦可视化、同行对比与原始三表
-- **量化实验室（Quant Lab）**：策略参数化配置、历史回测与组合再平衡模拟
-- **投资复盘（Portfolio & Review）**：持仓账本、交易流水、收益归因与投资纪律（IPS）沉淀
-- **系统配置与扩展（Settings & MCP）**：主题/字体/涨跌色动态配置、原生 `FastMCP` 接口与数据源/指标/策略插件
+<p>
+  <a href="#界面预览">界面预览</a> ·
+  <a href="#核心亮点">核心亮点</a> ·
+  <a href="#系统架构">系统架构</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#模块路线图">路线图</a> ·
+  <a href="#公开文档与贡献指南">文档索引</a>
+</p>
 
-## 技术栈
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/watchlist-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/watchlist-light.png">
+  <img alt="MeowFin 自选观测工作台" src="docs/assets/screenshots/watchlist-light.png" width="100%">
+</picture>
+
+</div>
+
+<br>
+
+> **当前版本：`v0.1.3`** —— 已完成 Slice 1 全栈闭环及 `v0.1.1` ~ `v0.1.3` 看盘专业化增强，覆盖 PostgreSQL **8 张核心表**、6 组 **31 个 REST API 端点**、`AKShare 1.20.76` 多源异步并发同步、前后端 4 级分级缓存与 `/data-ops` 熔断运维中心。
+
+---
+
+## 界面预览
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/assets/screenshots/heatmap.png">
+        <img src="docs/assets/screenshots/heatmap.png" alt="全市场与自选行业热力图" width="100%">
+      </a>
+      <br>
+      <strong>全市场 / 自选行业热力图</strong>
+      <br>
+      <sub>90 个行业板块面积与涨跌热力，支持成交额 / 股票数 / 等权切换及行业下钻。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/assets/screenshots/asset-kline.png">
+        <img src="docs/assets/screenshots/asset-kline.png" alt="个股专业看盘工作台" width="100%">
+      </a>
+      <br>
+      <strong>个股专业看盘工作台</strong>
+      <br>
+      <sub>三态交互日 K 线、多周期与复权切换、纵横密度滑块、常驻副图及实时五档盘口。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/assets/screenshots/etf-constituents.png">
+        <img src="docs/assets/screenshots/etf-constituents.png" alt="ETF 实时估值与成分股穿透" width="100%">
+      </a>
+      <br>
+      <strong>ETF 实时估值与成分股穿透</strong>
+      <br>
+      <sub>实时 IOPV 估值、折溢价率、基金规模/申赎状态，配套技术图例与下方成分股穿透卡片。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/assets/screenshots/data-ops.png">
+        <img src="docs/assets/screenshots/data-ops.png" alt="数据中心与熔断运维" width="100%">
+      </a>
+      <br>
+      <strong>数据中心与熔断运维（<code>/data-ops</code>）</strong>
+      <br>
+      <sub>交易日水位监控、盘后定时调度状态、手动补采与 6 桶隔离域名级熔断器。</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 核心亮点
+
+- **全链路金融数值精度**：后端价格、成交额、估值比率与份额全链路采用 `Decimal` 与 PostgreSQL `NUMERIC` 存储，比率类指标统一按小数比例归一化，杜绝浮点误差。
+- **多源韧性与 4 级分级缓存**：围绕 `AKShare 1.20.76` 构建腾讯实时快照、新浪行情、东财/中证/国证等多源回退链路，结合 **6 桶域名级熔断器** 与指数退避冷却；前后端按实时性分层缓存（30s 快照 / 15m 基本面 / 7d 静态权重）。
+- **专业看盘与跨品种叠加**：自研 SVG 金融图表引擎，支持 K 线「悬浮 / 锁定单根 / 区间测算」三态交互、可拖拽浮层信息栈、纵横轴无极密度滑块，以及分时/K 线跨品种涨跌幅叠加对比。
+- **ETF 实时透视与成分股穿透**：零额外请求提取盘中 `IOPV`、折溢价率与基金份额，整合沪深 PCF 清单、季度持仓与中证/国证指数权重，支持 CR10 集中度、行业暴露分布与当日拉动贡献排序。
+- **多皮肤 Design Token 与原生 MCP 边界**：内置 `useChartTheme()` 驱动亮/暗双模式与多套桌面级皮肤切换，后端原生预留 `FastMCP` 只读工具接口与数据源插件抽象。
+
+---
+
+## 系统架构
+
+<div align="center">
+  <img src="docs/diagrams/system-architecture.png" alt="MeowFin 系统总体架构图" width="100%">
+</div>
+
+### 技术栈
 
 | 层级 | 选型 |
 |---|---|
-| **前端** | `Next.js (App Router)`、`TypeScript`、`Tailwind CSS`、`shadcn/ui`、`TanStack Query`、`Zustand`、`TanStack Table` |
-| **可视化** | `Apache ECharts`、原生响应式 SVG（`useChartTheme()` 驱动） |
-| **后端与扩展** | `Python`、`FastAPI`、`Pydantic v2`、`SQLAlchemy 2.0`、`Alembic`、`Pandas`、`APScheduler`、`FastMCP` |
-| **数据库与数据源** | `PostgreSQL`（Docker）、`AKShare`（起步，数据源走插件抽象） |
-| **工具链** | `pnpm`、`uv`、`openapi-typescript`、`Ruff`、`Pyright`、`ESLint + Prettier` |
+| **前端** | `Next.js 15 (App Router)`、`TypeScript`、`Tailwind CSS`、`shadcn/ui`、`TanStack Query`、`Zustand`、`TanStack Table` |
+| **可视化** | `Apache ECharts`、自研响应式 SVG 金融图表引擎（`useChartTheme()` 驱动） |
+| **后端与扩展** | `Python 3.12`、`FastAPI`、`Pydantic v2`、`SQLAlchemy 2.0`、`Alembic`、`Pandas`、`APScheduler`、`FastMCP` |
+| **数据库与数据源** | `PostgreSQL 16`（Docker 双 Schema：`market` + `workspace`）、`AKShare 1.20.76`（插件抽象） |
+| **工程化与质量门禁** | `pnpm`、`uv`、`openapi-typescript`、`Ruff`、`Pyright`、`Pytest`、`ESLint + Prettier`、GitHub Actions CI |
 
-## 目录结构
+<details>
+<summary>展开查看：项目目录结构与细粒度架构图索引</summary>
 
 ```text
 finance-dashboard/
-├── README.md         # 项目说明与快速开始
-├── start.bat         # Windows 一键极速启动（生产模式：自动清旧进程/顺延冲突端口/启 DB+API+Web）
-├── start-dev.bat     # Windows 一键开发启动（后端热重载 + Next.js Turbopack）
+├── README.md         # 项目总览与快速开始
+├── CHANGELOG.md      # 版本变更日志
+├── start.bat         # Windows 一键极速启动（生产模式：清旧进程 / 冲突端口自动顺延 / DB+API+Web）
+├── start-dev.bat     # Windows 一键开发启动（uvicorn --reload + next dev --turbopack）
 ├── stop.bat          # Windows 一键清理前后端进程树（支持传参 -StopDb 一并停止数据库）
-├── scripts/          # 跨模式 PowerShell 进程/端口/环境自愈控制脚本
-├── .env.example      # 环境变量模板（本地复制为 .env）
-├── .editorconfig     # 统一缩进与换行规范
-├── .gitattributes    # 跨平台 LF/CRLF 换行约定
-├── .githooks/        # 轻量 pre-commit 防泄露/增量检查与 commit-msg 校验
-├── docs/             # 架构设计、工程规范与模块文档（含 draw.io 源文件与 PNG）
+├── scripts/          # 跨模式 PowerShell 进程 / 端口 / 环境自愈控制脚本
+├── .github/          # GitHub Actions CI 工作流（Backend + Frontend 双 Job 门禁）
+├── .githooks/        # pre-commit 增量检查与 commit-msg 校验
+├── docs/             # 架构设计、工程规范、品牌资产与界面截图
 ├── web/              # Next.js (App Router) 前端工程与多皮肤主题引擎
 └── api/              # Python FastAPI + MCP 模块化单体后端与 Alembic 迁移
 ```
 
+**相关架构与机制图（均附带 `.drawio` 源文件）**：
+- [自选模块 8 表 ER 图（watchlist-er.png）](docs/modules/watchlist/diagrams/watchlist-er.png)
+- [多源同步与 6 桶域名级熔断机制（watchlist-sync-resilience.png）](docs/modules/watchlist/diagrams/watchlist-sync-resilience.png)
+- [前后端并行调度与 4 级缓存管线（watchlist-request-concurrency.png）](docs/modules/watchlist/diagrams/watchlist-request-concurrency.png)
+- [衍生指标计算管线（watchlist-metric-pipeline.png）](docs/modules/watchlist/diagrams/watchlist-metric-pipeline.png)
+- [K 线三态交互状态机（kline-interaction-fsm.png）](docs/modules/watchlist/diagrams/kline-interaction-fsm.png)
+- [多皮肤视觉令牌架构（ui-theme-architecture.png）](docs/diagrams/ui-theme-architecture.png)
+
+</details>
+
+---
+
 ## 快速开始
 
-### 0. Windows 一键启动与停止（日常自用推荐）
+> [!TIP]
+> **Windows 日常自用推荐**：完成一次环境准备（`cp .env.example .env`、`cd api && uv sync`、`cd web && pnpm install`）并启动 Docker Desktop 后，直接双击 [start.bat](start.bat) 即可一键启动数据库、迁移表结构并拉起前后端：
+> - 自动清理遗留项目进程树，**不误杀外部程序**；若 `3000` / `8000` 端口被占用则自动顺延并联动代理地址；
+> - 需要热重载调试可使用 [start-dev.bat](start-dev.bat)；日常退出双击 [stop.bat](stop.bat)（带 `-StopDb` 可一并关闭数据库容器）。
 
-完成一次环境初始化（`cp .env.example .env`、`cd api && uv sync`、`cd web && pnpm install`）并确保 Docker Desktop 已安装后，直接双击项目根目录脚本即可：
-
-- **日常极速启动（推荐）**：双击 [start.bat](start.bat)（或运行 `powershell -File scripts\start.ps1`）
-  - 自动清理此前遗留的旧项目进程树，避免重复启动冲突；
-  - 若默认端口（`3000` / `8000`）被第三方无关程序占用，**不误杀外部程序**并自动顺延至可用端口，同时自动联动更新前后端代理地址；
-  - 自动检查/启动 PostgreSQL 容器与 `alembic upgrade head` 迁移，智能按源码变动按需 `next build` 后启动后台服务并自动打开浏览器。
-- **开发调试启动**：双击 [start-dev.bat](start-dev.bat)（启用 `uvicorn --reload` 与 `next dev --turbopack`）。
-- **一键停止清理**：双击 [stop.bat](stop.bat) 彻底终止项目前后端进程树；如需连同数据库一起停止，可运行 `stop.bat -StopDb`。
+<details>
+<summary>手动分步部署指南（Linux / macOS / 自定义端口适用）</summary>
 
 ### 1. 基础环境要求
 - **Node.js 20+** 与 **pnpm**
 - **Python 3.12+** 与 **uv**
-- **Docker**（用于运行 PostgreSQL）
+- **Docker**（用于运行 PostgreSQL 16）
 
 ### 2. 初始化环境与 Git Hooks
 
@@ -89,7 +194,25 @@ pnpm install
 pnpm dev
 ```
 
-访问 `http://localhost:3000` 即可看到驾驶舱底座与系统配置页。若修改了后端 Pydantic 模型，可在 `api/` 导出 OpenAPI JSON 后于 `web/` 运行 `pnpm gen:api` 同步 TypeScript 类型。
+访问 `http://localhost:3000` 即可进入工作台。若修改了后端 Pydantic 模型，可在 `api/` 导出 OpenAPI JSON 后于 `web/` 运行 `pnpm gen:api` 同步 TypeScript 类型。
+
+</details>
+
+---
+
+## 模块路线图
+
+| 模块 | 当前状态 | 能力范围 |
+|---|---|---|
+| **自选观测与市场温度（Watchlist）** | `✅ 已发布 (v0.1.0 ~ v0.1.3)` | 自定义分组、涨平跌/活跃度、全市场与自选行业热力图、缩略分时、4 级分级缓存与条件筛选 |
+| **标的行情与 ETF 穿透（Asset Detail）** | `✅ 已发布 (v0.1.0 ~ v0.1.3)` | 三态 K 线、五档盘口、跨品种叠加、历史估值分位带、ETF 实时 IOPV/折溢价与成分股穿透 |
+| **数据运维与熔断中心（Data Ops）** | `✅ 已发布 (v0.1.0 ~ v0.1.3)` | 行情交易日水位监控、APScheduler 盘后补采、6 桶域名级熔断控制与 `.jsonl` 结构化日志流 |
+| **基础工程与 CI 门禁（Engineering）** | `✅ 已发布 (v0.1.0 ~ v0.1.3)` | Windows 一键自愈脚本、GitHub Actions 前后端双 Job 门禁、OpenAPI 强类型契约生成 |
+| **财报三表与筹码资金（Slice 2 / v0.1.4）** | `🚧 下一阶段` | 分行业财报模板与单季/TTM 引擎、经营分红追踪、分屏看盘模式、CYQ 筹码与资金席位拼图 |
+| **驾驶舱与投资复盘（Dashboard & Review）** | `📋 远期规划` | 全局资产配置概览、持仓账本与交易流水、收益归因与投资纪律（IPS）沉淀 |
+| **量化实验室与原生 AI（Quant & FastMCP）** | `📋 远期规划` | 策略参数化历史回测、组合再平衡模拟、原生 `FastMCP` 只读投研工具接口 |
+
+---
 
 ## 公开文档与贡献指南
 
@@ -98,3 +221,6 @@ pnpm dev
 - [UI/UX 与皮肤视觉设计规范（ui-ux-design.md）](docs/ui-ux-design.md)：Design Tokens、动效规范、金融图表契约与多皮肤扩展架构。
 - [工程管理与开发规范（engineering-rules.md）](docs/engineering-rules.md)：Git 分支与提交规范、SemVer 版本管理、简体中文注释、draw.io 绘图与日志可观测性规范。
 - [变更日志（CHANGELOG.md）](CHANGELOG.md)：按版本记录里程碑能力、金融口径变化、重要修复与破坏性改动。
+
+> [!NOTE]
+> **免责声明**：本项目仅用于个人金融数据工程学习、可视化研究与量化工具探索，所展示的任何行情指标、估值分位与成分股数据均**不构成任何投资建议**。

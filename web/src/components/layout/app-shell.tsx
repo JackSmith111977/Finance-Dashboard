@@ -2,7 +2,6 @@
 
 import { useQuery } from "@tanstack/react-query";
 import {
-  Activity,
   BookOpenCheck,
   ChevronLeft,
   ChevronRight,
@@ -20,6 +19,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { MeowFinLogo } from "@/components/brand/meowfin-logo";
 import { GlobalSearchModal } from "@/features/watchlist/components/global-search-modal";
 import { fetchHealth } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
@@ -125,14 +125,9 @@ export function AppShell({ children }: AppShellProps) {
         <div className="flex h-full w-60 flex-col justify-between overflow-y-auto px-3 py-4">
           <div className="space-y-6">
             <div className="flex items-center gap-2.5 px-2.5">
-              <div
-                className="flex h-8 w-8 items-center justify-center bg-[var(--accent)] text-[var(--accent-foreground)]"
-                style={{ borderRadius: "var(--radius-s)" }}
-              >
-                <Activity className="h-4 w-4" />
-              </div>
+              <MeowFinLogo size={30} className="shrink-0 text-[var(--text-primary)]" />
               <div>
-                <div className="text-sm font-semibold tracking-tight">FinBench</div>
+                <div className="text-sm font-semibold tracking-tight">MeowFin</div>
                 <div className="text-[11px] text-[var(--text-muted)]">个人投研工作台</div>
               </div>
             </div>
