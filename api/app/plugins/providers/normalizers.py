@@ -606,6 +606,10 @@ def parse_tx_realtime_quotes(
         raw_limit_up = to_decimal(parts[47]) if len(parts) > 47 else None
         raw_limit_down = to_decimal(parts[48]) if len(parts) > 48 else None
         raw_vol_ratio = to_decimal(parts[49]) if len(parts) > 49 else None
+        is_etf = len(parts) > 61 and parts[61].strip().upper() == "ETF"
+        raw_fund_shares = to_decimal(parts[72]) if is_etf and len(parts) > 72 else None
+        raw_premium_pct = to_decimal(parts[77]) if is_etf and len(parts) > 77 else None
+        raw_iopv = to_decimal(parts[78]) if is_etf and len(parts) > 78 else None
         ts_str = _parse_compact_tx_timestamp(parts[30]) or f"{date.today().isoformat()} 15:00:00"
 
         bids = _parse_tx_order_levels(parts, 9)
@@ -631,6 +635,29 @@ def parse_tx_realtime_quotes(
         pct_q = (
             ((close_q - prev_q) / prev_q).quantize(PCT_QUANT, rounding=ROUND_HALF_UP)
             if prev_q is not None and prev_q > ZERO
+            else None
+        )
+        iopv_q = (
+            raw_iopv.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+            if raw_iopv is not None and raw_iopv > ZERO
+            else None
+        )
+        if raw_premium_pct is not None:
+            premium_q: Decimal | None = (raw_premium_pct / HUNDRED).quantize(
+                PCT_QUANT, rounding=ROUND_HALF_UP
+            )
+        elif iopv_q is not None and iopv_q > ZERO:
+            premium_q = ((close_q - iopv_q) / iopv_q).quantize(PCT_QUANT, rounding=ROUND_HALF_UP)
+        else:
+            premium_q = None
+        fund_shares_q = (
+            raw_fund_shares.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+            if raw_fund_shares is not None and raw_fund_shares > ZERO
+            else None
+        )
+        fund_scale_q = (
+            (fund_shares_q * close_q).quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+            if fund_shares_q is not None
             else None
         )
 
@@ -705,6 +732,10 @@ def parse_tx_realtime_quotes(
                 if raw_vol_ratio is not None and raw_vol_ratio >= ZERO
                 else None
             ),
+            "iopv": iopv_q,
+            "premium_rate": premium_q,
+            "fund_shares": fund_shares_q,
+            "fund_scale": fund_scale_q,
         }
 
     return results

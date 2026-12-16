@@ -14,6 +14,7 @@ import {
   createAssetTradeApi,
   createWatchlistApi,
   deleteTradeRecordApi,
+  fetchAssetConstituentsApi,
   fetchAssetDetailApi,
   fetchAssetIntradayApi,
   fetchAssetKlineApi,
@@ -56,6 +57,8 @@ export const watchlistQueryKeys = {
     ["asset-search", q, assetTypes ?? "ALL"] as const,
   assetDetail: (assetId: string, window: string) => ["asset-detail", assetId, window] as const,
   assetPeers: (assetId: string, limit: number) => ["asset-peers", assetId, limit] as const,
+  assetConstituents: (assetId: string, limit: number) =>
+    ["asset-constituents", assetId, limit] as const,
   assetKline: (assetId: string, params: Record<string, unknown>) =>
     ["asset-kline", assetId, params] as const,
   assetIntraday: (assetId: string, params: Record<string, unknown>) =>
@@ -311,6 +314,22 @@ export function useAssetPeersQuery(assetId: string, enabled: boolean, limit = 6)
     enabled: enabled && Boolean(assetId),
     staleTime: cachePolicy.staticMeta,
     gcTime: cachePolicy.gcTime,
+  });
+}
+
+export function useAssetConstituentsQuery(
+  assetId: string,
+  options: { enabled: boolean; limit?: number },
+) {
+  const limit = options.limit ?? 100;
+  const cachePolicy = getCacheStaleTimes();
+  return useQuery({
+    queryKey: watchlistQueryKeys.assetConstituents(assetId, limit),
+    queryFn: () => fetchAssetConstituentsApi(assetId, { limit }),
+    enabled: options.enabled && Boolean(assetId),
+    staleTime: cachePolicy.assetDetail,
+    gcTime: cachePolicy.gcTime,
+    refetchOnWindowFocus: false,
   });
 }
 

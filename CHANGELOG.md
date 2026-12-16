@@ -10,6 +10,28 @@
 
 ---
 
+## [0.1.3] - 2026-12-16
+
+> **ETF 实时指标增强与 ETF / 指数成分股穿透分析（`v0.1.3`）**：实时 IOPV/折溢价/份额规模透出、每日 PCF 与中证/国证成分股落表穿透、行业暴露条及固定高度等高滚动成分列表。
+
+### Added
+
+- **ETF 实时估值与官方净值档案透出**：
+  - 扩展 `parse_tx_realtime_quotes` 解析腾讯快照中的 ETF 专属字段（`iopv` 实时估值、`premium_rate` 折溢价率、`fund_shares` 总份额与推算 `fund_scale` 基金规模），仅对 `ETF` 标的生效；
+  - 新增 `fetch_etf_profile_map`（同花顺 `fund_etf_spot_ths`，进程内 30 分钟缓存）封装单位净值、累计净值、净值日增长率与申购/赎回状态，随 `GET /api/v1/assets/{asset_id}` 返回 `etf_profile`（`EtfProfileDTO`）；
+  - 前端新增 [asset-header-metrics.tsx](web/src/features/watchlist/components/asset-detail/asset-header-metrics.tsx)，ETF 详情页抬头优先呈现 IOPV、折溢价率、基金规模、总份额、官方净值与申赎状态。
+- **`market.asset_constituents` 落表与成分股穿透接口**：
+  - 新增 PostgreSQL 表 `market.asset_constituents`（Alembic 迁移 `20261216_0004`）与对应 ORM `AssetConstituent`；
+  - 新增 `GET /api/v1/assets/{asset_id}/constituents`：ETF 优先拉取当日 `fund_etf_pcf` 申赎清单（并基于本地成分股批量快照与 `creation_unit_nav` 核算精确权重），缺失时自动降级 `fund_portfolio_hold_em` 季报重仓；指数按代码/交易所路由至中证（`index_stock_cons_weight_csindex`）或国证（`index_detail_cni`）双向回退，同步匹配本地 `constituent_asset_id` 供点击下钻、计算前十大集中度（CR10）、聚合 Top 8 行业暴露并实时计算当日拉动贡献（`weight × change_pct`）。
+- **成分股穿透分析卡片（卡片摘要 + 固定高度内滚列表）**：
+  - 新增 [asset-constituents-card.tsx](web/src/features/watchlist/components/asset-detail/asset-constituents-card.tsx)，集成数据源徽标、截止日期、CR10、Top 6 行业权重彩条、关键词过滤、按「权重 / 拉动贡献」排序及一键强刷；列表采用固定外框与吸顶表头内部滚动，点击个股直达 `/asset/[assetId]`。
+
+### Changed
+
+- **ETF 与指数详情页下栏布局升级**：ETF 详情页以「ETF 成分股穿透分析」卡片直接替换原占位说明卡位，并通过 CSS Grid 锚定与右侧「区间表现与观测锚点」卡片精准等高对齐；指数（`INDEX`）详情页在估值/锚点双栏下方复用同一固定高度滚动成分股卡片。
+
+---
+
 ## [0.1.2] - 2026-12-16
 
 > **盘口快照、市场温度与跨品种联动对比（`v0.1.2`）**：五档盘口深度、大盘 5 档市场温度结构与分时/K 线原图同 `%` 轴跨品种联动对比。

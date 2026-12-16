@@ -5,6 +5,8 @@ export type HealthResponse = ApiSchemas["HealthResponse"];
 export type AssetSearchResponse = ApiSchemas["AssetSearchResponse"];
 export type AssetDetailResponse = ApiSchemas["AssetDetailResponse"];
 export type AssetPeersResponse = ApiSchemas["AssetPeersResponse"];
+export type AssetConstituentsResponse = ApiSchemas["AssetConstituentsResponse"];
+export type EtfProfileDTO = ApiSchemas["EtfProfileDTO"];
 export type OrderBookLevelDTO = ApiSchemas["OrderBookLevelDTO"];
 export type RealtimeSnapshotDTO = ApiSchemas["RealtimeSnapshotDTO"];
 export type MarketOverviewResponse = ApiSchemas["MarketOverviewResponse"];
@@ -155,6 +157,19 @@ export function fetchAssetDetailApi(
 export function fetchAssetPeersApi(assetId: string, limit = 6): Promise<AssetPeersResponse> {
   const qs = buildQueryString({ limit });
   return apiFetch<AssetPeersResponse>(`/api/v1/assets/${encodeURIComponent(assetId)}/peers${qs}`);
+}
+
+export function fetchAssetConstituentsApi(
+  assetId: string,
+  params?: { limit?: number; refresh?: boolean },
+): Promise<AssetConstituentsResponse> {
+  const qs = buildQueryString({
+    limit: params?.limit,
+    refresh: params?.refresh ? "true" : undefined,
+  });
+  return apiFetch<AssetConstituentsResponse>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/constituents${qs}`,
+  );
 }
 
 export function fetchMarketOverviewApi(assetIds?: string[]): Promise<MarketOverviewResponse> {

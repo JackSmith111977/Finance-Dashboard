@@ -20,6 +20,7 @@ from app.modules.assets.schemas import (
     AssetPeersResponse,
     AssetSearchItem,
     AssetSearchResponse,
+    EtfProfileDTO,
     OrderBookLevelDTO,
     RealtimeSnapshotDTO,
 )
@@ -50,6 +51,7 @@ from app.modules.sync.executor import (
 from app.modules.watchlist.models import UserAssetMeta, Watchlist, WatchlistItem
 from app.plugins.metrics import MetricContext, metric_registry
 from app.plugins.providers import akshare_provider, intraday_cache
+from app.plugins.providers.etf_constituents import fetch_etf_profile_map
 from app.plugins.providers.normalizers import to_decimal
 
 CORE_DEFAULT_SEARCH_IDS: tuple[str, ...] = (
@@ -160,6 +162,7 @@ def _build_realtime_snapshot(
         return RealtimeSnapshotDTO(circulating_market_cap=db_circ_mv)
 
     is_index = asset_type == "INDEX"
+    is_etf = asset_type == "ETF"
 
     def _convert_levels(raw_levels: Any) -> list[OrderBookLevelDTO]:
         if is_index or not isinstance(raw_levels, list):
@@ -208,6 +211,10 @@ def _build_realtime_snapshot(
         limit_up=None if is_index else to_decimal(spot_data.get("limit_up")),
         limit_down=None if is_index else to_decimal(spot_data.get("limit_down")),
         circulating_market_cap=circ_mv,
+        iopv=to_decimal(spot_data.get("iopv")) if is_etf else None,
+        premium_rate=to_decimal(spot_data.get("premium_rate")) if is_etf else None,
+        fund_shares=to_decimal(spot_data.get("fund_shares")) if is_etf else None,
+        fund_scale=to_decimal(spot_data.get("fund_scale")) if is_etf else None,
     )
 
 
@@ -453,10 +460,29 @@ def get_asset_detail(
                 retry_after_sec=5,
             )
 
+    etf_profile_dto: EtfProfileDTO | None = None
+    if asset.asset_type == "ETF" and settings.enable_live_sync:
+        try:
+            profile_map = fetch_etf_profile_map(akshare_provider)
+            raw_prof = profile_map.get(asset.symbol)
+            if raw_prof is not None:
+                etf_profile_dto = EtfProfileDTO(
+                    unit_nav=raw_prof.get("unit_nav"),
+                    acc_nav=raw_prof.get("acc_nav"),
+                    nav_date=raw_prof.get("nav_date"),
+                    nav_change_pct=raw_prof.get("nav_change_pct"),
+                    subscribe_status=raw_prof.get("subscribe_status"),
+                    redeem_status=raw_prof.get("redeem_status"),
+                    fund_type=raw_prof.get("fund_type"),
+                )
+        except Exception:  # noqa: BLE001
+            etf_profile_dto = None
+
     return AssetDetailResponse(
         asset=asset_orm_to_summary(asset),
         latest_quote=latest_quote_dto,
         realtime_snapshot=_build_realtime_snapshot(spot_data, asset.asset_type, latest_db_quote),
+        etf_profile=etf_profile_dto,
         watchlist_ids=watchlist_ids,
         meta=AssetDetailMeta(
             industry_code=asset.industry_code,

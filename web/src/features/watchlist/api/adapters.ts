@@ -1,8 +1,10 @@
 import type {
   ApiSchemas,
+  AssetConstituentsResponse,
   AssetDetailResponse,
   AssetIntradayResponse,
   AssetKlineResponse,
+  EtfProfileDTO,
   MarketOverviewResponse,
   RealtimeSnapshotDTO,
   TradeRecordDTO,
@@ -13,10 +15,12 @@ import type {
 
 import type {
   AlertRule,
+  AssetConstituentsData,
   AssetSummary,
   AssetType,
   CompareOp,
   DailyQuoteSnapshot,
+  EtfProfile,
   FreshnessMeta,
   IntradayBar,
   KlineBar,
@@ -420,6 +424,50 @@ export function adaptRealtimeSnapshot(
     limit_up: dto.limit_up ?? null,
     limit_down: dto.limit_down ?? null,
     circulating_market_cap: dto.circulating_market_cap ?? null,
+    iopv: dto.iopv ?? null,
+    premium_rate: dto.premium_rate ?? null,
+    fund_shares: dto.fund_shares ?? null,
+    fund_scale: dto.fund_scale ?? null,
+  };
+}
+
+export function adaptEtfProfile(dto: EtfProfileDTO | null | undefined): EtfProfile | null {
+  if (!dto) return null;
+  return {
+    unit_nav: dto.unit_nav ?? null,
+    acc_nav: dto.acc_nav ?? null,
+    nav_date: dto.nav_date ?? null,
+    nav_change_pct: dto.nav_change_pct ?? null,
+    subscribe_status: dto.subscribe_status ?? null,
+    redeem_status: dto.redeem_status ?? null,
+    fund_type: dto.fund_type ?? null,
+  };
+}
+
+export function adaptAssetConstituents(resp: AssetConstituentsResponse): AssetConstituentsData {
+  return {
+    asset_id: resp.asset_id,
+    asset_type: resp.asset_type,
+    source_type: resp.source_type ?? null,
+    source_label: resp.source_label ?? null,
+    as_of_date: resp.as_of_date ?? null,
+    total_count: resp.total_count ?? 0,
+    top_10_weight: resp.top_10_weight ?? null,
+    items: (resp.items ?? []).map((item) => ({
+      constituent_asset_id: item.constituent_asset_id ?? null,
+      symbol: item.symbol,
+      name: item.name,
+      weight: item.weight ?? null,
+      shares: item.shares ?? null,
+      industry_name: item.industry_name ?? null,
+      latest_price: item.latest_price ?? null,
+      change_pct: item.change_pct ?? null,
+      contribution_pct: item.contribution_pct ?? null,
+    })),
+    industry_allocation: (resp.industry_allocation ?? []).map((ind) => ({
+      industry_name: ind.industry_name,
+      weight: ind.weight,
+    })),
   };
 }
 
@@ -432,6 +480,7 @@ export function adaptDetailResponse(resp: AssetDetailResponse): {
   watchlist_ids: number[];
   freshness: FreshnessMeta;
   realtime_snapshot: RealtimeSnapshot | null;
+  etf_profile: EtfProfile | null;
 } {
   return {
     asset: adaptAssetSummary(resp.asset, {
@@ -446,5 +495,6 @@ export function adaptDetailResponse(resp: AssetDetailResponse): {
     watchlist_ids: resp.watchlist_ids ?? [],
     freshness: adaptFreshness(resp.freshness),
     realtime_snapshot: adaptRealtimeSnapshot(resp.realtime_snapshot),
+    etf_profile: adaptEtfProfile(resp.etf_profile),
   };
 }

@@ -84,6 +84,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assets/{asset_id}/constituents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取 ETF 或指数成分股权重穿透清单、行业暴露与实时拉动贡献
+         * @description 聚合 ETF（PCF/季报）或指数（中证/国证）成分股权重与腾讯实时涨跌贡献。
+         */
+        get: operations["api_get_asset_constituents_api_v1_assets__asset_id__constituents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/market/overview": {
         parameters: {
             query?: never;
@@ -545,6 +565,57 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * AssetConstituentItemDTO
+         * @description ETF / 指数单只成分股明细（含实时行情与当日估算拉动贡献）。
+         */
+        AssetConstituentItemDTO: {
+            /** Constituent Asset Id */
+            constituent_asset_id?: string | null;
+            /** Symbol */
+            symbol: string;
+            /** Name */
+            name: string;
+            /** Weight */
+            weight?: string | null;
+            /** Shares */
+            shares?: string | null;
+            /** Industry Name */
+            industry_name?: string | null;
+            /** Latest Price */
+            latest_price?: string | null;
+            /** Change Pct */
+            change_pct?: string | null;
+            /** Contribution Pct */
+            contribution_pct?: string | null;
+        };
+        /**
+         * AssetConstituentsResponse
+         * @description ETF / 指数成分股穿透分析聚合响应。
+         */
+        AssetConstituentsResponse: {
+            /** Asset Id */
+            asset_id: string;
+            /** Asset Type */
+            asset_type: string;
+            /** Source Type */
+            source_type?: ("ETF_PCF" | "ETF_QUARTERLY" | "INDEX_WEIGHT") | null;
+            /** Source Label */
+            source_label?: string | null;
+            /** As Of Date */
+            as_of_date?: string | null;
+            /**
+             * Total Count
+             * @default 0
+             */
+            total_count: number;
+            /** Top 10 Weight */
+            top_10_weight?: string | null;
+            /** Items */
+            items?: components["schemas"]["AssetConstituentItemDTO"][];
+            /** Industry Allocation */
+            industry_allocation?: components["schemas"]["IndustryAllocationItemDTO"][];
+        };
+        /**
          * AssetDetailMeta
          * @description 标的静态基本面与用户观测元数据聚合视图。
          */
@@ -570,6 +641,7 @@ export interface components {
             asset: components["schemas"]["AssetSummaryDTO"];
             latest_quote?: components["schemas"]["DailyQuoteDTO"] | null;
             realtime_snapshot?: components["schemas"]["RealtimeSnapshotDTO"] | null;
+            etf_profile?: components["schemas"]["EtfProfileDTO"] | null;
             /** Watchlist Ids */
             watchlist_ids?: number[];
             meta: components["schemas"]["AssetDetailMeta"];
@@ -761,6 +833,26 @@ export interface components {
             total_market_cap?: string | null;
         };
         /**
+         * EtfProfileDTO
+         * @description 场内 ETF 官方单位净值与申赎档案（源自同花顺低频快照）。
+         */
+        EtfProfileDTO: {
+            /** Unit Nav */
+            unit_nav?: string | null;
+            /** Acc Nav */
+            acc_nav?: string | null;
+            /** Nav Date */
+            nav_date?: string | null;
+            /** Nav Change Pct */
+            nav_change_pct?: string | null;
+            /** Subscribe Status */
+            subscribe_status?: string | null;
+            /** Redeem Status */
+            redeem_status?: string | null;
+            /** Fund Type */
+            fund_type?: string | null;
+        };
+        /**
          * FreshnessMeta
          * @description 行情与聚合查询响应统一数据新鲜度元信息。
          */
@@ -838,6 +930,19 @@ export interface components {
              * @description 健康检查响应生成时间（UTC）
              */
             timestamp: string;
+        };
+        /**
+         * IndustryAllocationItemDTO
+         * @description ETF / 指数行业权重暴露条目。
+         */
+        IndustryAllocationItemDTO: {
+            /** Industry Name */
+            industry_name: string;
+            /**
+             * Weight
+             * Format: decimal
+             */
+            weight: string;
         };
         /**
          * IndustryConstituentsHeatmapResponse
@@ -1244,6 +1349,14 @@ export interface components {
             limit_down?: string | null;
             /** Circulating Market Cap */
             circulating_market_cap?: string | null;
+            /** Iopv */
+            iopv?: string | null;
+            /** Premium Rate */
+            premium_rate?: string | null;
+            /** Fund Shares */
+            fund_shares?: string | null;
+            /** Fund Scale */
+            fund_scale?: string | null;
         };
         /**
          * ScheduledJobDTO
@@ -1911,6 +2024,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssetPeersResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_get_asset_constituents_api_v1_assets__asset_id__constituents_get: {
+        parameters: {
+            query?: {
+                /** @description 返回成分股数量上限（1..200，默认 100） */
+                limit?: number;
+                /** @description 是否跳过当日/7日缓存强制重拉上游 */
+                refresh?: boolean;
+            };
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetConstituentsResponse"];
                 };
             };
             /** @description Validation Error */

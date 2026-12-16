@@ -67,15 +67,16 @@
 
 ---
 
-## 二、 端点契约明细（6 组、29 个端点）
+## 二、 端点契约明细（6 组、31 个端点）
 
 ### 1. 标的搜索与详情（`assets`）
 
 | 方法与路径 | 用途 | 核心参数与响应契约 |
 |---|---|---|
 | `GET /api/v1/assets/search` | 全局搜索框 / 全市场虚拟列表无限分页 | Query：`q`（可选，默认 `""`；为空时返回自选优先的全市场清单）、`asset_types`（逗号分隔，可选 `STOCK,ETF,INDEX`）、`include_inactive`（默认 `false`）、`limit`（默认 `20`，上限 `100`）、`offset`（默认 `0`）。仅查本地 `market.assets` 匹配 `symbol / name / pinyin`（确定性排序）；返回 `{ items: AssetSummary[], total, has_more }`，含是否已在默认/任意自选标记。 |
-| `GET /api/v1/assets/{asset_id}` | 标的详情页首屏聚合 | Query：`include_intraday`（默认 `true`）、`valuation_window`（`3Y\|5Y\|10Y\|ALL`，默认 `5Y`）。库内零日线时触发 Lazy Fetch（**短等 `4.5s`**，超时返回基础元数据 + `freshness.sync_status = "SYNCING"` + `retry_after_sec = 5`，处于 L2 冷却期返回 `DEFERRED` + 剩余冷却秒数）；已有日线时并行短等批量实时快照 `2.0s`（未命中再短等分时 `2.5s`）合成盘中虚拟当日行。响应含 `{ asset, latest_quote, realtime_snapshot?, watchlist_ids, meta, metrics, triggered_alerts, freshness }`；其中 `realtime_snapshot`（`RealtimeSnapshotDTO`）透出五档买卖盘口 `bids/asks`、委比/委差、外盘/内盘、量比、振幅、涨/跌停价与流通市值（指数自动置空五档与涨跌停）。 |
+| `GET /api/v1/assets/{asset_id}` | 标的详情页首屏聚合 | Query：`include_intraday`（默认 `true`）、`valuation_window`（`3Y\|5Y\|10Y\|ALL`，默认 `5Y`）。库内零日线时触发 Lazy Fetch（**短等 `4.5s`**，超时返回基础元数据 + `freshness.sync_status = "SYNCING"` + `retry_after_sec = 5`，处于 L2 冷却期返回 `DEFERRED` + 剩余冷却秒数）；已有日线时并行短等批量实时快照 `2.0s`（未命中再短等分时 `2.5s`）合成盘中虚拟当日行。响应含 `{ asset, latest_quote, realtime_snapshot?, etf_profile?, watchlist_ids, meta, metrics, triggered_alerts, freshness }`；其中 `realtime_snapshot`（`RealtimeSnapshotDTO`）透出五档买卖盘口 `bids/asks`、委比/委差、外盘/内盘、量比、振幅、涨/跌停价、流通市值（指数自动置空五档与涨跌停），**对 `ETF` 额外透出 `iopv`、`premium_rate`（小数比例）、`fund_shares` 与 `fund_scale`**；`etf_profile`（`EtfProfileDTO`）透出官方单位净值、累计净值、净值日增长率与申购/赎回状态。 |
 | `GET /api/v1/assets/{asset_id}/peers` | 同行业龙头/同行推荐 | Query：`limit`（`1..20`，默认 `6`）。纯本地查询同 `industry_name` 活跃标的并按最新总市值降序返回 `{ asset_id, industry_name, items: AssetSummary[] }`。 |
+| `GET /api/v1/assets/{asset_id}/constituents` | ETF 与指数成分股穿透分析 | Query：`limit`（`1..200`，默认 `100`）、`refresh`（默认 `false`，强制跳过缓存重拉）。支持 `ETF`（`ETF_PCF` 当日清单优先，失败降级 `ETF_QUARTERLY` 季报重仓）与 `INDEX`（`399`/深市优先国证、其余优先中证双向回退），落库 `market.asset_constituents` 并自动匹配本地 `constituent_asset_id` 供点击下钻、并发拉取腾讯批量实时快照补齐 `latest_price` / `change_pct` / 当日拉动贡献 `contribution_pct`（`weight × change_pct`）。返回 `{ asset_id, asset_type, source_type, source_label, as_of_date, total_count, top_10_weight, items, industry_allocation }`；非 `ETF/INDEX` 标的平滑返回空列表。 |
 
 ---
 
