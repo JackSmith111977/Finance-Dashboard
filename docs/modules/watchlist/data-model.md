@@ -1,19 +1,20 @@
 # 自选观测 — 数据结构与约束规范（Data Model）
 
-> **更新日期**：2026-12-14 ｜ **状态**：已冻结（含 `20261214_0003` 增量列）
+> **更新日期**：2026-12-16 ｜ **状态**：已冻结（含 `20261214_0003` 增量列与 `20261216_0004` 成分股表）
 > **所属模块**：[自选观测总览](README.md) ｜ **适用目录**：`api/app/modules/{assets,market,watchlist}`
 
 ---
 
 ## 一、 实体全景与 ER 图
 
-### 1. 核心实体总览（7 张表）
+### 1. 核心实体总览（8 张表）
 
 | Schema | 表名 | 主键 | 核心职责 |
 |---|---|---|---|
 | `market` | `assets` | `asset_id` | 标的主数据（全站唯一锚点） |
 | `market` | `daily_quotes` | `(asset_id, trade_date)` | 未复权日线 OHLCV + 复权因子 + 日度估值合表 |
 | `market` | `sync_states` | `(target_key, data_type)` | 同步水位、数据源与失败退避状态 |
+| `market` | `asset_constituents` | `id` | ETF（每日 PCF / 季报）与指数（中证/国证）成分股权重与行业配置快照 |
 | `workspace` | `watchlists` | `id` | 用户自选分组定义与分组顺序 |
 | `workspace` | `watchlist_items` | `(watchlist_id, asset_id)` | 分组与标的的纯关联关系及组内排序 |
 | `workspace` | `user_asset_meta` | `(user_id, asset_id)` | 用户级标的观测元数据（标签、备忘、目标价、提醒规则） |
@@ -104,6 +105,28 @@
 | `last_attempt_at` | `TIMESTAMPTZ` | `NULL` | 最近尝试时间 |
 | `last_success_at` | `TIMESTAMPTZ` | `NULL` | 最近成功时间 |
 | `error_message` | `TEXT` | `NULL` | 最近一次失败摘要 |
+
+---
+
+### 4. `market.asset_constituents` —— ETF / 指数成分股权重与穿透快照
+
+| 字段名 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `id` | `BIGSERIAL` | `PK` | 成分记录自增主键 |
+| `asset_id` | `VARCHAR(32)` | `NOT NULL, FK -> market.assets(asset_id)` | 母标的代码（如 `510300.SSE`、`000300.SSE`，`ON DELETE CASCADE`） |
+| `constituent_asset_id` | `VARCHAR(32)` | `NULL` | 自动匹配的本地 `market.assets.asset_id`，供前端点击直达个股详情 |
+| `constituent_symbol` | `VARCHAR(32)` | `NOT NULL` | 成分证券原始代码 |
+| `constituent_name` | `VARCHAR(128)` | `NOT NULL` | 成分证券简称 |
+| `weight` | `NUMERIC(10, 6)` | `NULL` | 权重占比（小数比例：`0.042700` = `4.27%`） |
+| `shares` | `NUMERIC(24, 4)` | `NULL` | 单申赎单位股数（PCF）或持股数（季报） |
+| `industry_name` | `VARCHAR(64)` | `NULL` | 成分股所属行业（源自指数披露或本地 `market.assets`） |
+| `source_type` | `VARCHAR(24)` | `NOT NULL, CHECK` | 数据来源：`ETF_PCF` / `ETF_QUARTERLY` / `INDEX_WEIGHT` |
+| `as_of_date` | `DATE` | `NOT NULL` | 持仓清单/权重截止日期 |
+| `extra` | `JSONB` | `NOT NULL DEFAULT '{}'` | 扩展字段（如 `source_label`、`exchange`） |
+| `updated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | 最后同步写入时间 |
+
+- **唯一约束与索引**：`UNIQUE (asset_id, as_of_date, source_type, constituent_symbol)`（`uq_asset_constituents_key`）；`IDX (asset_id, source_type, as_of_date DESC)`（`ix_asset_constituents_lookup`）。
+- **缓存有效期约定**：`ETF_PCF` 按当日（亚洲/上海时区自然日）有效；`ETF_QUARTERLY` 与 `INDEX_WEIGHT` 7 日内有效，支持接口 `refresh=true` 强制穿透。
 
 ---
 

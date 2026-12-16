@@ -46,6 +46,7 @@ import {
   type UserAssetMeta,
 } from "../mock-data";
 import { type TradeRecordInput, useWatchlistDemoStore } from "../use-watchlist-demo-store";
+import { AssetConstituentsCard } from "./asset-detail/asset-constituents-card";
 import { AssetDetailHeader, type DetailTab, getReportTemplateLabel } from "./asset-detail-header";
 import { AssetMetaDrawer } from "./asset-meta-drawer";
 import { DraggableTagStrip } from "./asset-tag-strip";
@@ -237,6 +238,7 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
     watchlist_ids: demoGroups.filter((g) => g.asset_ids.includes(assetId)).map((g) => g.id),
     freshness: null,
     realtime_snapshot: null,
+    etf_profile: null,
   };
 
   const { asset, quote, meta, metrics, triggered_alerts, watchlist_ids: memberGroupIds } = resolved;
@@ -445,7 +447,7 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
       ) : null}
 
       <div className="grid gap-4 lg:grid-cols-12">
-        <div className="lg:col-span-7">
+        <div className={cn("lg:col-span-7", isEtf && "lg:relative")}>
           {!isEtf ? (
             <ValuationBandChart
               key={assetId}
@@ -459,23 +461,13 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
               isSyncing={isLiveApi && resolved.freshness?.sync_status === "SYNCING"}
             />
           ) : (
-            <div className="surface-card flex h-full flex-col justify-between p-5">
-              <div>
-                <h2 className="text-[15px] font-semibold">资产类型适配说明（ETF）</h2>
-                <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-                  场内 ETF 基金不直接计算单体市盈率（PE-TTM）与市净率（PB），系统已按{" "}
-                  <code className="font-mono-code">asset_type = ETF</code> 自动隐藏个股估值分位卡。
-                </p>
-              </div>
-              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-dashed border-[var(--hairline)] pt-4 text-xs">
-                <span className="text-[var(--text-muted)]">关联估值锚：</span>
-                <Link
-                  href="/asset/000300.SSE"
-                  className="inline-flex items-center gap-1 rounded-full border border-[var(--hairline)] bg-[var(--surface-muted)] px-3 py-1 font-medium hover:text-[var(--text-primary)]"
-                >
-                  查看沪深300（000300）指数估值与股息率 →
-                </Link>
-              </div>
+            <div className="h-[480px] lg:absolute lg:inset-0 lg:h-auto">
+              <AssetConstituentsCard
+                assetId={assetId}
+                assetType={asset.asset_type}
+                isLiveApi={isLiveApi}
+                className="h-full"
+              />
             </div>
           )}
         </div>
@@ -575,6 +567,15 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
           </div>
         </div>
       </div>
+
+      {isIndex ? (
+        <AssetConstituentsCard
+          assetId={assetId}
+          assetType={asset.asset_type}
+          isLiveApi={isLiveApi}
+          className="h-[480px]"
+        />
+      ) : null}
     </div>
   );
 
@@ -632,6 +633,7 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
         asset={asset}
         quote={quote}
         realtimeSnapshot={resolved.realtime_snapshot}
+        etfProfile={resolved.etf_profile}
         peZone={metrics.pe_ttm_pct_5y?.zone}
         groups={groups}
         memberGroupIds={memberGroupIds}
@@ -655,6 +657,7 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
             queryClient.invalidateQueries({ queryKey: ["asset-kline", assetId] }),
             queryClient.invalidateQueries({ queryKey: ["asset-intraday", assetId] }),
             queryClient.invalidateQueries({ queryKey: ["asset-trades", assetId] }),
+            queryClient.invalidateQueries({ queryKey: ["asset-constituents", assetId] }),
           ]);
         }}
         onOpenMetaDrawer={() => setDrawerOpen(true)}

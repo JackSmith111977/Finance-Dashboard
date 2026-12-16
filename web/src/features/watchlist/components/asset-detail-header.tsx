@@ -17,21 +17,20 @@ import { cn } from "@/lib/utils";
 
 import {
   formatAssetPrice,
-  formatCompactAmount,
-  formatDecimal,
   formatSignedPct,
   getAssetTypeLabel,
   getDeltaBadgeClass,
   getDeltaTextClass,
-  getValuationZoneMeta,
 } from "../format";
 import type {
   AssetSummary,
   DailyQuoteSnapshot,
+  EtfProfile,
   RealtimeSnapshot,
   ValuationZone,
   WatchlistGroup,
 } from "../mock-data";
+import { AssetHeaderMetrics } from "./asset-detail/asset-header-metrics";
 
 export type DetailTab = "market" | "financials" | "operations" | "notes";
 
@@ -54,6 +53,7 @@ interface AssetDetailHeaderProps {
   asset: AssetSummary;
   quote: DailyQuoteSnapshot;
   realtimeSnapshot?: RealtimeSnapshot | null;
+  etfProfile?: EtfProfile | null;
   peZone?: ValuationZone | null;
   groups: WatchlistGroup[];
   memberGroupIds: number[];
@@ -75,6 +75,7 @@ export function AssetDetailHeader({
   asset,
   quote,
   realtimeSnapshot,
+  etfProfile,
   peZone,
   groups,
   memberGroupIds,
@@ -94,7 +95,6 @@ export function AssetDetailHeader({
   const isStock = asset.asset_type === "STOCK";
   const isIndex = asset.asset_type === "INDEX";
   const priceChange = Number(quote.close) - Number(quote.prev_close);
-  const peZoneMeta = getValuationZoneMeta(peZone);
 
   return (
     <section className="surface-card p-5">
@@ -295,72 +295,13 @@ export function AssetDetailHeader({
           </div>
         </div>
 
-        <div className="num-tabular grid flex-1 grid-cols-2 gap-x-5 gap-y-2.5 text-xs sm:grid-cols-3 md:grid-cols-5 lg:max-w-[680px]">
-          {[
-            { label: "今开", val: formatAssetPrice(quote.open, asset.asset_type) },
-            { label: "最高", val: formatAssetPrice(quote.high, asset.asset_type) },
-            { label: "最低", val: formatAssetPrice(quote.low, asset.asset_type) },
-            { label: "成交额", val: formatCompactAmount(quote.amount) },
-            quote.total_market_cap
-              ? { label: "总市值", val: formatCompactAmount(quote.total_market_cap) }
-              : null,
-            realtimeSnapshot?.circulating_market_cap
-              ? {
-                  label: "流通市值",
-                  val: formatCompactAmount(realtimeSnapshot.circulating_market_cap),
-                }
-              : null,
-            realtimeSnapshot?.volume_ratio
-              ? { label: "量比", val: formatDecimal(realtimeSnapshot.volume_ratio, 2) }
-              : null,
-            realtimeSnapshot?.amplitude
-              ? { label: "振幅", val: formatSignedPct(realtimeSnapshot.amplitude, false, 2) }
-              : null,
-          ]
-            .filter((item): item is { label: string; val: string } => Boolean(item))
-            .map((item) => (
-              <div key={item.label} className="space-y-0.5">
-                <div className="text-[11px] text-[var(--text-muted)]">{item.label}</div>
-                <div className="font-semibold text-[var(--text-primary)]">{item.val}</div>
-              </div>
-            ))}
-          {!isIndex && (realtimeSnapshot?.limit_up || realtimeSnapshot?.limit_down) ? (
-            <div className="space-y-0.5">
-              <div className="text-[11px] text-[var(--text-muted)]">涨 / 跌停</div>
-              <div className="font-semibold whitespace-nowrap">
-                <span className="text-[var(--up)]">
-                  {realtimeSnapshot.limit_up
-                    ? formatAssetPrice(realtimeSnapshot.limit_up, asset.asset_type)
-                    : "--"}
-                </span>
-                <span className="text-[var(--text-muted)]"> / </span>
-                <span className="text-[var(--down)]">
-                  {realtimeSnapshot.limit_down
-                    ? formatAssetPrice(realtimeSnapshot.limit_down, asset.asset_type)
-                    : "--"}
-                </span>
-              </div>
-            </div>
-          ) : null}
-          {quote.pe_ttm ? (
-            <div className="space-y-0.5">
-              <div className="text-[11px] text-[var(--text-muted)]">PE-TTM</div>
-              <div className="flex items-center gap-1 font-semibold text-[var(--text-primary)]">
-                <span>{formatDecimal(quote.pe_ttm, 1)}x</span>
-                {peZoneMeta ? (
-                  <span
-                    className={cn(
-                      "rounded-full px-1.5 py-0.5 text-[10px] font-medium",
-                      peZoneMeta.badgeClass,
-                    )}
-                  >
-                    {peZoneMeta.label}
-                  </span>
-                ) : null}
-              </div>
-            </div>
-          ) : null}
-        </div>
+        <AssetHeaderMetrics
+          asset={asset}
+          quote={quote}
+          realtimeSnapshot={realtimeSnapshot}
+          etfProfile={etfProfile}
+          peZone={peZone}
+        />
       </div>
 
       {/* 第三行：底部子视图切换 Tab */}

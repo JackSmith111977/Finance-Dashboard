@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <mxfile host="drawio" version="26.0.0">
   <diagram name="自选观测模块 ER 图" id="watchlist-er-diagram">
-    <mxGraphModel dx="1420" dy="920" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1360" pageHeight="880" math="0" shadow="0" adaptiveColors="auto">
+    <mxGraphModel dx="1420" dy="920" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1360" pageHeight="920" math="0" shadow="0" adaptiveColors="auto">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -15,7 +15,7 @@
         </mxCell>
 
         <mxCell id="schema_market" value="&lt;b style=&quot;font-size:13px;&quot;&gt;market Schema — 客观金融数据（可重建、可重算）&lt;/b&gt;" style="swimlane;startSize=32;rounded=1;arcSize=6;fillColor=#f0f9ff;strokeColor=#0284c7;strokeWidth=1.5;swimlaneFillColor=#f8fafc;fontColor=#0c4a6e;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="1">
-          <mxGeometry x="36" y="68" width="616" height="752" as="geometry" />
+          <mxGeometry x="36" y="68" width="616" height="792" as="geometry" />
         </mxCell>
 
         <mxCell id="tbl_daily_quotes" value="&lt;b style=&quot;font-size:12px;&quot;&gt;market.daily_quotes&lt;/b&gt;（行情与估值合表）" style="swimlane;startSize=30;rounded=1;arcSize=6;fillColor=#e0f2fe;strokeColor=#0284c7;strokeWidth=1.2;swimlaneFillColor=#ffffff;fontColor=#0c4a6e;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="schema_market">
@@ -32,23 +32,34 @@
           <mxGeometry y="30" width="252" height="414" as="geometry" />
         </mxCell>
 
-        <mxCell id="tbl_sync_states" value="&lt;b style=&quot;font-size:12px;&quot;&gt;market.sync_states&lt;/b&gt;（同步水位与退避状态）" style="swimlane;startSize=30;rounded=1;arcSize=6;fillColor=#e0f2fe;strokeColor=#0284c7;strokeWidth=1.2;swimlaneFillColor=#ffffff;fontColor=#0c4a6e;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="schema_market">
-          <mxGeometry x="20" y="544" width="576" height="186" as="geometry" />
+        <mxCell id="tbl_sync_states" value="&lt;b style=&quot;font-size:12px;&quot;&gt;market.sync_states&lt;/b&gt;（同步水位与退避）" style="swimlane;startSize=30;rounded=1;arcSize=6;fillColor=#e0f2fe;strokeColor=#0284c7;strokeWidth=1.2;swimlaneFillColor=#ffffff;fontColor=#0c4a6e;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="schema_market">
+          <mxGeometry x="20" y="534" width="252" height="238" as="geometry" />
         </mxCell>
-        <mxCell id="tbl_sync_states_cols" value="&lt;table style=&quot;width:100%;font-size:11px;line-height:1.55;color:#1e293b;border-collapse:collapse;&quot;&gt;&lt;tr&gt;&lt;td style=&quot;width:50%;vertical-align:top;padding-right:10px;&quot;&gt;&lt;b&gt;PK&lt;/b&gt; target_key &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(64)&lt;/span&gt;&lt;br&gt;&lt;b&gt;PK&lt;/b&gt; data_type &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(32)&lt;/span&gt;&lt;br&gt;provider &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(32) NOT NULL&lt;/span&gt;&lt;br&gt;watermark_date &lt;span style=&quot;color:#64748b;&quot;&gt;DATE&lt;/span&gt;&lt;br&gt;status &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(16) NOT NULL&lt;/span&gt;&lt;/td&gt;&lt;td style=&quot;width:50%;vertical-align:top;border-left:1px solid #e2e8f0;padding-left:12px;&quot;&gt;retry_count &lt;span style=&quot;color:#64748b;&quot;&gt;INTEGER = 0&lt;/span&gt;&lt;br&gt;last_attempt_at &lt;span style=&quot;color:#64748b;&quot;&gt;TIMESTAMPTZ&lt;/span&gt;&lt;br&gt;last_success_at &lt;span style=&quot;color:#64748b;&quot;&gt;TIMESTAMPTZ&lt;/span&gt;&lt;br&gt;error_message &lt;span style=&quot;color:#64748b;&quot;&gt;TEXT&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:10px;color:#475569;&quot;&gt;target_key 可为 asset_id 或 MARKET:CN&lt;/span&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" style="text;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingRight=8;spacingTop=8;whiteSpace=wrap;fontFamily=Microsoft YaHei;" vertex="1" parent="tbl_sync_states">
-          <mxGeometry y="30" width="576" height="156" as="geometry" />
+        <mxCell id="tbl_sync_states_cols" value="&lt;div style=&quot;font-size:11px;line-height:1.5;color:#1e293b;&quot;&gt;&lt;b&gt;PK&lt;/b&gt; target_key &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(64)&lt;/span&gt;&lt;br&gt;&lt;b&gt;PK&lt;/b&gt; data_type &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(32)&lt;/span&gt;&lt;br&gt;provider &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(32) NOT NULL&lt;/span&gt;&lt;br&gt;watermark_date &lt;span style=&quot;color:#64748b;&quot;&gt;DATE&lt;/span&gt;&lt;br&gt;status &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(16) NOT NULL&lt;/span&gt;&lt;br&gt;retry_count &lt;span style=&quot;color:#64748b;&quot;&gt;INTEGER = 0&lt;/span&gt;&lt;br&gt;last_attempt_at &lt;span style=&quot;color:#64748b;&quot;&gt;TIMESTAMPTZ&lt;/span&gt;&lt;br&gt;last_success_at &lt;span style=&quot;color:#64748b;&quot;&gt;TIMESTAMPTZ&lt;/span&gt;&lt;br&gt;error_message &lt;span style=&quot;color:#64748b;&quot;&gt;TEXT&lt;/span&gt;&lt;hr style=&quot;border:none;border-top:1px solid #e2e8f0;margin:4px 0;&quot;&gt;&lt;span style=&quot;font-size:10px;color:#475569;&quot;&gt;target_key 可为 asset_id 或 MARKET:CN&lt;/span&gt;&lt;/div&gt;" style="text;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingRight=8;spacingTop=6;whiteSpace=wrap;fontFamily=Microsoft YaHei;" vertex="1" parent="tbl_sync_states">
+          <mxGeometry y="30" width="252" height="208" as="geometry" />
+        </mxCell>
+
+        <mxCell id="tbl_asset_constituents" value="&lt;b style=&quot;font-size:12px;&quot;&gt;market.asset_constituents&lt;/b&gt;（成分穿透）" style="swimlane;startSize=30;rounded=1;arcSize=6;fillColor=#e0f2fe;strokeColor=#0284c7;strokeWidth=1.2;swimlaneFillColor=#ffffff;fontColor=#0c4a6e;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="schema_market">
+          <mxGeometry x="304" y="534" width="292" height="238" as="geometry" />
+        </mxCell>
+        <mxCell id="tbl_asset_constituents_cols" value="&lt;div style=&quot;font-size:10.5px;line-height:1.38;color:#1e293b;&quot;&gt;&lt;b&gt;PK&lt;/b&gt; id &lt;span style=&quot;color:#64748b;&quot;&gt;BIGSERIAL&lt;/span&gt;&lt;br&gt;&lt;b&gt;FK&lt;/b&gt; asset_id &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(32) NOT NULL&lt;/span&gt;&lt;br&gt;constituent_asset_id &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(32) (下钻匹配)&lt;/span&gt;&lt;br&gt;&lt;b&gt;UK&lt;/b&gt; constituent_symbol &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(32)&lt;/span&gt; · name&lt;br&gt;weight &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(10,6)&lt;/span&gt; · shares &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(24,4)&lt;/span&gt;&lt;br&gt;industry_name &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(64)&lt;/span&gt;&lt;br&gt;&lt;b&gt;UK&lt;/b&gt; source_type &lt;span style=&quot;color:#64748b;&quot;&gt;(ETF_PCF|ETF_QUARTERLY|INDEX)&lt;/span&gt;&lt;br&gt;&lt;b&gt;UK&lt;/b&gt; as_of_date &lt;span style=&quot;color:#64748b;&quot;&gt;DATE&lt;/span&gt; · extra &lt;span style=&quot;color:#64748b;&quot;&gt;JSONB&lt;/span&gt; · updated_at&lt;hr style=&quot;border:none;border-top:1px solid #e2e8f0;margin:4px 0;&quot;&gt;&lt;span style=&quot;font-size:10px;color:#475569;&quot;&gt;UK: (asset_id, as_of_date, source_type, symbol)&lt;br&gt;IDX: (asset_id, source_type, as_of_date DESC)&lt;/span&gt;&lt;/div&gt;" style="text;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingRight=8;spacingTop=6;whiteSpace=wrap;fontFamily=Microsoft YaHei;" vertex="1" parent="tbl_asset_constituents">
+          <mxGeometry y="30" width="292" height="208" as="geometry" />
         </mxCell>
 
         <mxCell id="e_assets_quotes" value="1:N&lt;br&gt;CASCADE" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#0284c7;fontSize=10;fontColor=#0369a1;labelBackgroundColor=#f8fafc;fontFamily=Microsoft YaHei;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="schema_market" source="tbl_assets" target="tbl_daily_quotes">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
 
-        <mxCell id="e_assets_sync" value="逻辑关联 (target_key)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#64748b;dashed=1;fontSize=10;fontColor=#475569;labelBackgroundColor=#f8fafc;fontFamily=Microsoft YaHei;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.785;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="schema_market" source="tbl_assets" target="tbl_sync_states">
+        <mxCell id="e_assets_sync" value="逻辑关联 (target_key)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#64748b;dashed=1;fontSize=10;fontColor=#475569;labelBackgroundColor=#f8fafc;fontFamily=Microsoft YaHei;exitX=0.2;exitY=1;exitDx=0;exitDy=0;entryX=0.65;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="schema_market" source="tbl_assets" target="tbl_sync_states">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_assets_constituents" value="1:N&lt;br&gt;CASCADE" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#0284c7;fontSize=10;fontColor=#0369a1;labelBackgroundColor=#f8fafc;fontFamily=Microsoft YaHei;exitX=0.62;exitY=1;exitDx=0;exitDy=0;entryX=0.65;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="schema_market" source="tbl_assets" target="tbl_asset_constituents">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
 
         <mxCell id="schema_workspace" value="&lt;b style=&quot;font-size:13px;&quot;&gt;workspace Schema — 个人主观观测（重点备份，全表含 user_id）&lt;/b&gt;" style="swimlane;startSize=32;rounded=1;arcSize=6;fillColor=#f5f3ff;strokeColor=#7c3aed;strokeWidth=1.5;swimlaneFillColor=#faf8ff;fontColor=#4c1d95;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="1">
-          <mxGeometry x="732" y="68" width="592" height="752" as="geometry" />
+          <mxGeometry x="732" y="68" width="592" height="792" as="geometry" />
         </mxCell>
 
         <mxCell id="tbl_user_asset_meta" value="&lt;b style=&quot;font-size:12px;&quot;&gt;workspace.user_asset_meta&lt;/b&gt;（观测元数据）" style="swimlane;startSize=30;rounded=1;arcSize=6;fillColor=#ede9fe;strokeColor=#7c3aed;strokeWidth=1.2;swimlaneFillColor=#ffffff;fontColor=#4c1d95;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="schema_workspace">
@@ -103,7 +114,7 @@
         </mxCell>
 
         <mxCell id="legend" value="图例：PK 主键 ｜ FK 外键 ｜ UK 唯一约束 ｜ 实线表示强制外键约束（标注 ON DELETE 策略）；虚线表示逻辑关联。暂缓建表：trading_calendars、app_settings、intraday_quotes。" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;fontColor=#64748b;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
-          <mxGeometry x="36" y="832" width="1288" height="28" as="geometry" />
+          <mxGeometry x="36" y="872" width="1288" height="28" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>

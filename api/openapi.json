@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Finance Dashboard API",
-    "version": "0.1.2"
+    "version": "0.1.3"
   },
   "paths": {
     "/api/v1/health": {
@@ -244,6 +244,75 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AssetPeersResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assets/{asset_id}/constituents": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "获取 ETF 或指数成分股权重穿透清单、行业暴露与实时拉动贡献",
+        "description": "聚合 ETF（PCF/季报）或指数（中证/国证）成分股权重与腾讯实时涨跌贡献。",
+        "operationId": "api_get_asset_constituents_api_v1_assets__asset_id__constituents_get",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Asset Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "description": "返回成分股数量上限（1..200，默认 100）",
+              "default": 100,
+              "title": "Limit"
+            },
+            "description": "返回成分股数量上限（1..200，默认 100）"
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "是否跳过当日/7日缓存强制重拉上游",
+              "default": false,
+              "title": "Refresh"
+            },
+            "description": "是否跳过当日/7日缓存强制重拉上游"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetConstituentsResponse"
                 }
               }
             }
@@ -1680,6 +1749,196 @@
   },
   "components": {
     "schemas": {
+      "AssetConstituentItemDTO": {
+        "properties": {
+          "constituent_asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Constituent Asset Id"
+          },
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight"
+          },
+          "shares": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shares"
+          },
+          "industry_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Industry Name"
+          },
+          "latest_price": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Price"
+          },
+          "change_pct": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Pct"
+          },
+          "contribution_pct": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contribution Pct"
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol",
+          "name"
+        ],
+        "title": "AssetConstituentItemDTO",
+        "description": "ETF / 指数单只成分股明细（含实时行情与当日估算拉动贡献）。"
+      },
+      "AssetConstituentsResponse": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id"
+          },
+          "asset_type": {
+            "type": "string",
+            "title": "Asset Type"
+          },
+          "source_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ETF_PCF",
+                  "ETF_QUARTERLY",
+                  "INDEX_WEIGHT"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Type"
+          },
+          "source_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Label"
+          },
+          "as_of_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of Date"
+          },
+          "total_count": {
+            "type": "integer",
+            "title": "Total Count",
+            "default": 0
+          },
+          "top_10_weight": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top 10 Weight"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AssetConstituentItemDTO"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "industry_allocation": {
+            "items": {
+              "$ref": "#/components/schemas/IndustryAllocationItemDTO"
+            },
+            "type": "array",
+            "title": "Industry Allocation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asset_id",
+          "asset_type"
+        ],
+        "title": "AssetConstituentsResponse",
+        "description": "ETF / 指数成分股穿透分析聚合响应。"
+      },
       "AssetDetailMeta": {
         "properties": {
           "industry_code": {
@@ -1748,6 +2007,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/RealtimeSnapshotDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "etf_profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EtfProfileDTO"
               },
               {
                 "type": "null"
@@ -2247,6 +2516,94 @@
         "title": "DailyQuoteDTO",
         "description": "最新日线行情与估值快照模型。"
       },
+      "EtfProfileDTO": {
+        "properties": {
+          "unit_nav": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Nav"
+          },
+          "acc_nav": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acc Nav"
+          },
+          "nav_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nav Date"
+          },
+          "nav_change_pct": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nav Change Pct"
+          },
+          "subscribe_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscribe Status"
+          },
+          "redeem_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redeem Status"
+          },
+          "fund_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fund Type"
+          }
+        },
+        "type": "object",
+        "title": "EtfProfileDTO",
+        "description": "场内 ETF 官方单位净值与申赎档案（源自同花顺低频快照）。"
+      },
       "FreshnessMeta": {
         "properties": {
           "source_mode": {
@@ -2384,6 +2741,26 @@
         ],
         "title": "HealthResponse",
         "description": "系统健康检查响应模型。"
+      },
+      "IndustryAllocationItemDTO": {
+        "properties": {
+          "industry_name": {
+            "type": "string",
+            "title": "Industry Name"
+          },
+          "weight": {
+            "type": "string",
+            "format": "decimal",
+            "title": "Weight"
+          }
+        },
+        "type": "object",
+        "required": [
+          "industry_name",
+          "weight"
+        ],
+        "title": "IndustryAllocationItemDTO",
+        "description": "ETF / 指数行业权重暴露条目。"
       },
       "IndustryConstituentsHeatmapResponse": {
         "properties": {
@@ -3338,6 +3715,54 @@
               }
             ],
             "title": "Circulating Market Cap"
+          },
+          "iopv": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iopv"
+          },
+          "premium_rate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Premium Rate"
+          },
+          "fund_shares": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fund Shares"
+          },
+          "fund_scale": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fund Scale"
           }
         },
         "type": "object",

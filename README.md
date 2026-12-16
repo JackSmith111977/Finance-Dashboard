@@ -2,7 +2,7 @@
 
 面向个人投资与投研闭环的综合金融 Web 工作台，基于 **Next.js + Python FastAPI + PostgreSQL** 构建，并原生预留 **MCP（Model Context Protocol）** 与插件扩展接口。
 
-> **当前状态**：**`v0.1.2` 已发布（Slice 1 全栈闭环 + `v0.1.1`/`v0.1.2` 看盘专业化增强）** —— 涵盖 PostgreSQL 7 表迁移、6 组 **30 个** REST API 端点、`AKShare 1.20.76` 多源同步与域名级熔断、前后端 4 级分级缓存、`/data-ops` 任务与 `.jsonl` 日志中心、全市场/自选行业热力图、五档盘口与大盘市场温度、跨品种分时/K 线对比、三态 K 线交互及 GitHub Actions 双端 CI 流水线。
+> **当前状态**：**`v0.1.3` 已发布（Slice 1 全栈闭环 + `v0.1.1`~`v0.1.3` 看盘专业化增强）** —— 涵盖 PostgreSQL 8 表迁移、6 组 **31 个** REST API 端点、`AKShare 1.20.76` 多源同步与域名级熔断、前后端 4 级分级缓存、`/data-ops` 任务与 `.jsonl` 日志中心、全市场/自选行业热力图、五档盘口与大盘市场温度、跨品种分时/K 线对比、三态 K 线交互、ETF 实时 IOPV/折溢价及 ETF/指数成分股穿透分析。
 
 ## 核心模块规划
 
@@ -94,7 +94,7 @@ pnpm dev
 ## 公开文档与贡献指南
 
 - [总体架构设计（architecture.md）](docs/architecture.md)：系统分层图、页面信息架构、PostgreSQL 双 Schema 骨架、全局契约与插件/MCP 边界。
-- [自选观测模块设计（docs/modules/watchlist/）](docs/modules/watchlist/README.md)：自选模块数据模型（7 表 ER 图，含 `trade_records`）、衍生计算与可插拔指标、`AKShare 1.20.76` 多源同步韧性与分级缓存、REST API（30 端点）与前端交互规范（`ui-spec.md`）。
+- [自选观测模块设计（docs/modules/watchlist/）](docs/modules/watchlist/README.md)：自选模块数据模型（8 表 ER 图，含 `trade_records`、`asset_constituents`）、衍生计算与可插拔指标、`AKShare 1.20.76` 多源同步韧性与分级缓存、REST API（31 端点）与前端交互规范（`ui-spec.md`）。
 - [UI/UX 与皮肤视觉设计规范（ui-ux-design.md）](docs/ui-ux-design.md)：Design Tokens、动效规范、金融图表契约与多皮肤扩展架构。
 - [工程管理与开发规范（engineering-rules.md）](docs/engineering-rules.md)：Git 分支与提交规范、SemVer 版本管理、简体中文注释、draw.io 绘图与日志可观测性规范。
 - [变更日志（CHANGELOG.md）](CHANGELOG.md)：按版本记录里程碑能力、金融口径变化、重要修复与破坏性改动。

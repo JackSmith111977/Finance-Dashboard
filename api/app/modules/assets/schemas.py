@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -63,6 +64,57 @@ class RealtimeSnapshotDTO(BaseModel):
     limit_up: DecimalStr | None = None
     limit_down: DecimalStr | None = None
     circulating_market_cap: DecimalStr | None = None
+    iopv: DecimalStr | None = None
+    premium_rate: DecimalStr | None = None
+    fund_shares: DecimalStr | None = None
+    fund_scale: DecimalStr | None = None
+
+
+class EtfProfileDTO(BaseModel):
+    """场内 ETF 官方单位净值与申赎档案（源自同花顺低频快照）。"""
+
+    unit_nav: DecimalStr | None = None
+    acc_nav: DecimalStr | None = None
+    nav_date: date | None = None
+    nav_change_pct: DecimalStr | None = None
+    subscribe_status: str | None = None
+    redeem_status: str | None = None
+    fund_type: str | None = None
+
+
+class AssetConstituentItemDTO(BaseModel):
+    """ETF / 指数单只成分股明细（含实时行情与当日估算拉动贡献）。"""
+
+    constituent_asset_id: str | None = None
+    symbol: str
+    name: str
+    weight: DecimalStr | None = None
+    shares: DecimalStr | None = None
+    industry_name: str | None = None
+    latest_price: DecimalStr | None = None
+    change_pct: DecimalStr | None = None
+    contribution_pct: DecimalStr | None = None
+
+
+class IndustryAllocationItemDTO(BaseModel):
+    """ETF / 指数行业权重暴露条目。"""
+
+    industry_name: str
+    weight: DecimalStr
+
+
+class AssetConstituentsResponse(BaseModel):
+    """ETF / 指数成分股穿透分析聚合响应。"""
+
+    asset_id: str
+    asset_type: str
+    source_type: Literal["ETF_PCF", "ETF_QUARTERLY", "INDEX_WEIGHT"] | None = None
+    source_label: str | None = None
+    as_of_date: date | None = None
+    total_count: int = 0
+    top_10_weight: DecimalStr | None = None
+    items: list[AssetConstituentItemDTO] = Field(default_factory=list)
+    industry_allocation: list[IndustryAllocationItemDTO] = Field(default_factory=list)
 
 
 class AssetPeersResponse(BaseModel):
@@ -79,6 +131,7 @@ class AssetDetailResponse(BaseModel):
     asset: AssetSummaryDTO
     latest_quote: DailyQuoteDTO | None = None
     realtime_snapshot: RealtimeSnapshotDTO | None = None
+    etf_profile: EtfProfileDTO | None = None
     watchlist_ids: list[int] = Field(default_factory=list)
     meta: AssetDetailMeta
     metrics: dict[str, MetricValueDTO] = Field(default_factory=dict)

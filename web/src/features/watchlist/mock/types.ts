@@ -147,6 +147,51 @@ export interface RealtimeSnapshot {
   limit_up: string | null;
   limit_down: string | null;
   circulating_market_cap: string | null;
+  iopv?: string | null;
+  premium_rate?: string | null;
+  fund_shares?: string | null;
+  fund_scale?: string | null;
+}
+
+export interface EtfProfile {
+  unit_nav: string | null;
+  acc_nav: string | null;
+  nav_date: string | null;
+  nav_change_pct: string | null;
+  subscribe_status: string | null;
+  redeem_status: string | null;
+  fund_type: string | null;
+}
+
+export type ConstituentSourceType = "ETF_PCF" | "ETF_QUARTERLY" | "INDEX_WEIGHT";
+
+export interface AssetConstituentItem {
+  constituent_asset_id: string | null;
+  symbol: string;
+  name: string;
+  weight: string | null;
+  shares: string | null;
+  industry_name: string | null;
+  latest_price: string | null;
+  change_pct: string | null;
+  contribution_pct: string | null;
+}
+
+export interface IndustryAllocationItem {
+  industry_name: string;
+  weight: string;
+}
+
+export interface AssetConstituentsData {
+  asset_id: string;
+  asset_type: string;
+  source_type: ConstituentSourceType | null;
+  source_label: string | null;
+  as_of_date: string | null;
+  total_count: number;
+  top_10_weight: string | null;
+  items: AssetConstituentItem[];
+  industry_allocation: IndustryAllocationItem[];
 }
 
 export interface MarketOverviewData {

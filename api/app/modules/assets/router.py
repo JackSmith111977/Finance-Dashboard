@@ -7,7 +7,9 @@ from typing import Literal
 from fastapi import APIRouter, Query
 
 from app.core.database import DbSession
+from app.modules.assets.constituents import get_asset_constituents
 from app.modules.assets.schemas import (
+    AssetConstituentsResponse,
     AssetDetailResponse,
     AssetPeersResponse,
     AssetSearchResponse,
@@ -86,3 +88,23 @@ def api_get_asset_peers(
 ) -> AssetPeersResponse:
     """基于本地 market.assets.industry_name 查询同行标的清单，0 额外外部请求。"""
     return list_asset_peers(db, asset_id=asset_id, limit=limit)
+
+
+@router.get(
+    "/{asset_id}/constituents",
+    response_model=AssetConstituentsResponse,
+    summary="获取 ETF 或指数成分股权重穿透清单、行业暴露与实时拉动贡献",
+)
+def api_get_asset_constituents(
+    asset_id: str,
+    db: DbSession,
+    limit: int = Query(
+        default=100,
+        ge=1,
+        le=200,
+        description="返回成分股数量上限（1..200，默认 100）",
+    ),
+    refresh: bool = Query(default=False, description="是否跳过当日/7日缓存强制重拉上游"),
+) -> AssetConstituentsResponse:
+    """聚合 ETF（PCF/季报）或指数（中证/国证）成分股权重与腾讯实时涨跌贡献。"""
+    return get_asset_constituents(db, asset_id=asset_id, limit=limit, refresh=refresh)
