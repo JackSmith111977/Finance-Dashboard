@@ -124,189 +124,193 @@ export function ChartSubpaneCanvas({
 
   return (
     <div className="mt-2 flex flex-col gap-2 border-t border-[var(--hairline)] pt-2 lg:flex-row lg:items-start lg:gap-3">
-      <div className="min-w-0 flex-1 lg:pl-[34px]">
-        {indicator === "NONE" ? (
-          <div className="flex items-center justify-between rounded-lg bg-[var(--surface-muted)]/40 px-3 py-1.5 text-[11px] text-[var(--text-muted)]">
-            <span>技术副图已收起</span>
-            <button
-              type="button"
-              onClick={() => onChangeIndicator("MACD")}
-              className="inline-flex items-center gap-1 font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            >
-              <span>展开 MACD</span>
-              <ChevronDown className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        ) : (
-          <>
-            <div className="font-mono-code mb-1 flex flex-wrap items-center gap-2 px-1 text-[11px]">
-              <span className="font-sans font-semibold text-[var(--text-secondary)]">
-                {indicator === "TURNOVER" ? "换手率" : indicator}
-              </span>
-              {indicator === "MACD" ? (
-                <>
-                  <span className="text-[#3b82f6]">DIF {fmtVal(macd.dif[activeIdx], 3)}</span>
-                  <span className="text-[#f59e0b]">DEA {fmtVal(macd.dea[activeIdx], 3)}</span>
-                  <span className="text-[var(--text-secondary)]">
-                    柱 {fmtVal(macd.hist[activeIdx], 3)}
-                  </span>
-                </>
-              ) : indicator === "RSI" ? (
-                <>
-                  <span className="text-[#3b82f6]">RSI6 {fmtVal(rsi.rsi6[activeIdx], 1)}</span>
-                  <span className="text-[#f59e0b]">RSI12 {fmtVal(rsi.rsi12[activeIdx], 1)}</span>
-                  <span className="text-[#8b5cf6]">RSI24 {fmtVal(rsi.rsi24[activeIdx], 1)}</span>
-                </>
-              ) : indicator === "KDJ" ? (
-                <>
-                  <span className="text-[#3b82f6]">K {fmtVal(kdj.k[activeIdx], 1)}</span>
-                  <span className="text-[#f59e0b]">D {fmtVal(kdj.d[activeIdx], 1)}</span>
-                  <span className="text-[#ec4899]">J {fmtVal(kdj.j[activeIdx], 1)}</span>
-                </>
-              ) : (
-                <span className="text-[var(--text-secondary)]">
-                  {isIndex ? "指数无换手率" : `${fmtVal(turnoverRates[activeIdx], 2)}%`}
-                </span>
-              )}
+      <div className="flex min-w-0 flex-1 items-start gap-2 sm:gap-3">
+        {/* 与主图左侧纵轴滚轮（AxisDensityWheel w-10）及 gap-2 sm:gap-3 严格同构，保证全断点下主副图 SVG 像素级垂直对齐 */}
+        <div className="w-10 shrink-0" aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          {indicator === "NONE" ? (
+            <div className="flex items-center justify-between rounded-lg bg-[var(--surface-muted)]/40 px-3 py-1.5 text-[11px] text-[var(--text-muted)]">
+              <span>技术副图已收起</span>
+              <button
+                type="button"
+                onClick={() => onChangeIndicator("MACD")}
+                className="inline-flex items-center gap-1 font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              >
+                <span>展开 MACD</span>
+                <ChevronDown className="h-3.5 w-3.5" />
+              </button>
             </div>
+          ) : (
+            <>
+              <div className="font-mono-code mb-1 flex flex-wrap items-center gap-2 px-1 text-[11px]">
+                <span className="font-sans font-semibold text-[var(--text-secondary)]">
+                  {indicator === "TURNOVER" ? "换手率" : indicator}
+                </span>
+                {indicator === "MACD" ? (
+                  <>
+                    <span className="text-[#3b82f6]">DIF {fmtVal(macd.dif[activeIdx], 3)}</span>
+                    <span className="text-[#f59e0b]">DEA {fmtVal(macd.dea[activeIdx], 3)}</span>
+                    <span className="text-[var(--text-secondary)]">
+                      柱 {fmtVal(macd.hist[activeIdx], 3)}
+                    </span>
+                  </>
+                ) : indicator === "RSI" ? (
+                  <>
+                    <span className="text-[#3b82f6]">RSI6 {fmtVal(rsi.rsi6[activeIdx], 1)}</span>
+                    <span className="text-[#f59e0b]">RSI12 {fmtVal(rsi.rsi12[activeIdx], 1)}</span>
+                    <span className="text-[#8b5cf6]">RSI24 {fmtVal(rsi.rsi24[activeIdx], 1)}</span>
+                  </>
+                ) : indicator === "KDJ" ? (
+                  <>
+                    <span className="text-[#3b82f6]">K {fmtVal(kdj.k[activeIdx], 1)}</span>
+                    <span className="text-[#f59e0b]">D {fmtVal(kdj.d[activeIdx], 1)}</span>
+                    <span className="text-[#ec4899]">J {fmtVal(kdj.j[activeIdx], 1)}</span>
+                  </>
+                ) : (
+                  <span className="text-[var(--text-secondary)]">
+                    {isIndex ? "指数无换手率" : `${fmtVal(turnoverRates[activeIdx], 2)}%`}
+                  </span>
+                )}
+              </div>
 
-            <svg viewBox={`0 0 ${svgW} ${SUBPANE_H}`} className="h-auto w-full overflow-visible">
-              {ticks.map((t, i) => {
-                const y = valToY(t);
-                return (
-                  <g key={`sub_tick_${i}`}>
-                    <line
-                      x1={padL}
-                      y1={y}
-                      x2={padL + plotW}
-                      y2={y}
-                      stroke={chartTheme.splitLineColor}
-                      strokeWidth="1"
-                      strokeDasharray="3 4"
-                      opacity="0.7"
+              <svg viewBox={`0 0 ${svgW} ${SUBPANE_H}`} className="h-auto w-full overflow-visible">
+                {ticks.map((t, i) => {
+                  const y = valToY(t);
+                  return (
+                    <g key={`sub_tick_${i}`}>
+                      <line
+                        x1={padL}
+                        y1={y}
+                        x2={padL + plotW}
+                        y2={y}
+                        stroke={chartTheme.splitLineColor}
+                        strokeWidth="1"
+                        strokeDasharray="3 4"
+                        opacity="0.7"
+                      />
+                      <text
+                        x={padL + plotW + 8}
+                        y={y + 3}
+                        fill={chartTheme.textMuted}
+                        fontSize="10"
+                        fontFamily={chartTheme.monoFontFamily}
+                      >
+                        {indicator === "TURNOVER"
+                          ? `${t.toFixed(1)}%`
+                          : t.toFixed(indicator === "MACD" ? 2 : 0)}
+                      </text>
+                    </g>
+                  );
+                })}
+
+                {indicator === "MACD" ? (
+                  <>
+                    {macd.hist.map((h, idx) => {
+                      if (h === null) return null;
+                      const x = idxToX(idx) - barW / 2;
+                      const yVal = valToY(h);
+                      return (
+                        <rect
+                          key={`mh_${idx}`}
+                          x={x}
+                          y={Math.min(zeroY, yVal)}
+                          width={barW}
+                          height={Math.max(1, Math.abs(yVal - zeroY))}
+                          fill={h >= 0 ? chartTheme.upColor : chartTheme.downColor}
+                          opacity="0.65"
+                        />
+                      );
+                    })}
+                    <path
+                      d={buildPath(macd.dif, idxToX, valToY)}
+                      fill="none"
+                      stroke="#3b82f6"
+                      strokeWidth="1.4"
                     />
-                    <text
-                      x={padL + plotW + 8}
-                      y={y + 3}
-                      fill={chartTheme.textMuted}
-                      fontSize="10"
-                      fontFamily={chartTheme.monoFontFamily}
-                    >
-                      {indicator === "TURNOVER"
-                        ? `${t.toFixed(1)}%`
-                        : t.toFixed(indicator === "MACD" ? 2 : 0)}
-                    </text>
-                  </g>
-                );
-              })}
-
-              {indicator === "MACD" ? (
-                <>
-                  {macd.hist.map((h, idx) => {
-                    if (h === null) return null;
+                    <path
+                      d={buildPath(macd.dea, idxToX, valToY)}
+                      fill="none"
+                      stroke="#f59e0b"
+                      strokeWidth="1.4"
+                    />
+                  </>
+                ) : indicator === "RSI" ? (
+                  <>
+                    <path
+                      d={buildPath(rsi.rsi6, idxToX, valToY)}
+                      fill="none"
+                      stroke="#3b82f6"
+                      strokeWidth="1.4"
+                    />
+                    <path
+                      d={buildPath(rsi.rsi12, idxToX, valToY)}
+                      fill="none"
+                      stroke="#f59e0b"
+                      strokeWidth="1.3"
+                    />
+                    <path
+                      d={buildPath(rsi.rsi24, idxToX, valToY)}
+                      fill="none"
+                      stroke="#8b5cf6"
+                      strokeWidth="1.2"
+                    />
+                  </>
+                ) : indicator === "KDJ" ? (
+                  <>
+                    <path
+                      d={buildPath(kdj.k, idxToX, valToY)}
+                      fill="none"
+                      stroke="#3b82f6"
+                      strokeWidth="1.4"
+                    />
+                    <path
+                      d={buildPath(kdj.d, idxToX, valToY)}
+                      fill="none"
+                      stroke="#f59e0b"
+                      strokeWidth="1.3"
+                    />
+                    <path
+                      d={buildPath(kdj.j, idxToX, valToY)}
+                      fill="none"
+                      stroke="#ec4899"
+                      strokeWidth="1.2"
+                    />
+                  </>
+                ) : (
+                  turnoverRates.map((r, idx) => {
+                    if (r === null) return null;
                     const x = idxToX(idx) - barW / 2;
-                    const yVal = valToY(h);
+                    const yVal = valToY(r);
                     return (
                       <rect
-                        key={`mh_${idx}`}
+                        key={`tr_${idx}`}
                         x={x}
-                        y={Math.min(zeroY, yVal)}
+                        y={yVal}
                         width={barW}
-                        height={Math.max(1, Math.abs(yVal - zeroY))}
-                        fill={h >= 0 ? chartTheme.upColor : chartTheme.downColor}
-                        opacity="0.65"
+                        height={Math.max(1, SUB_BOTTOM - yVal)}
+                        fill={chartTheme.seriesColors[0] ?? "#3b82f6"}
+                        opacity={idx === hoverIdx ? "0.95" : "0.55"}
                       />
                     );
-                  })}
-                  <path
-                    d={buildPath(macd.dif, idxToX, valToY)}
-                    fill="none"
-                    stroke="#3b82f6"
-                    strokeWidth="1.4"
-                  />
-                  <path
-                    d={buildPath(macd.dea, idxToX, valToY)}
-                    fill="none"
-                    stroke="#f59e0b"
-                    strokeWidth="1.4"
-                  />
-                </>
-              ) : indicator === "RSI" ? (
-                <>
-                  <path
-                    d={buildPath(rsi.rsi6, idxToX, valToY)}
-                    fill="none"
-                    stroke="#3b82f6"
-                    strokeWidth="1.4"
-                  />
-                  <path
-                    d={buildPath(rsi.rsi12, idxToX, valToY)}
-                    fill="none"
-                    stroke="#f59e0b"
-                    strokeWidth="1.3"
-                  />
-                  <path
-                    d={buildPath(rsi.rsi24, idxToX, valToY)}
-                    fill="none"
-                    stroke="#8b5cf6"
-                    strokeWidth="1.2"
-                  />
-                </>
-              ) : indicator === "KDJ" ? (
-                <>
-                  <path
-                    d={buildPath(kdj.k, idxToX, valToY)}
-                    fill="none"
-                    stroke="#3b82f6"
-                    strokeWidth="1.4"
-                  />
-                  <path
-                    d={buildPath(kdj.d, idxToX, valToY)}
-                    fill="none"
-                    stroke="#f59e0b"
-                    strokeWidth="1.3"
-                  />
-                  <path
-                    d={buildPath(kdj.j, idxToX, valToY)}
-                    fill="none"
-                    stroke="#ec4899"
-                    strokeWidth="1.2"
-                  />
-                </>
-              ) : (
-                turnoverRates.map((r, idx) => {
-                  if (r === null) return null;
-                  const x = idxToX(idx) - barW / 2;
-                  const yVal = valToY(r);
-                  return (
-                    <rect
-                      key={`tr_${idx}`}
-                      x={x}
-                      y={yVal}
-                      width={barW}
-                      height={Math.max(1, SUB_BOTTOM - yVal)}
-                      fill={chartTheme.seriesColors[0] ?? "#3b82f6"}
-                      opacity={idx === hoverIdx ? "0.95" : "0.55"}
-                    />
-                  );
-                })
-              )}
+                  })
+                )}
 
-              {hoverIdx !== null && hoverIdx >= 0 && hoverIdx < barsCount ? (
-                <line
-                  x1={idxToX(hoverIdx)}
-                  y1={SUB_TOP}
-                  x2={idxToX(hoverIdx)}
-                  y2={SUB_BOTTOM}
-                  stroke={chartTheme.textMuted}
-                  strokeWidth="1"
-                  strokeDasharray="3 3"
-                  className="pointer-events-none"
-                />
-              ) : null}
-            </svg>
-          </>
-        )}
+                {hoverIdx !== null && hoverIdx >= 0 && hoverIdx < barsCount ? (
+                  <line
+                    x1={idxToX(hoverIdx)}
+                    y1={SUB_TOP}
+                    x2={idxToX(hoverIdx)}
+                    y2={SUB_BOTTOM}
+                    stroke={chartTheme.textMuted}
+                    strokeWidth="1"
+                    strokeDasharray="3 3"
+                    className="pointer-events-none"
+                  />
+                ) : null}
+              </svg>
+            </>
+          )}
+        </div>
       </div>
 
       {/* 右侧 164px 副图控件区（与主图右侧图例栏严格垂直对齐） */}
