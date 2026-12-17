@@ -518,9 +518,12 @@ function Get-WebSourceVersionStamp {
     $maxTicks = 0L
     $targets = @(
         (Join-Path $WebDir "src"),
+        (Join-Path $WebDir "public"),
         (Join-Path $WebDir "next.config.ts"),
         (Join-Path $WebDir "package.json"),
-        (Join-Path $WebDir "tsconfig.json")
+        (Join-Path $WebDir "tsconfig.json"),
+        (Join-Path $WebDir "postcss.config.mjs"),
+        (Join-Path $WebDir "pnpm-lock.yaml")
     )
 
     foreach ($t in $targets) {
@@ -543,5 +546,108 @@ function Get-WebSourceVersionStamp {
         }
     }
     return [string]$maxTicks
+}
+
+function Test-NextProdBuildValid {
+    param([string]$WebDir)
+
+    $nextDir = Join-Path $WebDir ".next"
+    if (-not (Test-Path -LiteralPath $nextDir -PathType Container)) {
+        return [pscustomobject]@{
+            IsValid = $false
+            Reason  = "缺少 .next 构建目录"
+        }
+    }
+
+    $requiredFiles = @(
+        "BUILD_ID",
+        "routes-manifest.json",
+        "required-server-files.json",
+        "prerender-manifest.json"
+    )
+    foreach ($fileName in $requiredFiles) {
+        $filePath = Join-Path $nextDir $fileName
+        if (-not (Test-Path -LiteralPath $filePath -PathType Leaf)) {
+            return [pscustomobject]@{
+                IsValid = $false
+                Reason  = "缺少生产构建关键文件: .next/$fileName"
+            }
+        }
+    }
+
+    $buildIdPath = Join-Path $nextDir "BUILD_ID"
+    $routesManifestPath = Join-Path $nextDir "routes-manifest.json"
+
+    try {
+        $buildIdRaw = Get-Content -LiteralPath $buildIdPath -Raw -Encoding UTF8 -ErrorAction Stop
+        if ([string]::IsNullOrWhiteSpace($buildIdRaw)) {
+            return [pscustomobject]@{
+                IsValid = $false
+                Reason  = ".next/BUILD_ID 内容为空"
+            }
+        }
+    }
+    catch {
+        return [pscustomobject]@{
+            IsValid = $false
+            Reason  = "读取 .next/BUILD_ID 失败: $($_.Exception.Message)"
+        }
+    }
+
+    try {
+        $manifestRaw = Get-Content -LiteralPath $routesManifestPath -Raw -Encoding UTF8 -ErrorAction Stop
+        $manifest = $manifestRaw | ConvertFrom-Json -ErrorAction Stop
+        if ($null -eq $manifest) {
+            return [pscustomobject]@{
+                IsValid = $false
+                Reason  = "routes-manifest.json 解析结果为空"
+            }
+        }
+
+        $dataRoutesProp = $manifest.PSObject.Properties['dataRoutes']
+        if ($null -eq $dataRoutesProp) {
+            return [pscustomobject]@{
+                IsValid = $false
+                Reason  = "routes-manifest.json 缺少有效的 dataRoutes 字段（疑似被 next dev 覆写）"
+            }
+        }
+
+        $val = $dataRoutesProp.Value
+        $isValidCollection = ($null -ne $val) -and (-not ($val -is [string])) -and (($val -is [System.Array]) -or ($val -is [System.Collections.IEnumerable]))
+        if (-not $isValidCollection) {
+            return [pscustomobject]@{
+                IsValid = $false
+                Reason  = "routes-manifest.json 缺少有效的 dataRoutes 字段（疑似被 next dev 覆写）"
+            }
+        }
+    }
+    catch {
+        return [pscustomobject]@{
+            IsValid = $false
+            Reason  = "解析 .next/routes-manifest.json 失败: $($_.Exception.Message)"
+        }
+    }
+
+    try {
+        $buildIdTime = (Get-Item -LiteralPath $buildIdPath -ErrorAction Stop).LastWriteTimeUtc
+        $routesTime = (Get-Item -LiteralPath $routesManifestPath -ErrorAction Stop).LastWriteTimeUtc
+        if (($routesTime - $buildIdTime).TotalSeconds -gt 60) {
+            return [pscustomobject]@{
+                IsValid = $false
+                Reason  = ".next 产物在 BUILD_ID 生成后被修改（疑似运行过 dev 模式）"
+            }
+        }
+    }
+    catch {
+        return [pscustomobject]@{
+            IsValid = $false
+            Reason  = "校验 .next 文件时间戳失败: $($_.Exception.Message)"
+        }
+    }
+
+    return [pscustomobject]@{
+        IsValid = $true
+        Reason  = ""
+    }
 }
 

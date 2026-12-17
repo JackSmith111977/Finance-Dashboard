@@ -277,18 +277,63 @@ try {
     [Environment]::SetEnvironmentVariable("PORT", [string]$actualWebPort, 'Process')
 
     if ($Mode -eq 'prod') {
-        $buildIdPath = Join-Path $WebDir ".next\BUILD_ID"
+        $prodValid = Test-NextProdBuildValid -WebDir $WebDir
         $sourceStamp = Get-WebSourceVersionStamp -WebDir $WebDir
         $prevBuild = Read-RuntimeState -StatePath $BuildStampPath
-        $needBuild = $Rebuild.IsPresent -or (-not (Test-Path -LiteralPath $buildIdPath))
-        if (-not $needBuild) {
-            if ($null -eq $prevBuild -or ([string]$prevBuild.api_internal_url -ne $apiInternalUrl) -or ([string]$prevBuild.source_stamp -ne $sourceStamp)) {
-                $needBuild = $true
+
+        $prevApiUrl = ""
+        $prevStamp = ""
+        $prevMode = ""
+        if ($null -ne $prevBuild) {
+            $propApiUrl = $prevBuild.PSObject.Properties['api_internal_url']
+            if ($null -ne $propApiUrl -and $null -ne $propApiUrl.Value) {
+                $prevApiUrl = [string]$propApiUrl.Value
+            }
+            $propStamp = $prevBuild.PSObject.Properties['source_stamp']
+            if ($null -ne $propStamp -and $null -ne $propStamp.Value) {
+                $prevStamp = [string]$propStamp.Value
+            }
+            $propMode = $prevBuild.PSObject.Properties['build_mode']
+            if ($null -ne $propMode -and $null -ne $propMode.Value) {
+                $prevMode = [string]$propMode.Value
             }
         }
 
+        $needBuild = $false
+        $buildReason = ""
+        if ($Rebuild.IsPresent) {
+            $needBuild = $true
+            $buildReason = "指定了 -Rebuild 参数"
+        }
+        elseif (-not $prodValid.IsValid) {
+            $needBuild = $true
+            $buildReason = $prodValid.Reason
+        }
+        elseif ($null -eq $prevBuild) {
+            $needBuild = $true
+            $buildReason = "缺少历史生产构建记录"
+        }
+        elseif ($prevMode -and $prevMode -ne 'prod') {
+            $needBuild = $true
+            $buildReason = "上次运行为非 prod 模式"
+        }
+        elseif ($prevApiUrl -ne $apiInternalUrl) {
+            $needBuild = $true
+            $buildReason = "API_INTERNAL_URL 已变更"
+        }
+        elseif ($prevStamp -ne $sourceStamp) {
+            $needBuild = $true
+            $buildReason = "前端源码或静态资源已变更"
+        }
+
         if ($needBuild) {
-            Write-Step "检测到前端需编译生产包 (next build, API_INTERNAL_URL=$apiInternalUrl)..."
+            Write-Step "检测到前端需编译生产包（原因：$buildReason），准备清理并构建 (next build, API_INTERNAL_URL=$apiInternalUrl)..."
+            Remove-RuntimeState -StatePath $BuildStampPath
+            $nextDir = Join-Path $WebDir ".next"
+            if (Test-Path -LiteralPath $nextDir) {
+                Write-Step "清理残留或陈旧的 .next 构建目录..."
+                Remove-Item -LiteralPath $nextDir -Recurse -Force -ErrorAction Stop
+            }
             Push-Location $WebDir
             try {
                 & $nodeCmd.Source $nextBin build --no-lint
@@ -299,7 +344,12 @@ try {
             finally {
                 Pop-Location
             }
+            $postValid = Test-NextProdBuildValid -WebDir $WebDir
+            if (-not $postValid.IsValid) {
+                throw "Next.js 生产构建产物校验未通过：$($postValid.Reason)"
+            }
             Write-RuntimeState -StatePath $BuildStampPath -State @{
+                build_mode       = "prod"
                 built_at         = (Get-Date).ToString("o")
                 api_internal_url = $apiInternalUrl
                 source_stamp     = $sourceStamp
@@ -309,6 +359,10 @@ try {
         else {
             Write-Ok "Next.js 生产包已是最新，跳过重复编译"
         }
+    }
+    else {
+        # dev 模式启动前主动使 prod 构建缓存失效，避免与后续 prod 启动共用残留 .next/ 引发误判
+        Remove-RuntimeState -StatePath $BuildStampPath
     }
 
     $webOutLog = Join-Path $RuntimeDir "web.out.log"
