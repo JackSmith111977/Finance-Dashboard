@@ -43,7 +43,7 @@ from app.modules.market.schemas import (
 )
 from app.modules.sync.executor import (
     AssetTypeLiteral,
-    get_l2_cooldown_remaining_sec,
+    evaluate_daily_sync_need,
     probe_market_latest_trade_date,
     schedule_asset_daily_sync,
     singleflight,
@@ -290,13 +290,15 @@ def get_market_overview(
 
         if settings.enable_live_sync:
             idx_state = sync_state_map.get(asset.asset_id)
-            is_stale_idx = (latest_quote is None) or (
-                latest_market_date is not None and latest_quote.trade_date < latest_market_date
-            )
             if (
-                is_stale_idx
-                and (idx_state is None or idx_state.status != "RUNNING")
-                and get_l2_cooldown_remaining_sec(idx_state, now) == 0
+                evaluate_daily_sync_need(
+                    asset.asset_id,
+                    latest_quote_date=latest_quote.trade_date if latest_quote is not None else None,
+                    latest_market_date=latest_market_date,
+                    state=idx_state,
+                    now=now,
+                )
+                == "SHOULD_SYNC"
             ):
                 schedule_asset_daily_sync(asset.asset_id)
 

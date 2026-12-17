@@ -407,3 +407,98 @@ def test_watchlist_query_triggers_background_intraday_warmup_when_live(monkeypat
         intraday_cache.clear()
         settings.enable_live_sync = False
         db.close()
+
+
+def test_watchlist_query_does_not_loop_syncing_when_daily_lags(monkeypatch) -> None:
+    """标的日线水位滞后但刚完成 SUCCESS 同步（如 ETF 未更新日线/停牌）时，不得反复触发 SYNCING。"""
+    from datetime import UTC, datetime
+
+    from app.core.config import settings
+    from app.modules.assets.models import SyncState
+    from app.modules.watchlist import service as watchlist_service
+    from app.plugins.providers import intraday_cache
+
+    db = create_sqlite_test_session()
+    intraday_cache.clear()
+    synced_daily_ids: list[str] = []
+    try:
+        _seed_assets_and_quotes(db)
+        lagged_day = date(2026, 2, 9)
+        market_day = date(2026, 2, 10)
+        now = datetime.now(UTC)
+        db.add(
+            DailyQuote(
+                asset_id="510300.SSE",
+                trade_date=lagged_day,
+                open=Decimal("3.8500"),
+                high=Decimal("3.9000"),
+                low=Decimal("3.8200"),
+                close=Decimal("3.8800"),
+                prev_close=Decimal("3.8400"),
+                change_pct=Decimal("0.0104"),
+                volume=Decimal("100000"),
+                amount=Decimal("388000"),
+                adj_factor=Decimal("1.000000"),
+            )
+        )
+        db.add(
+            SyncState(
+                target_key="510300.SSE",
+                data_type="DAILY_QUOTE",
+                provider="akshare",
+                watermark_date=lagged_day,
+                status="SUCCESS",
+                retry_count=0,
+                last_attempt_at=now,
+                last_success_at=now,
+            )
+        )
+        db.commit()
+
+        app = build_test_app_with_db(db)
+        add_resp = asgi_request(
+            app,
+            "POST",
+            "/api/v1/watchlists/1/items",
+            json_body={"asset_ids": ["510300.SSE"]},
+        )
+        assert add_resp.status_code == 200
+
+        intraday_cache.set(
+            "510300.SSE:ETF",
+            [
+                {"bar_time": "2026-02-10T09:31:00+08:00", "price": Decimal("3.8900")},
+                {"bar_time": "2026-02-10T09:32:00+08:00", "price": Decimal("3.9000")},
+            ],
+        )
+        monkeypatch.setattr(settings, "enable_live_sync", True)
+        monkeypatch.setattr(
+            watchlist_service,
+            "probe_market_latest_trade_date",
+            lambda _provider: market_day,
+        )
+        monkeypatch.setattr(
+            watchlist_service,
+            "_schedule_watchlist_daily_sync",
+            lambda aid: synced_daily_ids.append(aid),
+        )
+        monkeypatch.setattr(
+            watchlist_service,
+            "warmup_batch_spot_cache",
+            lambda _specs, **_kwargs: {},
+        )
+
+        resp = asgi_request(
+            app,
+            "POST",
+            "/api/v1/watchlist/query",
+            json_body={"watchlist_id": 1, "include_intraday": True},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["freshness"]["sync_status"] == "READY"
+        assert synced_daily_ids == []
+    finally:
+        intraday_cache.clear()
+        settings.enable_live_sync = False
+        db.close()

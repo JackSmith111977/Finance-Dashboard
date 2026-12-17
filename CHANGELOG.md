@@ -21,6 +21,9 @@
 
 ### Fixed
 
+- **修复自选表因滞后日线与僵尸运行态陷入 `SYNCING` 无限加载死循环**：
+  - 在 [executor.py](api/app/modules/sync/executor.py) 的 `SingleflightCoordinator` 中新增 `is_in_flight` 内存运行态探测，并新增统一评估函数 `evaluate_daily_sync_need`：对已成功同步（`SUCCESS`）但上游数据仍滞后于市场最新交易日（如盘后新浪 ETF 日线更新延迟或个股停牌）的标的施加 `300s`（5 分钟）重检冷却，避免反复拉起同步导致自选表长期停留 `SYNCING` 并触发上游域名熔断；对内存中无执行任务的超时 `RUNNING` 记录（`> 180s`）自动判定为僵尸态并恢复调度；
+  - 将 [watchlist/service.py](api/app/modules/watchlist/service.py)（`query_watchlist`）、[assets/service.py](api/app/modules/assets/service.py)（`get_asset_detail`）与 [market/service.py](api/app/modules/market/service.py)（`get_market_overview`）三处日线滞后判定逻辑统一收敛至 `evaluate_daily_sync_need`，补充冷却与僵尸态自愈单元测试。
 - **标的详情抬头「今开 / 最高 / 最低」真实 OHLC 对齐**：
   - 后端 `DailyQuoteDTO`（`daily_quote_orm_to_dto` / `daily_quote_record_to_dto`）新增并透传 `open`、`high`、`low` 可选定点数字段，同步刷新 [openapi.json](api/openapi.json) 与 [schema.d.ts](web/src/lib/api/schema.d.ts)；
   - 修复前端 `adaptDailyQuote` 原先将 `open` / `high` / `low` 硬编码为 `close` 的缺陷（改为优先取后端字段，缺失时再回退 `close`），并统一 `get_asset_kline` 与 `get_asset_detail` 优先预热 `SPOT:{asset_id}` 实时快照，确保抬头盘面、日 K 与分时三者同源一致。

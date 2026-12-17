@@ -47,7 +47,7 @@
 |---|---|---|
 | **① 目录日刷** | 首次启动库空时异步初始化；每日 `16:00` | 更新全市场 `market.assets`，不扫单只个股行情 |
 | **② 关注池定时 + 开机补拉** | `APScheduler` 工作日 `16:05` 收盘同步 + `16:45` 二次补拉（均 `coalesce`、`max_instances=1`）；服务启动 `+5s` 异步漏拉补偿 | 范围 = `watchlist_items` ∪ `user_asset_meta` ∪ `trade_records` ∪ 核心基准指数；首次拉全历史，日常拉 `[watermark_date - 3天, today]`；定时任务强制刷新最新交易日探测（`force_refresh=true`），`16:45` 补拉兜底上游延迟收盘或 `16:05` 失败漏拉 |
-| **③ 陌生标的与列表预热 Lazy Fetch** | 访问未入库详情页、自选滞后行、缺失分时缩略图或冷启动大盘概览时触发 | 全部按 `(target_key, data_type)` 走进程内 **Singleflight 双池**（快池 / 重池，详见第三章）：陌生标的日线短等 `4.5s` 直出；批量实时快照列表与大盘短等 `2.5s`、详情页与 K 线短等 `2.0s`；大盘全市场概览快照短等 `4.5s`；分时预热提交后台不阻塞首包。超时或滞后日线/分时缩略图转后台异步完成并返回 `sync_status: "SYNCING"`（列表与大盘 `retry_after_sec: 2`，详情与 K 线空库 `5`）由前端自动轮询；无日线标的不强查估值接口 |
+| **③ 陌生标的与列表预热 Lazy Fetch** | 访问未入库详情页、自选滞后行、缺失分时缩略图或冷启动大盘概览时触发 | 全部按 `(target_key, data_type)` 走进程内 **Singleflight 双池**（快池 / 重池，详见第三章）：陌生标的日线短等 `4.5s` 直出；批量实时快照列表与大盘短等 `2.5s`、详情页与 K 线短等 `2.0s`；大盘全市场概览快照短等 `4.5s`；分时预热提交后台不阻塞首包。日线滞后判定由 `evaluate_daily_sync_need` 统一管控（见下方与第二章：对近期已 `SUCCESS` 标的施加 `300s` 重检冷却防 ETF 盘后日线延迟/停牌陷入 `SYNCING` 死循环，对 `> 180s` 僵尸 `RUNNING` 态自动自愈）。超时或符合条件的滞后日线/分时缩略图转后台异步完成并返回 `sync_status: "SYNCING"`（列表与大盘 `retry_after_sec: 2`，详情与 K 线空库 `5`）由前端自动轮询；无日线标的不强查估值接口 |
 | **④ 手动同步** | 用户点击刷新或 `/data-ops` 触发 | 支持单标 / 分组 / 全关注池后台运行；支持 `force = true` 跳过标的级退避 |
 
 - **除权除息断层自动修复**：增量回看最近 3 天时，比对新浪 `hfq-factor` 最新节点与库内最新 `adj_factor`；若发生分红/送转变动，不重拉 OHLCV，仅按最新因子表批量 `UPDATE` 该标的 `adj_factor` 列（ETF 依据 `fund_etf_dividend_sina` 同理重算）。
@@ -99,6 +99,9 @@
 
 1. **L1 请求内微重试（仅限 `TRANSIENT`）**：最多重试 **2 次**（共 3 次尝试），间隔 `1.5s → 3.0s` + `0~0.5s` 随机抖动；全程占用同一域名桶的 1 个并发槽（不释放信号量），避免重试期间被同域新请求插队。
 2. **L2 跨周期标的级指数退避（持久化于 `market.sync_states`）**：某 `(target_key, data_type)` 全可用通道失败后，累加 `retry_count` 并写入冷却阶梯：**5m → 15m → 1h → 6h**。任意一次成功立即归零；支持 `/data-ops` 手动重置跳过冷却。
+3. **滞后日线统一评估与重检冷却（`evaluate_daily_sync_need`）**：`watchlist/service.py`、`assets/service.py` 与 `market/service.py` 三处滞后日线补齐入口统一由 `evaluate_daily_sync_need` 决策：
+   - **成功重检冷却（`300s`）**：若库内日线水位落后于大盘最新交易日，但 `sync_states.status == "SUCCESS"` 且距最近成功/检查时间不足 `300s`（常见于盘后新浪 ETF 日线更新慢于指数或个股停牌），返回 `"COOLDOWN"`，不再重复入重池，也不会返回 `SYNCING` 触发前端死循环；
+   - **僵尸 `RUNNING` 自愈（`180s`）**：结合 `SingleflightCoordinator.is_in_flight((asset_id, "DAILY_QUOTE"))` 核验内存执行态；若进程异常重启残留的 `RUNNING` 记录在内存中无对应 `Future` 且已超过 `180s`，自动判定为僵尸态并恢复 `"SHOULD_SYNC"` 调度。
 
 ### 3. 域名级三态熔断器（Circuit Breaker）
 
@@ -160,7 +163,7 @@
 
 - **批量快照单飞键**：按缺失标的排序后拼接的 `(<asset_id,...>, BATCH_SPOT)`，同一批标的并发请求只发一次上游调用。
 - **失败防穿透**：批量快照失败或标的未返回时写入 `SPOT:{asset_id}` 空缓存（TTL `30s`），避免并发请求反复击穿上游。
-- **线程安全**：协调器内部使用 `RLock`，并在释放锁之后再注册完成回调，杜绝任务微秒级完成时回调重入造成死锁。
+- **线程安全与运行态探测**：协调器内部使用 `RLock`，并在释放锁之后再注册完成回调，杜绝任务微秒级完成时回调重入造成死锁；新增只读 `is_in_flight(key)` 探测内存任务是否在运行，`watchlist` / `assets` / `market` 三处日线滞后入口统一通过 `evaluate_daily_sync_need` 决定是否入重池。
 
 ### 4. 短等预算与实测基线
 

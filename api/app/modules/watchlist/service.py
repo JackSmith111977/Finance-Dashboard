@@ -32,7 +32,7 @@ from app.modules.market.helpers import (
 )
 from app.modules.market.models import DailyQuote
 from app.modules.sync.executor import (
-    get_l2_cooldown_remaining_sec,
+    evaluate_daily_sync_need,
     probe_market_latest_trade_date,
     singleflight,
     sync_asset_daily_quotes,
@@ -687,12 +687,16 @@ def query_watchlist(
 
         if settings.enable_live_sync and asset.asset_type in {"STOCK", "ETF", "INDEX"}:
             daily_state = sync_state_map.get(aid)
-            is_stale_daily = (not quotes) or (
-                latest_market_date is not None and quotes[-1].trade_date < latest_market_date
+            daily_decision = evaluate_daily_sync_need(
+                aid,
+                latest_quote_date=quotes[-1].trade_date if quotes else None,
+                latest_market_date=latest_market_date,
+                state=daily_state,
+                now=now,
             )
-            if daily_state is not None and daily_state.status == "RUNNING":
+            if daily_decision == "RUNNING":
                 has_background_sync = True
-            elif is_stale_daily and get_l2_cooldown_remaining_sec(daily_state, now) == 0:
+            elif daily_decision == "SHOULD_SYNC":
                 _schedule_watchlist_daily_sync(aid)
                 has_background_sync = True
 

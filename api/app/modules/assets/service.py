@@ -39,6 +39,7 @@ from app.modules.market.helpers import (
 from app.modules.market.models import DailyQuote
 from app.modules.sync.executor import (
     AssetTypeLiteral,
+    evaluate_daily_sync_need,
     get_l2_cooldown_remaining_sec,
     probe_market_latest_trade_date,
     schedule_asset_daily_sync,
@@ -337,15 +338,18 @@ def get_asset_detail(
                     .order_by(DailyQuote.trade_date.asc())
                 ).all()
             )
-    elif (
-        quotes
-        and settings.enable_live_sync
-        and asset.asset_type in {"STOCK", "ETF", "INDEX"}
-        and cooldown_remaining == 0
-        and (daily_state is None or daily_state.status != "RUNNING")
-    ):
+    elif quotes and settings.enable_live_sync and asset.asset_type in {"STOCK", "ETF", "INDEX"}:
         latest_market_date = probe_market_latest_trade_date(akshare_provider)
-        if latest_market_date is not None and quotes[-1].trade_date < latest_market_date:
+        if (
+            evaluate_daily_sync_need(
+                asset_id,
+                latest_quote_date=quotes[-1].trade_date,
+                latest_market_date=latest_market_date,
+                state=daily_state,
+                now=datetime.now(UTC),
+            )
+            == "SHOULD_SYNC"
+        ):
             schedule_asset_daily_sync(asset_id)
 
     watchlist_ids = list(

@@ -171,6 +171,7 @@
   - `sparkline?`：当日分时走势缩略序列（`DecimalStr[]`，`include_intraday=true` 时返回；分时后台预热未完成时为 `null`，就绪后为数组）
   - `metrics`：`dict[metric_id, { value: DecimalStr | null, zone?: "UNDERVALUED" | "FAIR" | "OVERVALUED" | "HIGH_YIELD" | "LOW_YIELD" | null }]`
   - `triggered_alerts`：`[{ source: "TARGET_BUY" | "TARGET_SELL" | "RULE", rule_id?, metric, label, threshold, actual, status: "TRIGGERED" | "UNKNOWN_METRIC" }]`
+  - `freshness.sync_status`：仅在分时缓存待预热、日线处于活跃 `RUNNING` 或触发新日线补齐时返回 `SYNCING`；当滞后日线处于近期 `SUCCESS` 5 分钟重检冷却或 L2 失败退避窗口时直接返回 `READY`，避免因 ETF 盘后日线延迟或个股停牌导致前端陷入无限轮询。
 
 ---
 

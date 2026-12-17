@@ -353,3 +353,147 @@ def test_sync_and_backfill_derive_prev_close_and_change_pct() -> None:
         db.refresh(quotes[1])
         assert quotes[1].prev_close == Decimal("10.1000")
         assert quotes[1].change_pct == Decimal("0.019802")
+
+
+def test_evaluate_daily_sync_need_cooldown_and_zombie_recovery() -> None:
+    """验证滞后日线在 SUCCESS 冷却期内不再重爬，以及僵尸 RUNNING 态超时自动恢复。"""
+    from datetime import UTC, datetime
+
+    from app.modules.sync.executor import evaluate_daily_sync_need
+
+    coord = SingleflightCoordinator(max_workers=1, heavy_workers=1)
+    now = datetime(2026, 12, 17, 9, 35, 0, tzinfo=UTC)
+    market_date = date(2026, 12, 17)
+    lagged_date = date(2026, 12, 16)
+
+    # 1) 本地水位已追平市场最新交易日 -> UP_TO_DATE
+    assert (
+        evaluate_daily_sync_need(
+            "515220.SSE",
+            latest_quote_date=market_date,
+            latest_market_date=market_date,
+            state=None,
+            now=now,
+            coordinator=coord,
+        )
+        == "UP_TO_DATE"
+    )
+
+    # 2) 无历史同步状态且水位滞后 -> SHOULD_SYNC
+    assert (
+        evaluate_daily_sync_need(
+            "515220.SSE",
+            latest_quote_date=lagged_date,
+            latest_market_date=market_date,
+            state=None,
+            now=now,
+            coordinator=coord,
+        )
+        == "SHOULD_SYNC"
+    )
+
+    # 3) 刚完成 SUCCESS（例如 ETF 日线尚未更新或停牌），5 分钟内应处于 COOLDOWN
+    recent_success = SyncState(
+        target_key="515220.SSE",
+        data_type="DAILY_QUOTE",
+        provider="akshare",
+        watermark_date=lagged_date,
+        status="SUCCESS",
+        retry_count=0,
+        last_attempt_at=now - timedelta(seconds=60),
+        last_success_at=now - timedelta(seconds=60),
+    )
+    assert (
+        evaluate_daily_sync_need(
+            "515220.SSE",
+            latest_quote_date=lagged_date,
+            latest_market_date=market_date,
+            state=recent_success,
+            now=now,
+            coordinator=coord,
+        )
+        == "COOLDOWN"
+    )
+
+    # 4) 超过 5 分钟冷却窗口后允许再次检查 -> SHOULD_SYNC
+    expired_success = SyncState(
+        target_key="515220.SSE",
+        data_type="DAILY_QUOTE",
+        provider="akshare",
+        watermark_date=lagged_date,
+        status="SUCCESS",
+        retry_count=0,
+        last_attempt_at=now - timedelta(seconds=301),
+        last_success_at=now - timedelta(seconds=301),
+    )
+    assert (
+        evaluate_daily_sync_need(
+            "515220.SSE",
+            latest_quote_date=lagged_date,
+            latest_market_date=market_date,
+            state=expired_success,
+            now=now,
+            coordinator=coord,
+        )
+        == "SHOULD_SYNC"
+    )
+
+    # 5) FAILED 处于 L2 退避冷却期内 -> COOLDOWN
+    recent_failed = SyncState(
+        target_key="515220.SSE",
+        data_type="DAILY_QUOTE",
+        provider="akshare",
+        status="FAILED",
+        retry_count=1,
+        last_attempt_at=now - timedelta(seconds=30),
+    )
+    assert (
+        evaluate_daily_sync_need(
+            "515220.SSE",
+            latest_quote_date=lagged_date,
+            latest_market_date=market_date,
+            state=recent_failed,
+            now=now,
+            coordinator=coord,
+        )
+        == "COOLDOWN"
+    )
+
+    # 6) DB 中 RUNNING 在 3 分钟内且无执行中任务 -> RUNNING；超 3 分钟 -> 僵尸态恢复 SHOULD_SYNC
+    fresh_running = SyncState(
+        target_key="515220.SSE",
+        data_type="DAILY_QUOTE",
+        provider="akshare",
+        status="RUNNING",
+        last_attempt_at=now - timedelta(seconds=30),
+    )
+    assert (
+        evaluate_daily_sync_need(
+            "515220.SSE",
+            latest_quote_date=lagged_date,
+            latest_market_date=market_date,
+            state=fresh_running,
+            now=now,
+            coordinator=coord,
+        )
+        == "RUNNING"
+    )
+
+    zombie_running = SyncState(
+        target_key="515220.SSE",
+        data_type="DAILY_QUOTE",
+        provider="akshare",
+        status="RUNNING",
+        last_attempt_at=now - timedelta(seconds=181),
+    )
+    assert (
+        evaluate_daily_sync_need(
+            "515220.SSE",
+            latest_quote_date=lagged_date,
+            latest_market_date=market_date,
+            state=zombie_running,
+            now=now,
+            coordinator=coord,
+        )
+        == "SHOULD_SYNC"
+    )

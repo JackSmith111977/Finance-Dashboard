@@ -5,7 +5,7 @@
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
 
-        <mxCell id="title" value="&lt;b&gt;FinBench — 首屏请求并发模型（三层并行与批量实时快照）&lt;/b&gt;" style="text;html=1;align=left;verticalAlign=middle;fontSize=20;fontColor=#1e293b;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+        <mxCell id="title" value="&lt;b&gt;MeowFin — 首屏请求并发模型（三层并行与批量实时快照）&lt;/b&gt;" style="text;html=1;align=left;verticalAlign=middle;fontSize=20;fontColor=#1e293b;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
           <mxGeometry x="36" y="16" width="840" height="36" as="geometry" />
         </mxCell>
 
@@ -22,8 +22,8 @@
         <mxCell id="fe_queries" value="&lt;div style=&quot;text-align:left;font-size:11px;line-height:1.5;&quot;&gt;&lt;b style=&quot;font-size:12px;color:#0369a1;&quot;&gt;T=0 并发业务请求&lt;/b&gt;&lt;br&gt;· GET /api/v1/market/overview&lt;br&gt;· POST /api/v1/watchlist/query&lt;br&gt;· 详情页：assets/{id} + kline +&lt;br&gt;　估值 kline（正则判 ETF 去串行）&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#ffffff;strokeColor=#0284c7;strokeWidth=1.4;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=10;align=left;verticalAlign=top;" vertex="1" parent="col_fe">
           <mxGeometry x="16" y="160" width="216" height="156" as="geometry" />
         </mxCell>
-        <mxCell id="fe_poll" value="&lt;div style=&quot;text-align:left;font-size:11px;line-height:1.5;&quot;&gt;&lt;b style=&quot;font-size:12px;color:#0369a1;&quot;&gt;SYNCING 自动轮询收敛&lt;/b&gt;&lt;br&gt;· 间隔 max(1500ms, retry_after×1000)&lt;br&gt;· 大盘 / 自选 / 详情 / K 线统一适用&lt;br&gt;· 收敛至 READY 停止轮询&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#ffffff;strokeColor=#0284c7;strokeWidth=1.2;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=10;align=left;verticalAlign=top;" vertex="1" parent="col_fe">
-          <mxGeometry x="16" y="348" width="216" height="136" as="geometry" />
+        <mxCell id="fe_poll" value="&lt;div style=&quot;text-align:left;font-size:11px;line-height:1.45;&quot;&gt;&lt;b style=&quot;font-size:12px;color:#0369a1;&quot;&gt;SYNCING 自动轮询收敛&lt;/b&gt;&lt;br&gt;· 间隔 max(1500ms, retry_after×1000)&lt;br&gt;· 大盘 / 自选 / 详情 / K 线统一适用&lt;br&gt;· 滞后冷却时直返 READY，收敛即停&lt;br&gt;· 详情页盘中 30s 自动轮询（切后台/休市停）&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#ffffff;strokeColor=#0284c7;strokeWidth=1.2;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=8;align=left;verticalAlign=top;" vertex="1" parent="col_fe">
+          <mxGeometry x="16" y="340" width="216" height="154" as="geometry" />
         </mxCell>
         <mxCell id="e_poll_q" value="≥1.5s 重拉" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.3;strokeColor=#0284c7;dashed=1;fontSize=10;fontColor=#0369a1;labelBackgroundColor=#f8fafc;fontFamily=Microsoft YaHei;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="col_fe" source="fe_poll" target="fe_queries">
           <mxGeometry relative="1" as="geometry" />
@@ -48,11 +48,11 @@
         <mxCell id="sf_fast" value="&lt;div style=&quot;text-align:left;font-size:11px;line-height:1.5;&quot;&gt;&lt;b style=&quot;font-size:12px;color:#15803d;&quot;&gt;快池 _fast_executor（8 线程）&lt;/b&gt;&lt;br&gt;· BATCH_SPOT：列表/大盘短等 2.5s&lt;br&gt;　详情页短等 2.0s（直出不卡分时）&lt;br&gt;· OVERVIEW_SNAPSHOT：短等 4.5s&lt;br&gt;· INTRADAY：提交后台异步预热&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#ffffff;strokeColor=#16a34a;strokeWidth=1.4;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=10;align=left;verticalAlign=top;" vertex="1" parent="col_sf">
           <mxGeometry x="16" y="48" width="216" height="164" as="geometry" />
         </mxCell>
-        <mxCell id="sf_heavy" value="&lt;div style=&quot;text-align:left;font-size:11px;line-height:1.5;&quot;&gt;&lt;b style=&quot;font-size:12px;color:#15803d;&quot;&gt;重池 _heavy_executor（3 线程）&lt;/b&gt;&lt;br&gt;· DAILY_QUOTE / 估值增量补齐&lt;br&gt;· 仅后台提交，不阻塞首包返回&lt;br&gt;· 与快池彻底隔离防饥饿&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#ffffff;strokeColor=#16a34a;strokeWidth=1.2;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=10;align=left;verticalAlign=top;" vertex="1" parent="col_sf">
-          <mxGeometry x="16" y="236" width="216" height="132" as="geometry" />
+        <mxCell id="sf_heavy" value="&lt;div style=&quot;text-align:left;font-size:11px;line-height:1.45;&quot;&gt;&lt;b style=&quot;font-size:12px;color:#15803d;&quot;&gt;重池 _heavy_executor（3 线程）&lt;/b&gt;&lt;br&gt;· DAILY_QUOTE / 估值增量补齐&lt;br&gt;· 仅后台提交，不阻塞首包返回&lt;br&gt;· 与快池彻底隔离防饥饿&lt;br&gt;· evaluate_daily_sync_need&lt;br&gt;　（5m 滞后冷却 + 3m 僵尸自愈）&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#ffffff;strokeColor=#16a34a;strokeWidth=1.2;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=8;align=left;verticalAlign=top;" vertex="1" parent="col_sf">
+          <mxGeometry x="16" y="230" width="216" height="148" as="geometry" />
         </mxCell>
-        <mxCell id="sf_lock" value="&lt;div style=&quot;text-align:left;font-size:11px;line-height:1.5;&quot;&gt;&lt;b style=&quot;font-size:12px;color:#15803d;&quot;&gt;线程安全防死锁修复&lt;/b&gt;&lt;br&gt;· 采用 RLock + 锁外 add_done_callback&lt;br&gt;· 杜绝任务微秒完成时回调重入死锁&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#ffffff;strokeColor=#16a34a;strokeWidth=1.2;dashed=1;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=10;align=left;verticalAlign=top;" vertex="1" parent="col_sf">
-          <mxGeometry x="16" y="392" width="216" height="100" as="geometry" />
+        <mxCell id="sf_lock" value="&lt;div style=&quot;text-align:left;font-size:11px;line-height:1.45;&quot;&gt;&lt;b style=&quot;font-size:12px;color:#15803d;&quot;&gt;线程安全与运行态探测&lt;/b&gt;&lt;br&gt;· 采用 RLock + 锁外 add_done_callback&lt;br&gt;· 杜绝任务微秒完成时回调重入死锁&lt;br&gt;· is_in_flight 探测内存运行态防僵尸卡死&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#ffffff;strokeColor=#16a34a;strokeWidth=1.2;dashed=1;fontColor=#1e293b;fontFamily=Microsoft YaHei;spacing=8;align=left;verticalAlign=top;" vertex="1" parent="col_sf">
+          <mxGeometry x="16" y="394" width="216" height="108" as="geometry" />
         </mxCell>
 
         <mxCell id="col_br" value="&lt;b style=&quot;font-size:13px;&quot;&gt;4. 域名级并发与错峰节流&lt;/b&gt;" style="swimlane;startSize=32;rounded=1;arcSize=6;fillColor=#fffbeb;strokeColor=#d97706;strokeWidth=1.5;swimlaneFillColor=#fffdf5;fontColor=#92400e;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="1">

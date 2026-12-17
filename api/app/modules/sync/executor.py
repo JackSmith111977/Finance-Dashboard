@@ -93,6 +93,12 @@ class SingleflightCoordinator:
         fut.add_done_callback(_cleanup)
         return fut
 
+    def is_in_flight(self, key: tuple[str, str]) -> bool:
+        """检查指定 (target_key, data_type) 任务当前是否仍在内存中执行。"""
+        with self._lock:
+            existing = self._in_flight.get(key)
+            return existing is not None and not existing.done()
+
     def submit_and_wait(
         self,
         key: tuple[str, str],
@@ -188,6 +194,57 @@ def get_l2_cooldown_remaining_sec(
     if elapsed >= backoff:
         return 0
     return max(1, math.ceil(backoff - elapsed))
+
+
+DAILY_STALE_RECHECK_COOLDOWN_SEC = 300
+STALE_RUNNING_TIMEOUT_SEC = 180
+DailySyncDecision = Literal["RUNNING", "SHOULD_SYNC", "UP_TO_DATE", "COOLDOWN"]
+
+
+def _ensure_utc(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt
+
+
+def evaluate_daily_sync_need(
+    asset_id: str,
+    *,
+    latest_quote_date: date | None,
+    latest_market_date: date | None,
+    state: SyncState | None,
+    now: datetime,
+    coordinator: SingleflightCoordinator = singleflight,
+    stale_recheck_cooldown_sec: int = DAILY_STALE_RECHECK_COOLDOWN_SEC,
+    running_timeout_sec: int = STALE_RUNNING_TIMEOUT_SEC,
+) -> DailySyncDecision:
+    """统一评估滞后日线是否需要后台补齐，防止 ETF 延迟/停牌与僵尸 RUNNING 陷入 SYNCING 死循环。"""
+    now_utc = _ensure_utc(now)
+
+    in_flight = coordinator.is_in_flight((asset_id, "DAILY_QUOTE"))
+    db_running_fresh = False
+    if state is not None and state.status == "RUNNING" and state.last_attempt_at is not None:
+        last_attempt_utc = _ensure_utc(state.last_attempt_at)
+        db_running_fresh = (now_utc - last_attempt_utc).total_seconds() < running_timeout_sec
+
+    if in_flight or db_running_fresh:
+        return "RUNNING"
+
+    is_stale = (latest_quote_date is None) or (
+        latest_market_date is not None and latest_quote_date < latest_market_date
+    )
+    if not is_stale:
+        return "UP_TO_DATE"
+
+    if get_l2_cooldown_remaining_sec(state, now_utc) > 0:
+        return "COOLDOWN"
+
+    if state is not None and state.status == "SUCCESS":
+        checked_at = state.last_success_at or state.last_attempt_at
+        if checked_at is not None:
+            checked_at_utc = _ensure_utc(checked_at)
+            if (now_utc - checked_at_utc).total_seconds() < stale_recheck_cooldown_sec:
+                return "COOLDOWN"
+
+    return "SHOULD_SYNC"
 
 
 def _is_in_l2_cooldown(state: SyncState | None, now: datetime, *, force: bool) -> bool:
