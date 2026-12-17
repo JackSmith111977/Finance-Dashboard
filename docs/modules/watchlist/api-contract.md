@@ -1,6 +1,6 @@
 # 自选观测 — API 接口契约（API Contract）
 
-> **更新日期**：2026-12-16 ｜ **状态**：已落地
+> **更新日期**：2026-12-17 ｜ **状态**：已落地
 > **所属模块**：[自选观测总览](README.md) ｜ **关联规范**：[data-model.md](data-model.md)、[calculations.md](calculations.md)、[data-sync.md](data-sync.md)
 
 ---
@@ -74,7 +74,7 @@
 | 方法与路径 | 用途 | 核心参数与响应契约 |
 |---|---|---|
 | `GET /api/v1/assets/search` | 全局搜索框 / 全市场虚拟列表无限分页 | Query：`q`（可选，默认 `""`；为空时返回自选优先的全市场清单）、`asset_types`（逗号分隔，可选 `STOCK,ETF,INDEX`）、`include_inactive`（默认 `false`）、`limit`（默认 `20`，上限 `100`）、`offset`（默认 `0`）。仅查本地 `market.assets` 匹配 `symbol / name / pinyin`（确定性排序）；返回 `{ items: AssetSummary[], total, has_more }`，含是否已在默认/任意自选标记。 |
-| `GET /api/v1/assets/{asset_id}` | 标的详情页首屏聚合 | Query：`include_intraday`（默认 `true`）、`valuation_window`（`3Y\|5Y\|10Y\|ALL`，默认 `5Y`）。库内零日线时触发 Lazy Fetch（**短等 `4.5s`**，超时返回基础元数据 + `freshness.sync_status = "SYNCING"` + `retry_after_sec = 5`，处于 L2 冷却期返回 `DEFERRED` + 剩余冷却秒数）；已有日线时并行短等批量实时快照 `2.0s`（未命中再短等分时 `2.5s`）合成盘中虚拟当日行。响应含 `{ asset, latest_quote, realtime_snapshot?, etf_profile?, watchlist_ids, meta, metrics, triggered_alerts, freshness }`；其中 `realtime_snapshot`（`RealtimeSnapshotDTO`）透出五档买卖盘口 `bids/asks`、委比/委差、外盘/内盘、量比、振幅、涨/跌停价、流通市值（指数自动置空五档与涨跌停），**对 `ETF` 额外透出 `iopv`、`premium_rate`（小数比例）、`fund_shares` 与 `fund_scale`**；`etf_profile`（`EtfProfileDTO`）透出官方单位净值、累计净值、净值日增长率与申购/赎回状态。 |
+| `GET /api/v1/assets/{asset_id}` | 标的详情页首屏聚合 | Query：`include_intraday`（默认 `true`）、`valuation_window`（`3Y\|5Y\|10Y\|ALL`，默认 `5Y`）。库内零日线时触发 Lazy Fetch（**短等 `4.5s`**，超时返回基础元数据 + `freshness.sync_status = "SYNCING"` + `retry_after_sec = 5`，处于 L2 冷却期返回 `DEFERRED` + 剩余冷却秒数）；已有日线时并行短等批量实时快照 `2.0s`（未命中再短等分时 `2.5s`）合成盘中虚拟当日行。响应含 `{ asset, latest_quote, realtime_snapshot?, etf_profile?, watchlist_ids, meta, metrics, triggered_alerts, freshness }`；其中 `latest_quote`（`DailyQuoteDTO`）完整透出 `open / high / low / close` 及 `prev_close / change_pct` 等盘面字段；`realtime_snapshot`（`RealtimeSnapshotDTO`）透出五档买卖盘口 `bids/asks`、委比/委差、外盘/内盘、量比、振幅、涨/跌停价、流通市值（指数自动置空五档与涨跌停），**对 `ETF` 额外透出 `iopv`、`premium_rate`（小数比例）、`fund_shares` 与 `fund_scale`**；`etf_profile`（`EtfProfileDTO`）透出官方单位净值、累计净值、净值日增长率与申购/赎回状态。 |
 | `GET /api/v1/assets/{asset_id}/peers` | 同行业龙头/同行推荐 | Query：`limit`（`1..20`，默认 `6`）。纯本地查询同 `industry_name` 活跃标的并按最新总市值降序返回 `{ asset_id, industry_name, items: AssetSummary[] }`。 |
 | `GET /api/v1/assets/{asset_id}/constituents` | ETF 与指数成分股穿透分析 | Query：`limit`（`1..200`，默认 `100`）、`refresh`（默认 `false`，强制跳过缓存重拉）。支持 `ETF`（`ETF_PCF` 当日清单优先，失败降级 `ETF_QUARTERLY` 季报重仓）与 `INDEX`（`399`/深市优先国证、其余优先中证双向回退），落库 `market.asset_constituents` 并自动匹配本地 `constituent_asset_id` 供点击下钻、并发拉取腾讯批量实时快照补齐 `latest_price` / `change_pct` / 当日拉动贡献 `contribution_pct`（`weight × change_pct`）。返回 `{ asset_id, asset_type, source_type, source_label, as_of_date, total_count, top_10_weight, items, industry_allocation }`；非 `ETF/INDEX` 标的平滑返回空列表。 |
 
@@ -92,7 +92,7 @@
   - `adjust`：`qfq`（默认前复权）/ `hfq`（后复权）/ `none`（不复权）
   - `start_date` / `end_date`：可选 `YYYY-MM-DD`；默认取全库最新交易日锚点计算 `qfq` 并**先复权再聚合**
   - `include_valuation`：`bool`（默认 `false`；仅 `1D` 时附带日度 `pe_ttm`、`pb`、`ps_ttm`、`total_market_cap`）
-  - `include_intraday`：`bool`（默认 `true`；盘中自动将内存虚拟当日行拼为末根未完结柱，优先取批量实时快照 `SPOT:{asset_id}`（短等 `2.0s`），未命中时回退分时缓存（短等 `2.5s`））
+  - `include_intraday`：`bool`（默认 `true`；盘中自动将内存虚拟当日行拼为末根未完结柱，与 `get_asset_detail` 一致优先预热批量实时快照 `SPOT:{asset_id}`（短等 `2.0s`），仅在未命中时回退分时缓存（短等 `2.5s`））
 - **响应结构**：`{ asset_id, period, adjust, bars: KlineBar[], freshness }`；每根 `KlineBar` 含 `{ trade_date, open, high, low, close, prev_close, change_pct, volume, amount, turnover_rate, pe_ttm?, pb?, ps_ttm?, total_market_cap? }`。
 
 #### `GET /api/v1/market/assets/{asset_id}/intraday`
@@ -166,7 +166,7 @@
   - `filters` 中引用无效/已下线指标时按未命中或 `422 INVALID_FILTER_OP` 校验处理（用户历史保存的 `alert_rules` 若遇下线指标则在结果中平滑标记 `status: "UNKNOWN_METRIC"`）。
 - **Response Body**：`{ items: WatchlistRow[], total, freshness }`，单条 `WatchlistRow`：
   - `asset`：`{ asset_id, market, exchange, symbol, name, asset_type, industry_name, currency, is_active }`
-  - `quote`：`{ trade_date, close, prev_close, change_pct, volume, amount, turnover_rate, pe_ttm, pb, ps_ttm, dividend_yield, total_market_cap }`
+  - `quote`：`{ trade_date, open, high, low, close, prev_close, change_pct, volume, amount, turnover_rate, pe_ttm, pb, ps_ttm, dividend_yield, total_market_cap }`
   - `meta`：`{ tags: [{ label, color }], note, target_buy_price, target_sell_price, alert_rules }`
   - `sparkline?`：当日分时走势缩略序列（`DecimalStr[]`，`include_intraday=true` 时返回；分时后台预热未完成时为 `null`，就绪后为数组）
   - `metrics`：`dict[metric_id, { value: DecimalStr | null, zone?: "UNDERVALUED" | "FAIR" | "OVERVALUED" | "HIGH_YIELD" | "LOW_YIELD" | null }]`

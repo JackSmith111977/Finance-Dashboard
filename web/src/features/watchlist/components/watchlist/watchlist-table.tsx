@@ -28,6 +28,7 @@ interface WatchlistTableProps {
   isLoading?: boolean;
   isFetching?: boolean;
   isSyncing?: boolean;
+  sparklineTotalSlots?: number;
   onToggleSort: (colKey: string) => void;
   onToggleAlertPopover: (next: AlertPopoverState | null) => void;
   onOpenMetaDrawer: (assetId: string) => void;
@@ -48,6 +49,7 @@ export function WatchlistTable({
   isLoading = false,
   isFetching = false,
   isSyncing = false,
+  sparklineTotalSlots,
   onToggleSort,
   onToggleAlertPopover,
   onOpenMetaDrawer,
@@ -234,6 +236,7 @@ export function WatchlistTable({
                         isSparklineLoading: Boolean(
                           isSparklineLoading || (isSyncing && sparkline.length < 2),
                         ),
+                        sparklineTotalSlots,
                       }),
                     )}
 

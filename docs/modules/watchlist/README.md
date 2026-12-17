@@ -1,6 +1,6 @@
 # 自选观测模块（Watchlist Monitoring）
 
-> **更新日期**：2026-12-16 ｜ **适用后端模块**：`api/app/modules/{assets,market,sync,watchlist}`
+> **更新日期**：2026-12-17 ｜ **适用后端模块**：`api/app/modules/{assets,market,sync,watchlist}`
 > **核心边界**：客观金融数据归 `market` Schema（可重建），个人主观观测与买卖流水归 `workspace` Schema（重点备份）；同一标的多分组共享唯一观测元信息源（`workspace.user_asset_meta`）与买卖记录（`workspace.trade_records`）。
 
 ---

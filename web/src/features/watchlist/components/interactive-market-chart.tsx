@@ -641,6 +641,7 @@ export function InteractiveMarketChart({
                     decimals={decimals}
                     showVolume={showVolume}
                     intradayData={vp.intradayData}
+                    intradayTimeline={vp.intradayTimeline}
                     intradayBars={vp.intradayBars}
                     klineBars={vp.klineBars}
                     maLines={maLines}

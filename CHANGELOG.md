@@ -8,6 +8,22 @@
 
 ## [Unreleased]
 
+### Added
+
+- **A 股分时全交易日时间轴预留（`1D` / `5D` 主图与首页缩略分时）**：
+  - 新增 [intraday-schedule.ts](web/src/features/watchlist/components/market-chart/intraday-schedule.ts)，按 A 股标准 `241` 分钟槽位（`09:30–11:30` 为 `0..120` 槽，剔除 90 分钟午休，`13:01–15:00` 为 `121..240` 槽）映射横轴坐标；
+  - `1D` 分时默认固定铺开全天 `241` 槽（刻度固定展示 `09:30 / 10:30 / 11:30/13:00 / 14:00 / 15:00`），盘中右侧未开盘时段自然留白，保持成交量柱宽恒定并在末点展示实时指示圆点；`5D` 分时按实际交易日等宽分段（默认 `1205` 槽）且末日按盘中进度留白；光标悬停右侧空白区时自动吸附至最后有效分钟点，同时完整保留横轴滚轮局部放大与双击复位能力；
+  - `/watchlist` 顶部大盘指数卡与自选表 `MiniSparkline` 在线实时模式下同步按 `241` 槽全天预留绘制，修正渐变面积右边界至末点 `lastX` 并附带盘中进展圆点（离线 Demo 全宽不变）。
+
+### Fixed
+
+- **标的详情抬头「今开 / 最高 / 最低」真实 OHLC 对齐**：
+  - 后端 `DailyQuoteDTO`（`daily_quote_orm_to_dto` / `daily_quote_record_to_dto`）新增并透传 `open`、`high`、`low` 可选定点数字段，同步刷新 [openapi.json](api/openapi.json) 与 [schema.d.ts](web/src/lib/api/schema.d.ts)；
+  - 修复前端 `adaptDailyQuote` 原先将 `open` / `high` / `low` 硬编码为 `close` 的缺陷（改为优先取后端字段，缺失时再回退 `close`），并统一 `get_asset_kline` 与 `get_asset_detail` 优先预热 `SPOT:{asset_id}` 实时快照，确保抬头盘面、日 K 与分时三者同源一致。
+- **Windows 一键启动脚本 `.next` 产物污染自愈**：
+  - 在 [common.ps1](scripts/common.ps1) 新增 `Test-NextProdBuildValid` 校验 `.next/routes-manifest.json` 生产完整性（防止混用 `next dev` 覆写 manifest 后误跳过构建引发 `TypeError: routesManifest.dataRoutes is not iterable` 崩溃），并扩展 `Get-WebSourceVersionStamp` 覆盖 `public/`、`postcss.config.mjs` 与 `pnpm-lock.yaml`；
+  - 在 [start.ps1](scripts/start.ps1) 重编前自动删除陈旧/被污染 `.next/` 目录，并在 `dev` 模式启动前主动使 `web-build.json` 生产缓存失效。
+
 ---
 
 ## [0.1.3] - 2026-12-16

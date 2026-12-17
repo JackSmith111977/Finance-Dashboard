@@ -8,15 +8,22 @@ interface MiniSparklineProps {
   values: number[];
   prevClose: number;
   isPositive: boolean;
+  totalSlots?: number;
   className?: string;
 }
 
 /**
  * 大盘宽基指数卡片内嵌极简迷你分时线。
  *
- * 自动绑定 useChartTheme() 的涨跌语义色与刻度线色。
+ * 自动绑定 useChartTheme() 的涨跌语义色与刻度线色；支持传入全天槽位数以在盘中右侧自然留白。
  */
-export function MiniSparkline({ values, prevClose, isPositive, className }: MiniSparklineProps) {
+export function MiniSparkline({
+  values,
+  prevClose,
+  isPositive,
+  totalSlots,
+  className,
+}: MiniSparklineProps) {
   const chartTheme = useChartTheme();
   const gradId = useId();
 
@@ -30,15 +37,19 @@ export function MiniSparkline({ values, prevClose, isPositive, className }: Mini
   const maxVal = Math.max(...all);
   const span = Math.max(maxVal - minVal, 1e-6);
 
-  const mapX = (idx: number) => (idx / (values.length - 1)) * w;
+  const effectiveSlots = totalSlots && totalSlots > values.length ? totalSlots : values.length;
+  const mapX = (idx: number) => (idx / Math.max(1, effectiveSlots - 1)) * w;
   const mapY = (val: number) => h - padY - ((val - minVal) / span) * (h - padY * 2);
 
   const linePath = values
     .map((v, idx) => `${idx === 0 ? "M" : "L"}${mapX(idx).toFixed(1)},${mapY(v).toFixed(1)}`)
     .join(" ");
-  const areaPath = `${linePath} L${w},${h} L0,${h} Z`;
+  const lastX = mapX(values.length - 1);
+  const lastY = mapY(values[values.length - 1]);
+  const areaPath = `${linePath} L${lastX.toFixed(1)},${h} L0,${h} Z`;
   const baselineY = mapY(prevClose);
   const strokeColor = isPositive ? chartTheme.upColor : chartTheme.downColor;
+  const showTrailingDot = Boolean(totalSlots && values.length < effectiveSlots);
 
   return (
     <svg
@@ -70,6 +81,7 @@ export function MiniSparkline({ values, prevClose, isPositive, className }: Mini
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+      {showTrailingDot ? <circle cx={lastX} cy={lastY} r={1.7} fill={strokeColor} /> : null}
     </svg>
   );
 }

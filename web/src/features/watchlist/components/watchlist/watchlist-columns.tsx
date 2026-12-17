@@ -73,6 +73,7 @@ export function getRowSortNumeric(row: WatchlistRow, sortBy: string): number | n
 export interface WatchlistCellRenderOptions {
   hasQuote?: boolean;
   isSparklineLoading?: boolean;
+  sparklineTotalSlots?: number;
 }
 
 /** 统一渲染自选表可排序/动态裁剪的数据单元格。 */
@@ -102,6 +103,7 @@ export function renderWatchlistCell(
               values={sparkline}
               prevClose={Number(quote.prev_close)}
               isPositive={pctNum >= 0}
+              totalSlots={options?.sparklineTotalSlots}
               className="h-7 w-full overflow-visible"
             />
           ) : (

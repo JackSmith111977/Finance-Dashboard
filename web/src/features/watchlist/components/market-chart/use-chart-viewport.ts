@@ -10,6 +10,11 @@ import {
   resampleKlineBars,
 } from "../../mock-data";
 import {
+  buildIntradayTimelineLayout,
+  findNearestBarIndexForSlot,
+  type IntradayTimelineLayout,
+} from "./intraday-schedule";
+import {
   calcBOLL,
   calcKDJ,
   calcMA,
@@ -179,19 +184,38 @@ export function useChartViewport({
   const totalSeriesLen = isIntraday ? (intradayData?.bars.length ?? 0) : allKlineSeries.bars.length;
   const defaultBars = getDefaultVisibleBarsForMode(mode);
   const minVisibleBars = isIntraday ? 20 : 12;
-  const maxVisibleBars = Math.max(minVisibleBars, isIntraday ? totalSeriesLen : 240);
+  const maxVisibleBars = Math.max(
+    minVisibleBars,
+    isIntraday ? Math.max(totalSeriesLen, defaultBars) : 240,
+  );
   const sliceCount = Math.max(minVisibleBars, Math.min(maxVisibleBars, Math.round(visibleBars)));
   const maxPanOffset = Math.max(0, totalSeriesLen - sliceCount);
   const effectivePanOffset = Math.max(0, Math.min(maxPanOffset, Math.round(panOffsetBars)));
   const windowEndIdx = totalSeriesLen - effectivePanOffset;
   const windowStartIdx = Math.max(0, windowEndIdx - sliceCount);
 
-  const intradayBars =
-    isIntraday && intradayData ? intradayData.bars.slice(windowStartIdx, windowEndIdx) : [];
+  const intradayBars = useMemo(
+    () => (isIntraday && intradayData ? intradayData.bars.slice(windowStartIdx, windowEndIdx) : []),
+    [intradayData, isIntraday, windowEndIdx, windowStartIdx],
+  );
   const klineBars = isIntraday ? [] : allKlineSeries.bars.slice(windowStartIdx, windowEndIdx);
   const sliceArr = <T>(arr: T[]) => (isIntraday ? [] : arr.slice(windowStartIdx, windowEndIdx));
 
   const barsCount = isIntraday ? intradayBars.length : klineBars.length;
+  const intradayTimeline = useMemo<IntradayTimelineLayout | null>(() => {
+    if (
+      !isIntraday ||
+      intradayBars.length === 0 ||
+      effectivePanOffset !== 0 ||
+      sliceCount < totalSeriesLen
+    ) {
+      return null;
+    }
+    return buildIntradayTimelineLayout(
+      mode === "intraday_1d" ? "intraday_1d" : "intraday_5d",
+      intradayBars,
+    );
+  }, [effectivePanOffset, intradayBars, isIntraday, mode, sliceCount, totalSeriesLen]);
   const activeIdx =
     hoverIdx !== null && hoverIdx >= 0 && hoverIdx < barsCount
       ? hoverIdx
@@ -215,8 +239,16 @@ export function useChartViewport({
     maxPrice,
     effectiveScaleMode,
   );
-  const idxToX = (idx: number) =>
-    barsCount <= 1 ? padL + plotW / 2 : padL + ((idx + 0.5) / barsCount) * plotW;
+  const slotToX = (slot: number, totalSlots: number) =>
+    padL + (slot / Math.max(1, totalSlots - 1)) * plotW;
+  const idxToX = (idx: number) => {
+    if (intradayTimeline) {
+      const clampedIdx = Math.max(0, Math.min(intradayTimeline.barSlots.length - 1, idx));
+      const slot = intradayTimeline.barSlots[clampedIdx] ?? clampedIdx;
+      return slotToX(slot, intradayTimeline.totalSlots);
+    }
+    return barsCount <= 1 ? padL + plotW / 2 : padL + ((idx + 0.5) / barsCount) * plotW;
+  };
 
   const yTickCount = Math.max(5, Math.min(9, Math.round(5 + ((1 - yScale) / 0.75) * 4)));
   const yTicks = buildTicks(yTickCount, decimals);
@@ -252,6 +284,10 @@ export function useChartViewport({
   const getIndexFromClientX = (clientX: number, rect: DOMRect) => {
     const relX = ((clientX - rect.left) / Math.max(1, rect.width)) * svgW;
     const clampedX = Math.max(padL, Math.min(padL + plotW, relX));
+    if (intradayTimeline) {
+      const targetSlot = ((clampedX - padL) / plotW) * Math.max(1, intradayTimeline.totalSlots - 1);
+      return findNearestBarIndexForSlot(intradayTimeline.barSlots, targetSlot);
+    }
     return Math.min(
       barsCount - 1,
       Math.max(0, Math.floor(((clampedX - padL) / plotW) * barsCount)),
@@ -291,7 +327,8 @@ export function useChartViewport({
     const startYPanRatio = yPanRatio;
     const startPriceSpan = priceSpan;
     const startBaseFullSpan = Math.max(baseFullSpan, 1e-6);
-    const barPixelW = Math.max(2, (rect.width * (plotW / svgW)) / barsCount);
+    const effectiveSlotsForDrag = intradayTimeline ? intradayTimeline.totalSlots : barsCount;
+    const barPixelW = Math.max(2, (rect.width * (plotW / svgW)) / effectiveSlotsForDrag);
     const plotPixelH = Math.max(20, rect.height * (priceH / currentSvgH));
     let didDrag = false;
 
@@ -366,6 +403,7 @@ export function useChartViewport({
     isIntraday,
     isMinuteKline,
     intradayData,
+    intradayTimeline,
     allKlineBars: allKlineSeries.bars,
     intradayBars,
     klineBars,

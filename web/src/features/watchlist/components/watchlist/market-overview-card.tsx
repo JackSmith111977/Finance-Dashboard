@@ -30,10 +30,12 @@ function OverviewSlotContent({
   item,
   reserveCloseSpace = false,
   isSparklineSyncing = false,
+  sparklineTotalSlots,
 }: {
   item: OverviewIndexItem;
   reserveCloseSpace?: boolean;
   isSparklineSyncing?: boolean;
+  sparklineTotalSlots?: number;
 }) {
   const pctNum = Number(item.quote.change_pct);
   return (
@@ -70,6 +72,7 @@ function OverviewSlotContent({
           values={item.sparkline}
           prevClose={Number(item.quote.prev_close)}
           isPositive={pctNum >= 0}
+          totalSlots={sparklineTotalSlots}
           className="h-6 w-full overflow-visible"
         />
       ) : isSparklineSyncing ? (
@@ -290,6 +293,7 @@ export function MarketOverviewStrip() {
                           <OverviewSlotContent
                             item={item}
                             isSparklineSyncing={isOverviewSyncing && item.sparkline.length < 2}
+                            sparklineTotalSlots={isLiveApi ? 241 : undefined}
                           />
                         </Link>
                       ) : null}
@@ -309,6 +313,7 @@ export function MarketOverviewStrip() {
                             item={item}
                             reserveCloseSpace
                             isSparklineSyncing={isOverviewSyncing && item.sparkline.length < 2}
+                            sparklineTotalSlots={isLiveApi ? 241 : undefined}
                           />
                         </div>
                       ) : null}

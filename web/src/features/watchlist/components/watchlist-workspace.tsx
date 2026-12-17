@@ -543,6 +543,7 @@ export function WatchlistWorkspace() {
             isLoading={isWatchlistColdLoading}
             isFetching={isWatchlistFetching}
             isSyncing={isWatchlistSyncing}
+            sparklineTotalSlots={isLiveApi ? 241 : undefined}
             onToggleSort={toggleSort}
             onToggleAlertPopover={setAlertPopover}
             onOpenMetaDrawer={setDrawerAssetId}

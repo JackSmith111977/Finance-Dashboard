@@ -9,6 +9,7 @@ import type { IntradayBar, KlineBar, PriceLevelItem } from "../../mock-data";
 import { ChartExtraOverlays } from "./chart-extra-overlays";
 import { ChartCrosshairOverlay, ChartTargetRulersOverlay } from "./chart-svg-overlays";
 import { ChartTradeMarkersOverlay } from "./chart-trade-markers-overlay";
+import type { IntradayTimelineLayout } from "./intraday-schedule";
 import type { CandleTradeGroup } from "./trade-markers";
 import {
   CHART_GEOMETRY,
@@ -56,6 +57,7 @@ interface ChartSvgCanvasProps {
   decimals: number;
   showVolume: boolean;
   intradayData: { prevClose: number; bars: IntradayBar[] } | null;
+  intradayTimeline?: IntradayTimelineLayout | null;
   intradayBars: IntradayBar[];
   klineBars: KlineBar[];
   maLines: Array<{ id: string; visible: boolean; data: Array<number | null>; color: string }>;
@@ -112,6 +114,7 @@ export function ChartSvgCanvas(props: ChartSvgCanvasProps) {
     decimals,
     showVolume,
     intradayData,
+    intradayTimeline = null,
     intradayBars,
     klineBars,
     maLines,
@@ -167,6 +170,8 @@ export function ChartSvgCanvas(props: ChartSvgCanvasProps) {
   const isCompareMode = compareOverlays.length > 0 && mainComparePct !== null;
   const isIntradayCompare = isIntraday && isCompareMode && intradayData !== null;
   const isKlineCompare = !isIntraday && isCompareMode;
+  const timelineSlotToX = (slot: number) =>
+    padL + (slot / Math.max(1, (intradayTimeline?.totalSlots ?? 2) - 1)) * plotW;
 
   const { effectiveMinPrice, effectiveMaxPrice, effectivePriceToY, effectiveYTicks } = (() => {
     if (!isIntradayCompare || !intradayData) {
@@ -232,19 +237,36 @@ export function ChartSvgCanvas(props: ChartSvgCanvasProps) {
         </clipPath>
       </defs>
 
-      {xTickIndices.map((idx) => (
-        <line
-          key={`vx_${idx}`}
-          x1={idxToX(idx)}
-          y1={priceTop}
-          x2={idxToX(idx)}
-          y2={priceBottom}
-          stroke={chartTheme.splitLineColor}
-          strokeWidth="1"
-          strokeDasharray="3 4"
-          opacity="0.7"
-        />
-      ))}
+      {isIntraday && intradayTimeline
+        ? intradayTimeline.gridLines.map((g) => {
+            const x = timelineSlotToX(g.slot);
+            return (
+              <line
+                key={`vx_slot_${g.slot}`}
+                x1={x}
+                y1={priceTop}
+                x2={x}
+                y2={priceBottom}
+                stroke={chartTheme.splitLineColor}
+                strokeWidth={g.emphasis ? "1.2" : "1"}
+                strokeDasharray="3 4"
+                opacity={g.emphasis ? "0.95" : "0.7"}
+              />
+            );
+          })
+        : xTickIndices.map((idx) => (
+            <line
+              key={`vx_${idx}`}
+              x1={idxToX(idx)}
+              y1={priceTop}
+              x2={idxToX(idx)}
+              y2={priceBottom}
+              stroke={chartTheme.splitLineColor}
+              strokeWidth="1"
+              strokeDasharray="3 4"
+              opacity="0.7"
+            />
+          ))}
 
       {effectiveYTicks.map((tick) => {
         const tickPrice = Number(tick.label);
@@ -320,7 +342,7 @@ export function ChartSvgCanvas(props: ChartSvgCanvasProps) {
         />
       ) : null}
 
-      {isIntraday && intradayData && intradayBars.length > 1 ? (
+      {isIntraday && intradayData && intradayBars.length >= 1 ? (
         <>
           <g clipPath={`url(#${priceClipId})`}>
             <line
@@ -333,28 +355,30 @@ export function ChartSvgCanvas(props: ChartSvgCanvasProps) {
               strokeDasharray="2 3"
               opacity="0.7"
             />
-            {(() => {
-              const linePath = intradayBars
-                .map(
-                  (b, idx) =>
-                    `${idx === 0 ? "M" : "L"}${idxToX(idx).toFixed(1)},${effectivePriceToY(b.close).toFixed(1)}`,
-                )
-                .join(" ");
-              const areaPath = `${linePath} L${idxToX(intradayBars.length - 1).toFixed(1)},${priceBottom} L${idxToX(0).toFixed(1)},${priceBottom} Z`;
-              return (
-                <>
-                  <path d={areaPath} fill={`url(#${areaGradId})`} />
-                  <path
-                    d={linePath}
-                    fill="none"
-                    stroke={intradayLineColor}
-                    strokeWidth="1.8"
-                    strokeLinejoin="round"
-                  />
-                </>
-              );
-            })()}
-            {!isIndex ? (
+            {intradayBars.length >= 2
+              ? (() => {
+                  const linePath = intradayBars
+                    .map(
+                      (b, idx) =>
+                        `${idx === 0 ? "M" : "L"}${idxToX(idx).toFixed(1)},${effectivePriceToY(b.close).toFixed(1)}`,
+                    )
+                    .join(" ");
+                  const areaPath = `${linePath} L${idxToX(intradayBars.length - 1).toFixed(1)},${priceBottom} L${idxToX(0).toFixed(1)},${priceBottom} Z`;
+                  return (
+                    <>
+                      <path d={areaPath} fill={`url(#${areaGradId})`} />
+                      <path
+                        d={linePath}
+                        fill="none"
+                        stroke={intradayLineColor}
+                        strokeWidth="1.8"
+                        strokeLinejoin="round"
+                      />
+                    </>
+                  );
+                })()
+              : null}
+            {!isIndex && intradayBars.length >= 2 ? (
               <path
                 d={intradayBars
                   .map((b, idx) =>
@@ -369,11 +393,34 @@ export function ChartSvgCanvas(props: ChartSvgCanvasProps) {
                 strokeLinejoin="round"
               />
             ) : null}
+            {intradayTimeline?.hasTrailingSpace || intradayBars.length === 1
+              ? (() => {
+                  const lastIdx = intradayBars.length - 1;
+                  const lastBar = intradayBars[lastIdx];
+                  const lx = idxToX(lastIdx);
+                  const ly = effectivePriceToY(lastBar.close);
+                  return (
+                    <>
+                      <circle cx={lx} cy={ly} r={5.5} fill={intradayLineColor} fillOpacity="0.22" />
+                      <circle
+                        cx={lx}
+                        cy={ly}
+                        r={2.8}
+                        fill={intradayLineColor}
+                        stroke={chartTheme.mode === "dark" ? "#0b0b0d" : "#ffffff"}
+                        strokeWidth="1.2"
+                      />
+                    </>
+                  );
+                })()
+              : null}
           </g>
           {showVolume
             ? intradayBars.map((b, idx) => {
                 const x = idxToX(idx);
-                const barW = Math.max(1.5, (plotW / barsCount) * 0.65);
+                const barW = intradayTimeline
+                  ? Math.max(1.2, Math.min(6, (plotW / intradayTimeline.totalSlots) * 0.68))
+                  : Math.max(1.5, (plotW / barsCount) * 0.65);
                 const h = (b.volume / Math.max(1, maxVol)) * volH;
                 const globalIdx = windowStartIdx + idx;
                 const prev =
@@ -513,25 +560,39 @@ export function ChartSvgCanvas(props: ChartSvgCanvasProps) {
         </>
       ) : null}
 
-      {xTickIndices.map((idx) => {
-        const label = isIntraday
-          ? (intradayBars[idx]?.bar_time.slice(mode === "intraday_1d" ? 11 : 5) ?? "")
-          : (klineBars[idx]?.trade_date ?? "");
-        const anchor = idx === 0 ? "start" : idx === barsCount - 1 ? "end" : "middle";
-        return (
-          <text
-            key={idx}
-            x={idxToX(idx)}
-            y={currentSvgH - 8}
-            textAnchor={anchor}
-            fill={chartTheme.textMuted}
-            fontSize={xTickIndices.length >= 8 ? "10" : "11"}
-            fontFamily={chartTheme.monoFontFamily}
-          >
-            {label}
-          </text>
-        );
-      })}
+      {isIntraday && intradayTimeline
+        ? intradayTimeline.axisTicks.map((tick) => (
+            <text
+              key={`xt_slot_${tick.slot}`}
+              x={timelineSlotToX(tick.slot)}
+              y={currentSvgH - 8}
+              textAnchor={tick.anchor}
+              fill={chartTheme.textMuted}
+              fontSize="11"
+              fontFamily={chartTheme.monoFontFamily}
+            >
+              {tick.label}
+            </text>
+          ))
+        : xTickIndices.map((idx) => {
+            const label = isIntraday
+              ? (intradayBars[idx]?.bar_time.slice(mode === "intraday_1d" ? 11 : 5) ?? "")
+              : (klineBars[idx]?.trade_date ?? "");
+            const anchor = idx === 0 ? "start" : idx === barsCount - 1 ? "end" : "middle";
+            return (
+              <text
+                key={idx}
+                x={idxToX(idx)}
+                y={currentSvgH - 8}
+                textAnchor={anchor}
+                fill={chartTheme.textMuted}
+                fontSize={xTickIndices.length >= 8 ? "10" : "11"}
+                fontFamily={chartTheme.monoFontFamily}
+              >
+                {label}
+              </text>
+            );
+          })}
 
       {!isPanning && !isKlineCompare && hoverIdx !== null && barsCount > 0 ? (
         <ChartCrosshairOverlay

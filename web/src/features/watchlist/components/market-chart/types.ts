@@ -91,9 +91,9 @@ export const CHART_GEOMETRY = {
 export function getDefaultVisibleBarsForMode(mode: ChartMode): number {
   switch (mode) {
     case "intraday_1d":
-      return 242;
+      return 241;
     case "intraday_5d":
-      return 1210;
+      return 1205;
     case "15m":
     case "30m":
     case "60m":
