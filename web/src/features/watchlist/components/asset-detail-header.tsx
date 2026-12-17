@@ -49,6 +49,28 @@ export function getReportTemplateLabel(tpl: string): string {
   }
 }
 
+function formatCnQuoteTimeHHMM(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const compactMatch = /^\d{8}(\d{2})(\d{2})\d{0,2}$/.exec(trimmed);
+  if (compactMatch) return `${compactMatch[1]}:${compactMatch[2]}`;
+  if (trimmed.includes("T") || trimmed.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(trimmed)) {
+    const dt = new Date(trimmed);
+    if (!Number.isNaN(dt.getTime())) {
+      return new Intl.DateTimeFormat("zh-CN", {
+        timeZone: "Asia/Shanghai",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).format(dt);
+    }
+  }
+  const hhmmMatch = /(?:^|\s)(\d{2}):(\d{2})(?::\d{2})?$/.exec(trimmed);
+  if (hhmmMatch) return `${hhmmMatch[1]}:${hhmmMatch[2]}`;
+  return null;
+}
+
 interface AssetDetailHeaderProps {
   asset: AssetSummary;
   quote: DailyQuoteSnapshot;
@@ -61,9 +83,14 @@ interface AssetDetailHeaderProps {
   tabOptions: SegmentedOption<DetailTab>[];
   resolvedTab: DetailTab;
   isRefreshing?: boolean;
+  isLiveApi?: boolean;
+  isTradingSession?: boolean;
+  autoRefreshEnabled?: boolean;
+  asOfTime?: string | null;
   onChangeTab: (tab: DetailTab) => void;
   onSaveGroups: (targetGroupIds: number[]) => void;
   onRefresh?: () => void;
+  onToggleAutoRefresh?: () => void;
   onOpenMetaDrawer: () => void;
   onOpenAddTrade: () => void;
 }
@@ -83,9 +110,14 @@ export function AssetDetailHeader({
   tabOptions,
   resolvedTab,
   isRefreshing = false,
+  isLiveApi = false,
+  isTradingSession = false,
+  autoRefreshEnabled = true,
+  asOfTime = null,
   onChangeTab,
   onSaveGroups,
   onRefresh,
+  onToggleAutoRefresh,
   onOpenMetaDrawer,
   onOpenAddTrade,
 }: AssetDetailHeaderProps) {
@@ -95,6 +127,7 @@ export function AssetDetailHeader({
   const isStock = asset.asset_type === "STOCK";
   const isIndex = asset.asset_type === "INDEX";
   const priceChange = Number(quote.close) - Number(quote.prev_close);
+  const formattedUpdateHHMM = formatCnQuoteTimeHHMM(asOfTime);
 
   return (
     <section className="surface-card p-5">
@@ -176,6 +209,39 @@ export function AssetDetailHeader({
             >
               <ArrowLeftRight className="h-3.5 w-3.5" />
               <span>记一笔买卖{tradeCount > 0 ? ` (${tradeCount})` : ""}</span>
+            </button>
+          ) : null}
+
+          {isLiveApi && onToggleAutoRefresh ? (
+            <button
+              type="button"
+              onClick={onToggleAutoRefresh}
+              title={
+                isTradingSession
+                  ? autoRefreshEnabled
+                    ? "盘中每 30 秒自动刷新行情与分时，切至后台或休市自动停止；点击暂停"
+                    : "已暂停盘中自动刷新，点击恢复"
+                  : "当前非 A 股交易时段，开盘期间将按设定自动每 30 秒刷新；点击可切换偏好"
+              }
+              style={{ borderRadius: "var(--radius-control)" }}
+              className={cn(
+                "inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-medium transition-colors",
+                isTradingSession && autoRefreshEnabled
+                  ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300"
+                  : "border-[var(--hairline)] bg-[var(--surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]",
+              )}
+            >
+              <span
+                className={cn(
+                  "h-1.5 w-1.5 rounded-full",
+                  isTradingSession && autoRefreshEnabled
+                    ? "animate-pulse bg-emerald-500"
+                    : "bg-slate-400 dark:bg-slate-500",
+                )}
+              />
+              <span>
+                {isTradingSession ? (autoRefreshEnabled ? "盘中实时" : "自动已停") : "休市待机"}
+              </span>
             </button>
           ) : null}
 
@@ -291,7 +357,10 @@ export function AssetDetailHeader({
           </div>
 
           <div className="text-[11px] text-[var(--text-muted)]">
-            已收盘 · 交易日 {quote.trade_date}（单位：{asset.currency}）
+            {isTradingSession
+              ? `盘中实时 · 交易日 ${quote.trade_date}${formattedUpdateHHMM ? ` · 更新于 ${formattedUpdateHHMM}` : ""}`
+              : `已收盘 · 交易日 ${quote.trade_date}`}
+            （单位：{asset.currency}）
           </div>
         </div>
 

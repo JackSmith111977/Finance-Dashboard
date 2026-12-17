@@ -8,7 +8,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
-import { getCacheStaleTimes } from "@/lib/api/cache-policy";
+import { getCacheStaleTimes, isCnMarketTradingSession } from "@/lib/api/cache-policy";
 import {
   addWatchlistItemsApi,
   createAssetTradeApi,
@@ -236,10 +236,16 @@ export function useInfiniteAssetSearchQuery(
   });
 }
 
+function resolveTradingPollInterval(interval: number | false | undefined): number | false {
+  if (!interval) return false;
+  return isCnMarketTradingSession() ? interval : false;
+}
+
 export function useAssetDetailQuery(
   assetId: string,
   valuationWindow: "3Y" | "5Y" | "10Y" | "ALL",
   enabled: boolean,
+  options?: { refetchInterval?: number | false },
 ) {
   const cachePolicy = getCacheStaleTimes();
   return useQuery({
@@ -252,12 +258,13 @@ export function useAssetDetailQuery(
     enabled: enabled && Boolean(assetId),
     staleTime: cachePolicy.assetDetail,
     gcTime: cachePolicy.gcTime,
+    // 维持默认不设 keepPreviousData，避免切标的时闪现旧标的数据；TanStack Query 默认 refetchIntervalInBackground: false，切后台自动暂停
     refetchInterval: (query) => {
       const freshness = query.state.data?.freshness;
       if (freshness?.sync_status === "SYNCING") {
         return Math.max(1500, (freshness.retry_after_sec ?? 2) * 1000);
       }
-      return false;
+      return resolveTradingPollInterval(options?.refetchInterval);
     },
   });
 }
@@ -273,6 +280,7 @@ export function useAssetKlineQuery(
     include_intraday?: boolean;
   },
   enabled: boolean,
+  options?: { refetchInterval?: number | false },
 ) {
   const cachePolicy = getCacheStaleTimes();
   return useQuery({
@@ -286,7 +294,7 @@ export function useAssetKlineQuery(
       if (freshness?.sync_status === "SYNCING") {
         return Math.max(1500, (freshness.retry_after_sec ?? 2) * 1000);
       }
-      return false;
+      return resolveTradingPollInterval(options?.refetchInterval);
     },
   });
 }
@@ -295,6 +303,7 @@ export function useAssetIntradayQuery(
   assetId: string,
   params: { range?: "1D" | "5D"; period?: 1 | 5 | 15 | 30 | 60 },
   enabled: boolean,
+  options?: { refetchInterval?: number | false },
 ) {
   const cachePolicy = getCacheStaleTimes();
   return useQuery({
@@ -303,6 +312,7 @@ export function useAssetIntradayQuery(
     enabled: enabled && Boolean(assetId),
     staleTime: cachePolicy.intraday,
     gcTime: cachePolicy.gcTime,
+    refetchInterval: () => resolveTradingPollInterval(options?.refetchInterval),
   });
 }
 
@@ -337,6 +347,7 @@ export function useBoardKlineQuery(
   boardName: string,
   period: "1D" | "1W" | "1M",
   enabled: boolean,
+  options?: { refetchInterval?: number | false },
 ) {
   const cachePolicy = getCacheStaleTimes();
   return useQuery({
@@ -345,10 +356,16 @@ export function useBoardKlineQuery(
     enabled: enabled && Boolean(boardName),
     staleTime: cachePolicy.kline,
     gcTime: cachePolicy.gcTime,
+    refetchInterval: () => resolveTradingPollInterval(options?.refetchInterval),
   });
 }
 
-export function useBoardIntradayQuery(boardName: string, range: "1D" | "5D", enabled: boolean) {
+export function useBoardIntradayQuery(
+  boardName: string,
+  range: "1D" | "5D",
+  enabled: boolean,
+  options?: { refetchInterval?: number | false },
+) {
   const cachePolicy = getCacheStaleTimes();
   return useQuery({
     queryKey: watchlistQueryKeys.boardIntraday(boardName, range),
@@ -356,6 +373,7 @@ export function useBoardIntradayQuery(boardName: string, range: "1D" | "5D", ena
     enabled: enabled && Boolean(boardName),
     staleTime: cachePolicy.intraday,
     gcTime: cachePolicy.gcTime,
+    refetchInterval: () => resolveTradingPollInterval(options?.refetchInterval),
   });
 }
 

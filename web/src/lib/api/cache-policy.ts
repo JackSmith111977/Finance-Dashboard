@@ -66,10 +66,10 @@ export function getCacheStaleTimes(now: Date = new Date()): CacheStaleTimes {
   const trading = isCnMarketTradingSession(now);
   if (trading) {
     return {
-      intraday: 30_000,
+      intraday: 25_000,
       watchlist: ONE_MINUTE,
       overview: ONE_MINUTE,
-      assetDetail: ONE_MINUTE,
+      assetDetail: 25_000,
       kline: 5 * ONE_MINUTE,
       staticMeta: 15 * ONE_MINUTE,
       health: 5 * ONE_MINUTE,

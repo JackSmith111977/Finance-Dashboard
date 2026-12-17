@@ -1,4 +1,4 @@
-"""分时走势与交易时段感知内存 TTL 缓存（盘中 60s，盘后/休市自动延长免重复爬取）。"""
+"""分时走势与交易时段感知内存 TTL 缓存（盘中 25s，盘后/休市自动延长免重复爬取）。"""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ _NON_TRADING_TTL_SEC = 6 * 3600
 
 
 def compute_cn_market_intraday_ttl(now: datetime | None = None) -> int:
-    """按 A 股交易时段计算分时缓存 TTL：盘中 60s，午休至开盘，盘后/周末延长至 6 小时。"""
+    """按 A 股交易时段计算分时缓存 TTL：盘中 25s，午休至开盘，盘后/周末延长至 6 小时。"""
     current_utc = now if now is not None else datetime.now(UTC)
     if current_utc.tzinfo is None:
         current_utc = current_utc.replace(tzinfo=UTC)
@@ -40,19 +40,19 @@ def compute_cn_market_intraday_ttl(now: datetime | None = None) -> int:
     afternoon_open = dt_time(12, 55)
     afternoon_close = dt_time(15, 5)
 
-    # 上午与下午盘中连续竞价窗口：保持 60s 强实时
+    # 上午与下午盘中连续竞价窗口：保持 25s 强实时（严格小于前端 30s 轮询周期以避免错峰双倍延迟）
     if (morning_open <= t <= morning_close) or (afternoon_open <= t <= afternoon_close):
-        return 60
+        return 25
 
     # 午间休市：缓存直达下午 12:55 盘前开盘
     if morning_close < t < afternoon_open:
         target = local_dt.replace(hour=12, minute=55, second=0, microsecond=0)
-        return max(60, int((target - local_dt).total_seconds()))
+        return max(25, int((target - local_dt).total_seconds()))
 
     # 早盘开盘前：缓存至 09:15（上限 6 小时）
     if t < morning_open:
         target = local_dt.replace(hour=9, minute=15, second=0, microsecond=0)
-        return min(_NON_TRADING_TTL_SEC, max(60, int((target - local_dt).total_seconds())))
+        return min(_NON_TRADING_TTL_SEC, max(25, int((target - local_dt).total_seconds())))
 
     # 收盘后：分时已定格，延长缓存 6 小时
     return _NON_TRADING_TTL_SEC

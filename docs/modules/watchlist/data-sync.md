@@ -1,6 +1,6 @@
 # 自选观测 — 数据同步、分时与韧性控制规范（Data Sync）
 
-> **更新日期**：2026-12-11 ｜ **状态**：已落地
+> **更新日期**：2026-12-17 ｜ **状态**：已落地
 > **所属模块**：[自选观测总览](README.md) ｜ **依赖**：[data-model.md](data-model.md)、[calculations.md](calculations.md)
 
 ![数据同步与韧性控制架构图](diagrams/watchlist-sync-resilience.png)
@@ -26,7 +26,7 @@
 | **A 股目录** | `stock_info_a_code_name` | — | 约 5,583 只（耗时 ~43s），仅启动冷启或每日 16:00 刷新 1 次；退市代码置 `is_active = FALSE` |
 | **ETF / 指数目录** | `fund_etf_category_sina` / `index_zh_spot_sina` | `em_push2` *(受限)* | 单次 1.0~1.5s；整表缓存复用，禁止高频轮询 |
 | **全市场涨平跌** | `stock_market_activity_legu`（`legulegu`） | — | 单次 ~1.4s 返回全 A 股上涨 / 平盘 / 下跌家数与统计日期；写入 `CN_MARKET:OVERVIEW_SNAPSHOT` 缓存 |
-| **批量实时快照（盘中）** | `qt.gtimg.cn/q=<sym,...>`（`tx`，单次 ≤ 50 只） | — | 归一化为 `SPOT:{asset_id}` 独立缓存（按交易时段动态 TTL，盘中 60s；失败写 30s 空缓存防穿透）；提供开/高/低/现价、昨收、涨跌幅、成交量/额、换手率、PE-TTM、PB、总市值；离线单测注入 Mock AKShare 时默认跳过真实外网请求 |
+| **批量实时快照（盘中）** | `qt.gtimg.cn/q=<sym,...>`（`tx`，单次 ≤ 50 只） | — | 归一化为 `SPOT:{asset_id}` 独立缓存（按交易时段动态 TTL，盘中 25s；失败写 30s 空缓存防穿透）；提供开/高/低/现价、昨收、涨跌幅、成交量/额、换手率、PE-TTM、PB、总市值；离线单测注入 Mock AKShare 时默认跳过真实外网请求 |
 | **两市总成交额** | `qt.gtimg.cn` 批量快照（`000001.SSE` + `399001.SZSE` 当日 `amount` 求和，`tx`） | `stock_zh_a_hist_tx` 近 15 日切片求和（`tx`）→ `index_zh_daily_em`（`em_push2`） | 仅当沪深快照 `trade_date` 一致且 `amount` 均非空时采用实时值，否则回退日线求和；完整概览快照沿用交易时段 TTL，局部降级仅缓存 60s |
 | **个股日线 + 复权** | `stock_zh_a_hist_sina`（`""` + `"hfq-factor"`） | `stock_zh_a_hist_tx` / `stock_zh_a_hist_em` | 上市首日至今；剔除 `hfq-factor` 末尾 `1900-01-01` 哨兵后前向填充；**严禁存东财算术 `qfq`/`hfq`（防负价）** |
 | **ETF 日线 + 复权** | `fund_etf_hist_sina` + `fund_etf_dividend_sina` | `fund_etf_hist_em` | 基金上市至今；依分红节点与除息前日收盘反推等比 `adj_factor` |
@@ -58,12 +58,12 @@
 
 工作日交易时段（`09:15～11:35` / `12:55～15:05`）的盘中数据**全部驻留后端内存 TTL 缓存，严禁写入 `market.daily_quotes`**：
 
-- **盘中虚拟当日行融合**：优先读取批量实时快照 `SPOT:{asset_id}`（盘中 TTL **60 秒**）在内存拼装「虚拟当日行」，未命中时回退当日分时缓存推导；快照 `trade_date` 不晚于库内最新日线时自动让位（正式日线落库后不再拼装）。虚拟行喂给 `MetricRegistry` 与 `AlertEvaluator`，实时计算当日涨跌、目标价偏离与提醒命中；估值与市值按 `现价 / 昨收` 比例缩放库内最近 EOD 值以保持口径连续。盘后 `16:05` 统一由正式收盘日线落库、`16:45` 二次补拉兜底。界面需明确区分「盘中快照 · HH:MM」与「已收盘 · YYYY-MM-DD」。
+- **盘中虚拟当日行融合**：优先读取批量实时快照 `SPOT:{asset_id}`（盘中 TTL **25 秒**）在内存拼装「虚拟当日行」，未命中时回退当日分时缓存推导；快照 `trade_date` 不晚于库内最新日线时自动让位（正式日线落库后不再拼装）。虚拟行喂给 `MetricRegistry` 与 `AlertEvaluator`，实时计算当日涨跌、目标价偏离与提醒命中；估值与市值按 `现价 / 昨收` 比例缩放库内最近 EOD 值以保持口径连续。盘后 `16:05` 统一由正式收盘日线落库、`16:45` 二次补拉兜底。界面需明确区分「盘中实时 · 更新于 HH:MM」与「已收盘 · YYYY-MM-DD」。
 - **分时能力边界**：
 
 | 能力项 | V1 实现程度 | 技术与缓存约定 |
 |---|---|---|
-| **当日分时 / 5 日分时** | 支持（白线现价 + 累计 `amount / volume` 推导 VWAP 黄线 + 昨收基准线） | 走 `stock_zh_a_hist_min_sina(period="1")`；TTL 由 `compute_cn_market_intraday_ttl` 按交易时段动态计算：盘中 **60 秒**、午休缓存至 `12:55`、早盘前缓存至 `09:15`（上限 6h）、盘后/周末 **6 小时**；切换分时 Tab 时按需加载 |
+| **当日分时 / 5 日分时** | 支持（白线现价 + 累计 `amount / volume` 推导 VWAP 黄线 + 昨收基准线） | 走 `stock_zh_a_hist_min_sina(period="1")`；TTL 由 `compute_cn_market_intraday_ttl` 按交易时段动态计算：盘中 **25 秒**、午休缓存至 `12:55`、早盘前缓存至 `09:15`（上限 6h）、盘后/周末 **6 小时**；切换分时 Tab 时按需加载并在盘中前台每 `30s` 自动轮询刷新 |
 | **短周期分钟 K（5m/15m/30m/60m）** | 支持近期窗口（每次最多 ~1,970 根） | 复用同一分钟通道与 TTL 缓存 |
 | **五档盘口 / 逐笔 Tick / 毫秒推送** | V1 不做 | 留待 Slice 4 接入银河 MiniQMT（`RealtimeProvider` + WebSocket） |
 
@@ -75,10 +75,10 @@
 
 | 层级与载体 | 缓存对象 | 盘中窗口 TTL（`09:15–11:35` / `12:55–15:05`） | 休市窗口 TTL（午休 / 盘后 / 周末） | 失效与刷新机制 |
 |---|---|---|---|---|
-| **后端 `IntradayCache`** | 1m 分时序列、`CN_MARKET:OVERVIEW_SNAPSHOT` 全市场概览 | **60s**（局部降级亦为 60s） | 午休缓存至 `12:55`、早盘前至 `09:15`、盘后/周末 **6h**（`compute_cn_market_intraday_ttl`） | 到期自动失效或失败写入 `60s` 冷却占位防止雪崩 |
+| **后端 `IntradayCache`** | 1m 分时序列、`SPOT:{asset_id}`、`CN_MARKET:OVERVIEW_SNAPSHOT` 全市场概览 | **25s**（严格小于前端 `30s` 轮询周期防错峰；局部降级占位仍为 `60s`） | 午休缓存至 `12:55`、早盘前至 `09:15`、盘后/周末 **6h**（`compute_cn_market_intraday_ttl`） | 到期自动失效或失败写入 `60s` 冷却占位防止雪崩 |
 | **后端 `_KlineLRUCache`** | `/market/assets/{asset_id}/kline` 复权重采样响应 | **64 槽指纹 LRU** | **64 槽指纹 LRU** | 键绑定 `(asset_id, period, adjust, start, end, include_valuation, count, max_date, sum_adj)`，新数据入库指纹变化自动失效 |
-| **前端 L1（强实时）** | `intraday`、`sync/status` | `30s`（分时可选 60s 轮询） | `10m` | `SYNCING` 状态按 `max(1.5s, retry_after_sec × 1000)` 自动重拉，收敛至 `READY` 即停；`gcTime = 60m` |
-| **前端 L2（准实时）** | `watchlist/query`、`market/overview`、`assets/{id}` | `1m` | `15m` | 写操作或页面右上角「手动刷新」显式失效触发重拉 |
+| **前端 L1（强实时）** | `intraday`、`assets/{id}`、`sync/status` | **25s**（个股详情页盘中前台默认 `30s` 自动轮询，切后台/休市自动停止并支持一键暂停） | `10m`（详情 `15m`） | `SYNCING` 状态按 `max(1.5s, retry_after_sec × 1000)` 自动重拉，收敛至 `READY` 即停；`gcTime = 60m` |
+| **前端 L2（准实时）** | `watchlist/query`、`market/overview` | `1m`（自选页可选 `60s` 轮询） | `15m` | 写操作或页面右上角「手动刷新」显式失效触发重拉 |
 | **前端 L3（盘后静态）** | 复权 `kline`、历史估值分位带 | `5m` | `30m` | 全局禁用 `refetchOnWindowFocus`，手动刷新触发重拉 |
 | **前端 L4（低频元信息）** | `watchlists`、`metrics/catalog`、`assets/search`、`trades` | `15m` | `30m` | 分组/元信息/买卖变更 `mutation.onSuccess` 精确 `invalidateQueries` |
 

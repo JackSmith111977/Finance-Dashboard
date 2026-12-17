@@ -134,6 +134,7 @@ export function useChartCompareData(params: {
   mode: ChartMode;
   adjust: AdjustMode;
   enabled: boolean;
+  pollInterval?: number | false;
 }): {
   mainComparePct: Array<number | null> | null;
   compareOverlays: CompareOverlayItem[];
@@ -146,6 +147,7 @@ export function useChartCompareData(params: {
     mode,
     adjust,
     enabled,
+    pollInterval = false,
   } = params;
   const { isLiveApi } = useBackendAvailability();
   const isIntraday = mode === "intraday_1d" || mode === "intraday_5d";
@@ -160,42 +162,50 @@ export function useChartCompareData(params: {
     t0?.assetId ?? "",
     { period, adjust, include_intraday: true },
     enabled && isLiveApi && !isIntraday && t0?.kind === "asset",
+    { refetchInterval: pollInterval },
   );
   const kBoard0 = useBoardKlineQuery(
     t0?.boardName ?? "",
     period,
     enabled && isLiveApi && !isIntraday && t0?.kind === "board",
+    { refetchInterval: pollInterval },
   );
   const iAsset0 = useAssetIntradayQuery(
     t0?.assetId ?? "",
     { range: intradayRange, period: 1 },
     enabled && isLiveApi && isIntraday && t0?.kind === "asset",
+    { refetchInterval: pollInterval },
   );
   const iBoard0 = useBoardIntradayQuery(
     t0?.boardName ?? "",
     intradayRange,
     enabled && isLiveApi && isIntraday && t0?.kind === "board",
+    { refetchInterval: pollInterval },
   );
 
   const kAsset1 = useAssetKlineQuery(
     t1?.assetId ?? "",
     { period, adjust, include_intraday: true },
     enabled && isLiveApi && !isIntraday && t1?.kind === "asset",
+    { refetchInterval: pollInterval },
   );
   const kBoard1 = useBoardKlineQuery(
     t1?.boardName ?? "",
     period,
     enabled && isLiveApi && !isIntraday && t1?.kind === "board",
+    { refetchInterval: pollInterval },
   );
   const iAsset1 = useAssetIntradayQuery(
     t1?.assetId ?? "",
     { range: intradayRange, period: 1 },
     enabled && isLiveApi && isIntraday && t1?.kind === "asset",
+    { refetchInterval: pollInterval },
   );
   const iBoard1 = useBoardIntradayQuery(
     t1?.boardName ?? "",
     intradayRange,
     enabled && isLiveApi && isIntraday && t1?.kind === "board",
+    { refetchInterval: pollInterval },
   );
 
   return useMemo(() => {

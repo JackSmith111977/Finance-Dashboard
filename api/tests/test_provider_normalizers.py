@@ -276,7 +276,7 @@ def test_akshare_provider_failover_and_adj_factor_redline(tmp_path) -> None:
 
 
 def test_cn_market_intraday_ttl_schedule() -> None:
-    """校验交易时段感知动态 TTL：盘中 60s、午休至 12:55、盘后及周末延长至 6 小时。"""
+    """校验交易时段感知动态 TTL：盘中 25s、午休至 12:55、盘后及周末延长至 6 小时。"""
     from datetime import datetime
     from zoneinfo import ZoneInfo
 
@@ -284,7 +284,7 @@ def test_cn_market_intraday_ttl_schedule() -> None:
 
     cn_tz = ZoneInfo("Asia/Shanghai")
     # 2026-12-10 周四盘中 10:30
-    assert compute_cn_market_intraday_ttl(datetime(2026, 12, 10, 10, 30, tzinfo=cn_tz)) == 60
+    assert compute_cn_market_intraday_ttl(datetime(2026, 12, 10, 10, 30, tzinfo=cn_tz)) == 25
     # 周四午休 12:00 -> 距 12:55 约 55 分钟 (3300s)
     assert compute_cn_market_intraday_ttl(datetime(2026, 12, 10, 12, 0, tzinfo=cn_tz)) == 3300
     # 周四盘后 16:00 -> 6 小时 (21600s)

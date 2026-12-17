@@ -35,6 +35,7 @@ import {
   useUpdateTradeMutation,
   useWatchlistsQuery,
 } from "../api/hooks";
+import { DETAIL_INTRADAY_POLL_MS, useCnMarketTradingSession } from "../api/use-trading-session";
 import { formatAssetPrice, formatPercentile, formatSignedPct, getDeltaTextClass } from "../format";
 import {
   buildWatchlistRow,
@@ -83,7 +84,14 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
 
   const queryClient = useQueryClient();
   const { isLiveApi } = useBackendAvailability();
-  const detailQuery = useAssetDetailQuery(assetId, "5Y", isLiveApi);
+  const isTradingSession = useCnMarketTradingSession();
+  const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(true);
+  const pollInterval =
+    isLiveApi && autoRefreshEnabled && isTradingSession ? DETAIL_INTRADAY_POLL_MS : false;
+
+  const detailQuery = useAssetDetailQuery(assetId, "5Y", isLiveApi, {
+    refetchInterval: pollInterval,
+  });
   const liveGroupsQuery = useWatchlistsQuery(isLiveApi);
 
   const setAssetGroupsMutation = useSetAssetGroupsMutation();
@@ -421,8 +429,9 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
         targetSellPrice={meta.target_sell_price}
         priceLevels={meta.price_levels ?? []}
         trades={assetTrades}
+        pollInterval={pollInterval}
         isParentSyncing={
-          resolved.freshness?.sync_status === "SYNCING" || (isLiveApi && detailQuery.isFetching)
+          resolved.freshness?.sync_status === "SYNCING" || (isLiveApi && detailQuery.isLoading)
         }
         onUpdatePriceLevels={(nextLevels) => {
           void handleSavePriceLevels(nextLevels);
@@ -646,10 +655,15 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
             liveValuationKlineQuery.isFetching ||
             liveTradesQuery.isFetching)
         }
+        isLiveApi={isLiveApi}
+        isTradingSession={isTradingSession}
+        autoRefreshEnabled={autoRefreshEnabled}
+        asOfTime={resolved.realtime_snapshot?.as_of_time ?? resolved.freshness?.as_of_time ?? null}
         onChangeTab={setActiveTab}
         onSaveGroups={(ids) => {
           void handleSaveGroups(ids);
         }}
+        onToggleAutoRefresh={() => setAutoRefreshEnabled((v) => !v)}
         onRefresh={() => {
           if (!isLiveApi) return;
           void Promise.all([

@@ -47,7 +47,7 @@
 
 | 字段 | 类型 | 枚举 / 说明 |
 |---|---|---|
-| `source_mode` | `str` | `EOD`（正式落库收盘）/ `INTRADAY_CACHE`（盘中 60s 内存快照）/ `STALE_FALLBACK`（全通道降级旧值） |
+| `source_mode` | `str` | `EOD`（正式落库收盘）/ `INTRADAY_CACHE`（盘中 25s 内存快照）/ `STALE_FALLBACK`（全通道降级旧值） |
 | `as_of` | `date \| null` | 数据对应的最新交易日（冷启动零数据时可空） |
 | `as_of_time` | `datetime \| null` | 快照或分时最后采样时间（盘中角标展示用） |
 | `is_stale` | `bool` | 是否因上游失败/熔断触发了旧数据降级 |
@@ -102,7 +102,7 @@
 - **响应结构**：`{ asset_id, range, period, prev_close, bars: IntradayBar[], freshness }`；每根 `IntradayBar` 含 `{ bar_time, open, high, low, close, volume, amount, avg_price }`。其中 `avg_price` 为 `period=1` 时按交易日独立重置累计 `amount / volume` 推导的 VWAP 均价黄线（指数置 `null`；`period>1` 聚合桶置 `null`）；`range=1D & period=1` 严格过滤仅返回最新交易日点位并对齐当日昨收 `prev_close`，`range=5D` 返回最近 5 个交易日序列，`period>1` 保留多日序列供分钟 K 线聚合。分时缓存未命中时同步拉取，失败返回空序列 + `sync_status: "DEFERRED"` + `retry_after_sec = 60`。
 
 #### `GET /api/v1/market/heatmap/industries`
-- **用途**：获取全市场一级行业板块热力图汇总（优先同花顺 `stock_board_industry_summary_ths`，失败回退东财 `stock_board_industry_name_em`；盘中 60s / 盘后 6h 内存分级缓存）。
+- **用途**：获取全市场一级行业板块热力图汇总（优先同花顺 `stock_board_industry_summary_ths`，失败回退东财 `stock_board_industry_name_em`；盘中 25s / 盘后 6h 内存分级缓存）。
 - **响应结构**：`{ items: [{ board_name, change_pct, amount, up_count, down_count, lead_stock_name, lead_change_pct }], total, freshness }`。
 
 #### `GET /api/v1/market/heatmap/industries/{board_name}`

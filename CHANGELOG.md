@@ -10,6 +10,10 @@
 
 ### Added
 
+- **个股详情页盘中自动刷新（30 秒轮询 + 后端 25 秒盘中 TTL 防错峰）**：
+  - 后端 `compute_cn_market_intraday_ttl`（[intraday_cache.py](api/app/plugins/providers/intraday_cache.py)）将 A 股盘中连续竞价窗口（`09:15–11:35`、`12:55–15:05`）的缓存 TTL 调整为 `25s`（严格小于前端 `30s` 轮询周期，消除缓存错峰双倍延迟）；
+  - 前端新增 SSR 安全的交易时段感知 Hook [use-trading-session.ts](web/src/features/watchlist/api/use-trading-session.ts)，`useAssetDetailQuery`、`useAssetKlineQuery`、`useAssetIntradayQuery` 与对比叠加板块/标的查询支持盘中前台 `30s` 自动轮询（切后台或休市自动停止，静默轮询不闪烁顶部进度条且不重置视口与悬停状态）；
+  - 标的详情抬头（[asset-detail-header.tsx](web/src/features/watchlist/components/asset-detail-header.tsx)）新增「盘中实时 / 自动已停 / 休市待机」一键切换开关，并修复交易时段状态文案（盘中显示 `盘中实时 · 交易日 ... · 更新于 HH:mm`，休市显示 `已收盘`）。
 - **A 股分时全交易日时间轴预留（`1D` / `5D` 主图与首页缩略分时）**：
   - 新增 [intraday-schedule.ts](web/src/features/watchlist/components/market-chart/intraday-schedule.ts)，按 A 股标准 `241` 分钟槽位（`09:30–11:30` 为 `0..120` 槽，剔除 90 分钟午休，`13:01–15:00` 为 `121..240` 槽）映射横轴坐标；
   - `1D` 分时默认固定铺开全天 `241` 槽（刻度固定展示 `09:30 / 10:30 / 11:30/13:00 / 14:00 / 15:00`），盘中右侧未开盘时段自然留白，保持成交量柱宽恒定并在末点展示实时指示圆点；`5D` 分时按实际交易日等宽分段（默认 `1205` 槽）且末日按盘中进度留白；光标悬停右侧空白区时自动吸附至最后有效分钟点，同时完整保留横轴滚轮局部放大与双击复位能力；

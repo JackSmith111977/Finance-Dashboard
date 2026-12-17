@@ -55,6 +55,7 @@ interface InteractiveMarketChartProps {
   targetSellPrice: string | null;
   priceLevels?: PriceLevelItem[];
   trades?: TradeRecord[];
+  pollInterval?: number | false;
   isParentSyncing?: boolean;
   onUpdatePriceLevels?: (next: PriceLevelItem[]) => void;
   onQuickAddTrade?: (presetDate: string, presetPrice: string) => void;
@@ -72,6 +73,7 @@ export function InteractiveMarketChart({
   targetSellPrice,
   priceLevels = [],
   trades = [],
+  pollInterval = false,
   isParentSyncing = false,
   onUpdatePriceLevels,
   onQuickAddTrade,
@@ -155,12 +157,14 @@ export function InteractiveMarketChart({
     seed.asset.asset_id,
     { period: mode === "1W" || mode === "1M" ? mode : "1D", adjust, include_intraday: true },
     isLiveApi && !usesIntradayApi,
+    { refetchInterval: pollInterval },
   );
 
   const intradayQuery = useAssetIntradayQuery(
     seed.asset.asset_id,
     { range: mode === "intraday_5d" ? "5D" : "1D", period: getMinutePeriodFromMode(mode) },
     isLiveApi && usesIntradayApi,
+    { refetchInterval: pollInterval },
   );
 
   const externalKlineBars = useMemo(() => {
@@ -193,6 +197,7 @@ export function InteractiveMarketChart({
     mode,
     adjust,
     enabled: !isMinuteKline && compareTargets.length > 0,
+    pollInterval,
   });
 
   const canShowTargets = vp.isIntraday || (!isMinuteKline && adjust !== "hfq");
@@ -317,7 +322,12 @@ export function InteractiveMarketChart({
 
   const currentSvgH = showVolume ? CHART_GEOMETRY.svgH : CHART_GEOMETRY.svgHNoVol;
   const activeQuery = usesIntradayApi ? intradayQuery : klineQuery;
-  const isFetchingChart = isLiveApi && (activeQuery.isFetching || isParentSyncing);
+  const isFetchingChart =
+    isLiveApi &&
+    (isParentSyncing ||
+      activeQuery.isLoading ||
+      activeQuery.isPlaceholderData ||
+      activeQuery.data?.freshness?.sync_status === "SYNCING");
   const isColdLoadingChart =
     isLiveApi &&
     vp.barsCount === 0 &&
