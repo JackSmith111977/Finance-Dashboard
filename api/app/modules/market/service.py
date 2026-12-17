@@ -482,24 +482,24 @@ def get_asset_kline(
         spot_data: dict[str, Any] | None = dict(cached_spot[0]) if cached_spot else None
         cached_intraday = intraday_cache.get(f"{asset_id}:{asset.asset_type}")
 
-        if spot_data is None and cached_intraday is None and settings.enable_live_sync:
+        if spot_data is None and settings.enable_live_sync:
             spots = warmup_batch_spot_cache(
                 [(asset_id, typed_atype)],
                 wait_timeout_sec=2.0,
             )
             spot_data = spots.get(asset_id)
-            if spot_data is None:
-                pre_close_val = (
-                    (latest_db_quote.prev_close or latest_db_quote.close)
-                    if latest_db_quote is not None
-                    else None
-                )
-                cached_intraday = warmup_intraday_cache(
-                    asset_id,
-                    asset_type=typed_atype,
-                    pre_close=pre_close_val,
-                    wait_timeout_sec=2.5,
-                )
+        if spot_data is None and cached_intraday is None and settings.enable_live_sync:
+            pre_close_val = (
+                (latest_db_quote.prev_close or latest_db_quote.close)
+                if latest_db_quote is not None
+                else None
+            )
+            cached_intraday = warmup_intraday_cache(
+                asset_id,
+                asset_type=typed_atype,
+                pre_close=pre_close_val,
+                wait_timeout_sec=2.5,
+            )
 
         virtual_today = synthesize_virtual_today_from_spot(
             spot_data, latest_db_quote

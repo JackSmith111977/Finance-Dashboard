@@ -805,6 +805,9 @@ def test_virtual_today_fusion_across_overview_watchlist_detail_and_kline() -> No
         assert d_data["freshness"]["source_mode"] == "INTRADAY_CACHE"
         assert d_data["freshness"]["as_of"] == "2026-12-11"
         assert d_data["latest_quote"]["trade_date"] == "2026-12-11"
+        assert d_data["latest_quote"]["open"] == "42.6000"
+        assert d_data["latest_quote"]["high"] == "43.5000"
+        assert d_data["latest_quote"]["low"] == "42.4000"
         assert d_data["latest_quote"]["close"] == "43.3500"
 
         kline = asgi_request(

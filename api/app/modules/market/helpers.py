@@ -48,6 +48,9 @@ class DailyQuoteDTO(BaseModel):
     """最新日线行情与估值快照模型。"""
 
     trade_date: str
+    open: DecimalStr | None = None
+    high: DecimalStr | None = None
+    low: DecimalStr | None = None
     close: DecimalStr
     prev_close: DecimalStr | None = None
     change_pct: DecimalStr | None = None
@@ -172,6 +175,9 @@ def daily_quote_orm_to_dto(
     )
     return DailyQuoteDTO(
         trade_date=quote.trade_date.isoformat(),
+        open=quote.open,
+        high=quote.high,
+        low=quote.low,
         close=quote.close,
         prev_close=effective_prev,
         change_pct=effective_pct,
@@ -190,6 +196,9 @@ def daily_quote_record_to_dto(record: DailyQuoteRecord) -> DailyQuoteDTO:
     """将 DailyQuoteRecord（含盘中合成虚拟当日行）转换为 REST API 响应对象。"""
     return DailyQuoteDTO(
         trade_date=record.trade_date.isoformat(),
+        open=record.open,
+        high=record.high,
+        low=record.low,
         close=record.close,
         prev_close=record.pre_close,
         change_pct=record.pct_change,

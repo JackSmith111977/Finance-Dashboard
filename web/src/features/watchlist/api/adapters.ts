@@ -152,9 +152,9 @@ export function adaptDailyQuote(dto: ApiDailyQuote | null | undefined): DailyQuo
   }
   return {
     trade_date: dto.trade_date,
-    open: dto.close,
-    high: dto.close,
-    low: dto.close,
+    open: dto.open ?? dto.close,
+    high: dto.high ?? dto.close,
+    low: dto.low ?? dto.close,
     close: dto.close,
     prev_close: dto.prev_close ?? dto.close,
     change_pct: dto.change_pct ?? "0",

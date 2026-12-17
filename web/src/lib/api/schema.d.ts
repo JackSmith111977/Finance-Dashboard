@@ -806,6 +806,12 @@ export interface components {
         DailyQuoteDTO: {
             /** Trade Date */
             trade_date: string;
+            /** Open */
+            open?: string | null;
+            /** High */
+            high?: string | null;
+            /** Low */
+            low?: string | null;
             /**
              * Close
              * Format: decimal

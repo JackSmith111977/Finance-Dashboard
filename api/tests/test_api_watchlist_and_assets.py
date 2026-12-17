@@ -161,7 +161,14 @@ def test_assets_search_detail_and_metrics_catalog() -> None:
         assert detail_ready.status_code == 200
         d_json = detail_ready.json()
         assert d_json["freshness"]["sync_status"] == "READY"
+        assert isinstance(d_json["latest_quote"]["open"], str)
+        assert isinstance(d_json["latest_quote"]["high"], str)
+        assert isinstance(d_json["latest_quote"]["low"], str)
         assert isinstance(d_json["latest_quote"]["close"], str)
+        assert Decimal(d_json["latest_quote"]["open"]) == Decimal("1585.00")
+        assert Decimal(d_json["latest_quote"]["high"]) == Decimal("1605.00")
+        assert Decimal(d_json["latest_quote"]["low"]) == Decimal("1575.00")
+        assert d_json["latest_quote"]["open"] != d_json["latest_quote"]["close"]
         assert d_json["metrics"]["ret_5d"]["value"] is not None
 
         not_found = asgi_request(app, "GET", "/api/v1/assets/999999.SSE")
