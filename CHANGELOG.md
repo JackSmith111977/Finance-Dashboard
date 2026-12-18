@@ -10,6 +10,12 @@
 
 ### Added
 
+- **标的详情页自选快捷巡检切换条（跨路由分组持久化）**：
+  - 新增 [asset-watchlist-switcher.tsx](web/src/features/watchlist/components/asset-detail/asset-watchlist-switcher.tsx) 挂载至 [asset-detail-header.tsx](web/src/features/watchlist/components/asset-detail-header.tsx) 顶部导航区，替代会压缩主图画布的冗余分屏；支持当前序号展示、`‹ 上一只 / 下一只 ›` 循环切换、下拉分组切换与快速选股，以及全局快捷键 `[` / `Alt+↑`（上一只）、`]` / `Alt+↓`（下一只）；
+  - 在 [use-watchlist-demo-store.ts](web/src/features/watchlist/use-watchlist-demo-store.ts) 新增跨路由持久化状态 `detailSwitcherGroupId` 并与 [watchlist-workspace.tsx](web/src/features/watchlist/components/watchlist-workspace.tsx) 分组切换联动，避免动态路由跳转后回退默认分组。
+- **个股日 K 估算筹码分布（CYQ）与主图叠加层**：
+  - 新增纯前端三角分布 + 换手率衰减算法 [cyq-calculator.ts](web/src/features/watchlist/components/market-chart/cyq-calculator.ts)（基于近 300 交易日全量日 K 与 `turnover_rate`，零新增爬虫与数据库迁移），并在 [kline-generators.ts](web/src/features/watchlist/mock/kline-generators.ts) 为离线 Demo 个股补全确定性换手率；
+  - 新增 [cyq-panel.tsx](web/src/features/watchlist/components/market-chart/cyq-panel.tsx) 与 [cyq-svg-overlay.tsx](web/src/features/watchlist/components/market-chart/cyq-svg-overlay.tsx)，扩展 [chart-right-sidebar.tsx](web/src/features/watchlist/components/market-chart/chart-right-sidebar.tsx) 为个股 3 Tab（「图例 / 盘口 / 筹码」），随鼠标悬停/锁定任意历史日 K 实时计算当日获利比例、平均成本、主筹码峰及 70%/90% 成本区间与集中度，并支持一键半透明叠加至 K 线主图右侧。
 - **个股详情页盘中自动刷新（30 秒轮询 + 后端 25 秒盘中 TTL 防错峰）**：
   - 后端 `compute_cn_market_intraday_ttl`（[intraday_cache.py](api/app/plugins/providers/intraday_cache.py)）将 A 股盘中连续竞价窗口（`09:15–11:35`、`12:55–15:05`）的缓存 TTL 调整为 `25s`（严格小于前端 `30s` 轮询周期，消除缓存错峰双倍延迟）；
   - 前端新增 SSR 安全的交易时段感知 Hook [use-trading-session.ts](web/src/features/watchlist/api/use-trading-session.ts)，`useAssetDetailQuery`、`useAssetKlineQuery`、`useAssetIntradayQuery` 与对比叠加板块/标的查询支持盘中前台 `30s` 自动轮询（切后台或休市自动停止，静默轮询不闪烁顶部进度条且不重置视口与悬停状态）；
@@ -21,6 +27,7 @@
 
 ### Fixed
 
+- **修复个股详情主副图左端未对齐错位**：将 [chart-subpane-canvas.tsx](web/src/features/watchlist/components/market-chart/chart-subpane-canvas.tsx) 左侧硬编码 `lg:pl-[34px]` 替换为与主图同构的 `w-10 shrink-0` + `gap-2 sm:gap-3` 占位轨道，消除全断点下的横轴与十字准星偏移。
 - **修复自选表因滞后日线与僵尸运行态陷入 `SYNCING` 无限加载死循环**：
   - 在 [executor.py](api/app/modules/sync/executor.py) 的 `SingleflightCoordinator` 中新增 `is_in_flight` 内存运行态探测，并新增统一评估函数 `evaluate_daily_sync_need`：对已成功同步（`SUCCESS`）但上游数据仍滞后于市场最新交易日（如盘后新浪 ETF 日线更新延迟或个股停牌）的标的施加 `300s`（5 分钟）重检冷却，避免反复拉起同步导致自选表长期停留 `SYNCING` 并触发上游域名熔断；对内存中无执行任务的超时 `RUNNING` 记录（`> 180s`）自动判定为僵尸态并恢复调度；
   - 将 [watchlist/service.py](api/app/modules/watchlist/service.py)（`query_watchlist`）、[assets/service.py](api/app/modules/assets/service.py)（`get_asset_detail`）与 [market/service.py](api/app/modules/market/service.py)（`get_market_overview`）三处日线滞后判定逻辑统一收敛至 `evaluate_daily_sync_need`，补充冷却与僵尸态自愈单元测试。

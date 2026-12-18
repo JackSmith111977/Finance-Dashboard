@@ -1,6 +1,6 @@
 # 自选观测模块（Watchlist Monitoring）
 
-> **更新日期**：2026-12-17 ｜ **适用后端模块**：`api/app/modules/{assets,market,sync,watchlist}`
+> **更新日期**：2026-12-18 ｜ **适用后端模块**：`api/app/modules/{assets,market,sync,watchlist}`
 > **核心边界**：客观金融数据归 `market` Schema（可重建），个人主观观测与买卖流水归 `workspace` Schema（重点备份）；同一标的多分组共享唯一观测元信息源（`workspace.user_asset_meta`）与买卖记录（`workspace.trade_records`）。
 
 ---
@@ -13,8 +13,8 @@
 | [calculations.md](calculations.md) | **已落地** | 等比复权、先复权再聚合多周期、区间收益/分位红绿灯/提醒求值、可插拔 `MetricRegistry` 与 [计算流水线图](diagrams/watchlist-metric-pipeline.drawio) |
 | [data-sync.md](data-sync.md) | **已落地** | `akshare 1.20.76` 通道映射（含腾讯批量实时快照、全市场涨平跌与两市成交额）、4 类同步触发与 Singleflight 双池、前后端 4 级缓存、三层并发模型、异常分流/熔断/三级回退与 [同步韧性架构图](diagrams/watchlist-sync-resilience.drawio) |
 | [api-contract.md](api-contract.md) | **已落地** | 6 组 31 个端点：大盘全市场概览与行业/个股分时 K 线、分页搜索/同行对比与成分股穿透、分组 CRUD、动态聚合列表、条件选股、手动同步与日志查询、买卖记录 CRUD |
-| [ui-spec.md](ui-spec.md) | **已落地** | `/watchlist`、`/asset/[assetId]` 与 `/data-ops` 拓扑、全市场虚拟列表搜索、加载反馈动效、双轴无级 K 线、五档盘口、ETF/指数成分股穿透、右键查买卖与图例交互 |
-| [v0.1.x-enhancement-plan.md](v0.1.x-enhancement-plan.md) | **`v0.1.3` 已落地** | `v0.1.1`~`v0.1.4` 看盘增强路线图（副图/三态区间统计/对数坐标/对比叠加/热力图/盘口快照/跨品种分时对比/ETF与指数成分穿透/左右分屏联动） |
+| [ui-spec.md](ui-spec.md) | **已落地** | `/watchlist`、`/asset/[assetId]` 与 `/data-ops` 拓扑、全市场虚拟列表搜索、加载反馈动效、双轴无级 K 线、五档盘口、CYQ 筹码分布、ETF/指数成分股穿透、详情快捷巡检切换与图例交互 |
+| [v0.1.x-enhancement-plan.md](v0.1.x-enhancement-plan.md) | **`v0.1.4` 已落地** | `v0.1.1`~`v0.1.4` 看盘增强路线图（副图/三态区间统计/对数坐标/对比叠加/热力图/盘口快照/跨品种分时对比/ETF与指数成分穿透/详情快捷巡检/CYQ 筹码分布） |
 
 ---
 

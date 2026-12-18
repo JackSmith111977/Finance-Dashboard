@@ -85,6 +85,7 @@ export function WatchlistWorkspace() {
     intradayPollingEnabled,
     setActiveGroupId: setDemoActiveGroupId,
     setIntradayPollingEnabled,
+    setDetailSwitcherGroupId,
     toggleWatchlistColumn,
     reorderWatchlistColumns,
     resetWatchlistColumns,
@@ -358,6 +359,7 @@ export function WatchlistWorkspace() {
     try {
       const created = await createWatchlistMutation.mutateAsync({ name: name.trim() });
       setLiveActiveGroupId(created.id);
+      setDetailSwitcherGroupId(created.id);
     } catch (err) {
       setActionError(err instanceof ApiError ? err.formatWithTrace() : "新建分组失败");
     }
@@ -444,6 +446,7 @@ export function WatchlistWorkspace() {
           onSelectGroup={(gid) => {
             if (isLiveApi) setLiveActiveGroupId(gid);
             else setDemoActiveGroupId(gid);
+            setDetailSwitcherGroupId(gid);
           }}
           onCreateGroup={(name) => {
             void handleCreateGroup(name);

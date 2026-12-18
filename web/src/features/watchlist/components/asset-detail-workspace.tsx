@@ -48,6 +48,7 @@ import {
 } from "../mock-data";
 import { type TradeRecordInput, useWatchlistDemoStore } from "../use-watchlist-demo-store";
 import { AssetConstituentsCard } from "./asset-detail/asset-constituents-card";
+import { AssetWatchlistSwitcher } from "./asset-detail/asset-watchlist-switcher";
 import { AssetDetailHeader, type DetailTab, getReportTemplateLabel } from "./asset-detail-header";
 import { AssetMetaDrawer } from "./asset-meta-drawer";
 import { DraggableTagStrip } from "./asset-tag-strip";
@@ -676,6 +677,15 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
         }}
         onOpenMetaDrawer={() => setDrawerOpen(true)}
         onOpenAddTrade={() => openNewTradeModal()}
+        topNavExtra={
+          <AssetWatchlistSwitcher
+            currentAssetId={assetId}
+            groups={groups}
+            memberGroupIds={memberGroupIds}
+            isLiveApi={isLiveApi}
+            disabledShortcuts={drawerOpen || tradeModal.open}
+          />
+        }
       />
 
       {resolvedTab === "market" ? renderMarketSection : null}

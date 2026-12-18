@@ -76,6 +76,11 @@ export function generateDemoDailyBars(seed: AssetSeed, adjust: "qfq" | "hfq" | "
   // 模拟一个近期除权除息节点（落在默认 65 根日 K 视窗内），直观体现不复权向下跳空 vs 前/后复权连续形态
   const exDividendIdx = n - 32;
   const splitFactor = seed.asset.asset_type === "INDEX" ? 1 : 1.08;
+  const isStock = seed.asset.asset_type === "STOCK";
+  const baseTurnover =
+    seed.quote.turnover_rate && Number(seed.quote.turnover_rate) > 0
+      ? Number(seed.quote.turnover_rate)
+      : 0.016;
 
   const bars: KlineBar[] = [];
   for (let i = 0; i < n; i += 1) {
@@ -90,6 +95,7 @@ export function generateDemoDailyBars(seed: AssetSeed, adjust: "qfq" | "hfq" | "
     let prevClose: number;
     let volume: number;
     let amount: number;
+    let turnoverRate: number | null = null;
 
     if (isLast) {
       open = roundPrice(targetOpen * adjScale, decimals);
@@ -99,6 +105,7 @@ export function generateDemoDailyBars(seed: AssetSeed, adjust: "qfq" | "hfq" | "
       prevClose = roundPrice(targetPrevClose * adjScale, decimals);
       volume = targetVol;
       amount = targetAmt;
+      turnoverRate = isStock ? baseTurnover : null;
     } else {
       close = roundPrice(closes[i] * adjScale, decimals);
       prevClose =
@@ -114,6 +121,7 @@ export function generateDemoDailyBars(seed: AssetSeed, adjust: "qfq" | "hfq" | "
       const volMult = 0.65 + rand() * 0.85;
       volume = Math.round(targetVol * volMult);
       amount = Math.round(targetAmt * volMult);
+      turnoverRate = isStock ? Number((baseTurnover * volMult).toFixed(4)) : null;
     }
 
     const changePct = prevClose > 0 ? (close - prevClose) / prevClose : 0;
@@ -127,6 +135,7 @@ export function generateDemoDailyBars(seed: AssetSeed, adjust: "qfq" | "hfq" | "
       change_pct: changePct,
       volume,
       amount,
+      turnover_rate: turnoverRate,
     });
   }
   return bars;

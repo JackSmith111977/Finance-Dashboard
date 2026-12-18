@@ -93,6 +93,7 @@ interface AssetDetailHeaderProps {
   onToggleAutoRefresh?: () => void;
   onOpenMetaDrawer: () => void;
   onOpenAddTrade: () => void;
+  topNavExtra?: React.ReactNode;
 }
 
 /**
@@ -120,6 +121,7 @@ export function AssetDetailHeader({
   onToggleAutoRefresh,
   onOpenMetaDrawer,
   onOpenAddTrade,
+  topNavExtra,
 }: AssetDetailHeaderProps) {
   const [groupMenuOpen, setGroupMenuOpen] = useState(false);
   const [draftGroupIds, setDraftGroupIds] = useState<number[]>([]);
@@ -134,13 +136,16 @@ export function AssetDetailHeader({
       {/* 第一行：左侧身份信息 + 右侧操作按钮 */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 space-y-2">
-          <Link
-            href="/watchlist"
-            className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>返回自选观测</span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              href="/watchlist"
+              className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>返回自选观测</span>
+            </Link>
+            {topNavExtra}
+          </div>
 
           <div className="flex flex-wrap items-baseline gap-2.5">
             <h1 className="text-2xl font-medium tracking-tight">{asset.name}</h1>

@@ -9,6 +9,8 @@ import type { IntradayBar, KlineBar, PriceLevelItem } from "../../mock-data";
 import { ChartExtraOverlays } from "./chart-extra-overlays";
 import { ChartCrosshairOverlay, ChartTargetRulersOverlay } from "./chart-svg-overlays";
 import { ChartTradeMarkersOverlay } from "./chart-trade-markers-overlay";
+import type { CyqResult } from "./cyq-calculator";
+import { CyqSvgOverlay } from "./cyq-svg-overlay";
 import type { IntradayTimelineLayout } from "./intraday-schedule";
 import type { CandleTradeGroup } from "./trade-markers";
 import {
@@ -93,6 +95,8 @@ interface ChartSvgCanvasProps {
   tradeMarkersMap: Map<number, CandleTradeGroup>;
   selectedTradeBarDate: string | null;
   onSelectTradeGroup: (group: CandleTradeGroup, event: React.MouseEvent<SVGGElement>) => void;
+  cyqResult?: CyqResult | null;
+  showCyqOverlay?: boolean;
   priceToY: (p: number) => number;
   idxToX: (idx: number) => number;
   onMouseDown: (e: React.MouseEvent<SVGSVGElement>) => void;
@@ -150,6 +154,8 @@ export function ChartSvgCanvas(props: ChartSvgCanvasProps) {
     tradeMarkersMap,
     selectedTradeBarDate,
     onSelectTradeGroup,
+    cyqResult = null,
+    showCyqOverlay = false,
     priceToY,
     idxToX,
     onMouseDown,
@@ -446,6 +452,14 @@ export function ChartSvgCanvas(props: ChartSvgCanvasProps) {
         <>
           {!isKlineCompare ? (
             <g clipPath={`url(#${priceClipId})`}>
+              {showCyqOverlay && cyqResult ? (
+                <CyqSvgOverlay
+                  chartTheme={chartTheme}
+                  cyq={cyqResult}
+                  decimals={decimals}
+                  priceToY={priceToY}
+                />
+              ) : null}
               {klineBars.map((bar, idx) => {
                 const x = idxToX(idx);
                 const candleW = Math.max(1.5, Math.min(36, (plotW / barsCount) * 0.68));

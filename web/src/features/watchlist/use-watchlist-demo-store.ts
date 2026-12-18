@@ -63,9 +63,11 @@ interface WatchlistDemoState {
   watchlistColumnOrder: string[];
   enabledWatchlistColumns: string[];
   intradayPollingEnabled: boolean;
+  detailSwitcherGroupId: number | null | undefined;
 
   setActiveGroupId: (id: number | null) => void;
   setIntradayPollingEnabled: (enabled: boolean) => void;
+  setDetailSwitcherGroupId: (id: number | null | undefined) => void;
 
   clearOverviewSlot: (slotIndex: number) => void;
   setOverviewSlot: (slotIndex: number, assetId: string) => void;
@@ -98,9 +100,11 @@ export const useWatchlistDemoStore = create<WatchlistDemoState>((set) => ({
   watchlistColumnOrder: DEFAULT_WATCHLIST_COLUMN_ORDER,
   enabledWatchlistColumns: DEFAULT_ENABLED_WATCHLIST_COLUMNS,
   intradayPollingEnabled: false,
+  detailSwitcherGroupId: undefined,
 
   setActiveGroupId: (activeGroupId) => set({ activeGroupId }),
   setIntradayPollingEnabled: (intradayPollingEnabled) => set({ intradayPollingEnabled }),
+  setDetailSwitcherGroupId: (detailSwitcherGroupId) => set({ detailSwitcherGroupId }),
 
   clearOverviewSlot: (slotIndex) =>
     set((state) => {

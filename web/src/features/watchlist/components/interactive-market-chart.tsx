@@ -23,6 +23,7 @@ import { ChartRightSidebar } from "./market-chart/chart-right-sidebar";
 import { ChartSubpaneCanvas } from "./market-chart/chart-subpane-canvas";
 import { ChartSvgCanvas } from "./market-chart/chart-svg-canvas";
 import { ChartToolbar } from "./market-chart/chart-toolbar";
+import { calcCyqDistribution } from "./market-chart/cyq-calculator";
 import {
   type CursorSubpaneSnapshot,
   KlineCursorTooltip,
@@ -91,6 +92,7 @@ export function InteractiveMarketChart({
   const [showVolume, setShowVolume] = useState(true);
   const [subpane, setSubpane] = useState<SubpaneIndicator>("MACD");
   const [cursorSubpaneExpanded, setCursorSubpaneExpanded] = useState(false);
+  const [showCyqOverlay, setShowCyqOverlay] = useState(false);
   const [pinnedBar, setPinnedBar] = useState<{ idx: number; anchor: ViewportAnchor } | null>(null);
 
   const [visibleMa, setVisibleMa] = useState<Record<string, boolean>>({
@@ -147,6 +149,8 @@ export function InteractiveMarketChart({
   }, []);
 
   const isIndex = seed.asset.asset_type === "INDEX";
+  const isStock = seed.asset.asset_type === "STOCK";
+  const isDailyKline = mode === "1D";
   const decimals = seed.asset.asset_type === "ETF" ? 3 : 2;
   const isIntradayLine = isIntradayLineMode(mode);
   const isMinuteKline = isMinuteKlineMode(mode);
@@ -199,6 +203,15 @@ export function InteractiveMarketChart({
     enabled: !isMinuteKline && compareTargets.length > 0,
     pollInterval,
   });
+
+  const cyqTargetIdx = vp.windowStartIdx + vp.activeIdx;
+  const cyqResult = useMemo(
+    () =>
+      isStock && isDailyKline && vp.allKlineBars.length > 0
+        ? calcCyqDistribution(vp.allKlineBars, cyqTargetIdx)
+        : null,
+    [cyqTargetIdx, isDailyKline, isStock, vp.allKlineBars],
+  );
 
   const canShowTargets = vp.isIntraday || (!isMinuteKline && adjust !== "hfq");
   const parsedBuyTarget =
@@ -689,6 +702,8 @@ export function InteractiveMarketChart({
                     onSelectTradeGroup={(group, ev) =>
                       openPopoverAtPoint(group.barDate, ev.clientX, ev.clientY)
                     }
+                    cyqResult={cyqResult}
+                    showCyqOverlay={showCyqOverlay}
                     priceToY={vp.priceToY}
                     idxToX={vp.idxToX}
                     onMouseDown={handleSvgMouseDown}
@@ -798,6 +813,9 @@ export function InteractiveMarketChart({
         <ChartRightSidebar
           isIntraday={vp.isIntraday}
           isIndex={isIndex}
+          isStock={isStock}
+          isDailyKline={isDailyKline}
+          chartTheme={chartTheme}
           items={legendItems}
           decimals={decimals}
           canAddLevel={canShowTargets && Boolean(onUpdatePriceLevels)}
@@ -808,6 +826,17 @@ export function InteractiveMarketChart({
           }
           realtimeSnapshot={realtimeSnapshot}
           prevClose={vp.intradayData?.prevClose ?? Number(seed.quote.prev_close)}
+          cyq={cyqResult}
+          showCyqOverlay={showCyqOverlay}
+          onToggleCyqOverlay={() => setShowCyqOverlay((v) => !v)}
+          onSwitchToDailyKline={() => {
+            setMode("1D");
+            setTradePopover(null);
+            setPinnedBar(null);
+            setMeasureRange(null);
+            setMeasureAnchor(null);
+            vp.resetForMode("1D");
+          }}
         />
       </div>
 
