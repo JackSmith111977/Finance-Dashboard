@@ -168,14 +168,14 @@ def _resolve_valuation_zone(
     reverse_for_yield: bool,
 ) -> str:
     if reverse_for_yield:
-        if percentile >= Decimal("0.70"):
+        if percentile > Decimal("0.80"):
             return "HIGH_YIELD"
-        if percentile >= Decimal("0.30"):
+        if percentile >= Decimal("0.20"):
             return "FAIR"
         return "LOW_YIELD"
-    if percentile < Decimal("0.30"):
+    if percentile < Decimal("0.20"):
         return "UNDERVALUED"
-    if percentile <= Decimal("0.70"):
+    if percentile <= Decimal("0.80"):
         return "FAIR"
     return "OVERVALUED"
 

@@ -189,6 +189,22 @@ def test_valuation_percentile_minimum_samples_and_non_positive_filter() -> None:
     assert out["pe_ttm_pct_5y"].zone is None
 
 
+def test_valuation_zone_thresholds_aligned_to_20_and_80() -> None:
+    """估值红绿灯阈值须严格对齐 0.20 / 0.80 边界契约。"""
+    from app.plugins.metrics.builtin import _resolve_valuation_zone
+
+    assert _resolve_valuation_zone(Decimal("0.15"), reverse_for_yield=False) == "UNDERVALUED"
+    assert _resolve_valuation_zone(Decimal("0.20"), reverse_for_yield=False) == "FAIR"
+    assert _resolve_valuation_zone(Decimal("0.71"), reverse_for_yield=False) == "FAIR"
+    assert _resolve_valuation_zone(Decimal("0.80"), reverse_for_yield=False) == "FAIR"
+    assert _resolve_valuation_zone(Decimal("0.85"), reverse_for_yield=False) == "OVERVALUED"
+
+    assert _resolve_valuation_zone(Decimal("0.19"), reverse_for_yield=True) == "LOW_YIELD"
+    assert _resolve_valuation_zone(Decimal("0.20"), reverse_for_yield=True) == "FAIR"
+    assert _resolve_valuation_zone(Decimal("0.80"), reverse_for_yield=True) == "FAIR"
+    assert _resolve_valuation_zone(Decimal("0.81"), reverse_for_yield=True) == "HIGH_YIELD"
+
+
 def test_metric_registry_plugin_lifecycle_and_alert_evaluator() -> None:
     """验证指标动态增删注册、ETF 目录过滤及目标价+动态规则双通道预警评估。"""
     reg = MetricRegistry()

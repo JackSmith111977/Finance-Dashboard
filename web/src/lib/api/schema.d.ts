@@ -104,6 +104,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assets/{asset_id}/financials/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取个股 30 秒财务体检、五维雷达、桑基图与双环构成摘要
+         * @description 获取详情页「财报分析」顶部体检与核心结构摘要。
+         */
+        get: operations["read_financial_summary_api_v1_assets__asset_id__financials_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assets/{asset_id}/financials/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取多期衍生财务指标时序（支撑趋势图表与零请求年份联动）
+         * @description 获取多期财务指标及各期附带的五维雷达、双环与桑基快照。
+         */
+        get: operations["read_financial_metrics_api_v1_assets__asset_id__financials_metrics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assets/{asset_id}/financials/statements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取标准化有序的原始三表二维矩阵
+         * @description 获取按标准顺序分组且带同比变动的原始三表矩阵。
+         */
+        get: operations["read_financial_statements_api_v1_assets__asset_id__financials_statements_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assets/{asset_id}/financials/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 手动触发个股财报增量同步、拉取全历史或仅本地重算
+         * @description 异步触发财报同步并返回 202 Accepted。
+         */
+        post: operations["create_financial_sync_job_api_v1_assets__asset_id__financials_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/market/overview": {
         parameters: {
             query?: never;
@@ -783,6 +863,98 @@ export interface components {
             is_active: boolean;
         };
         /**
+         * BalanceSlice
+         * @description 资产负债构成双环图单个切片。
+         */
+        BalanceSlice: {
+            /**
+             * Key
+             * @description 规范化切片键
+             */
+            key: string;
+            /**
+             * Label
+             * @description 中文切片名称
+             */
+            label: string;
+            /**
+             * Value
+             * Format: decimal
+             * @description 基准币种金额（元）
+             */
+            value: string;
+            /**
+             * Ratio
+             * Format: decimal
+             * @description 占总资产或资本总额的小数比例
+             */
+            ratio: string;
+            /**
+             * Category
+             * @description 负债/权益端大类属性（用于有息与无息负债着色区分）
+             */
+            category?: ("equity" | "non_interest" | "interest") | null;
+            /**
+             * Composition
+             * @description 对应资产负债表科目组成说明
+             */
+            composition?: string | null;
+        };
+        /**
+         * BalanceStructureData
+         * @description 资产负债构成双环图与偿债安全垫对照数据。
+         */
+        BalanceStructureData: {
+            /**
+             * Total Assets
+             * Format: decimal
+             * @description 资产总计（元）
+             */
+            total_assets: string;
+            /**
+             * Debt To Asset
+             * Format: decimal
+             * @description 资产负债率（小数比例）
+             */
+            debt_to_asset: string;
+            /**
+             * Interest Bearing Debt Ratio
+             * @description 有息负债率（有息负债 / 总资产，小数比例）
+             */
+            interest_bearing_debt_ratio?: string | null;
+            /**
+             * Cash And Equivalents
+             * Format: decimal
+             * @description 货币资金（或银行现金及存放央行，元）
+             */
+            cash_and_equivalents: string;
+            /**
+             * Short Term Debt
+             * @description 短期有息负债（元）
+             */
+            short_term_debt?: string | null;
+            /**
+             * Interest Bearing Debt
+             * @description 总有息负债（元）
+             */
+            interest_bearing_debt?: string | null;
+            /**
+             * Cash To Short Debt
+             * @description 现金短债比（倍数）
+             */
+            cash_to_short_debt?: string | null;
+            /**
+             * Assets Slices
+             * @description 左环资产构成切片
+             */
+            assets_slices?: components["schemas"]["BalanceSlice"][];
+            /**
+             * Liabilities Equity Slices
+             * @description 右环资本与有息/无息负债构成切片
+             */
+            liabilities_equity_slices?: components["schemas"]["BalanceSlice"][];
+        };
+        /**
          * BreakerStateDTO
          * @description 单域名熔断器当前运行状态。
          */
@@ -859,6 +1031,340 @@ export interface components {
             fund_type?: string | null;
         };
         /**
+         * FinancialMetricPoint
+         * @description 单个报告期在特定口径下的完整指标、体检、双环与桑基快照。
+         */
+        FinancialMetricPoint: {
+            /**
+             * Report Date
+             * Format: date
+             * @description 报告期截止日
+             */
+            report_date: string;
+            /**
+             * Announce Date
+             * @description 实际披露日（防未来函数锚点）
+             */
+            announce_date?: string | null;
+            /**
+             * Report Type
+             * @description 报告期类型
+             * @enum {string}
+             */
+            report_type: "Q1" | "H1" | "Q3" | "FY";
+            /**
+             * Period Scope
+             * @description 指标观察口径
+             * @enum {string}
+             */
+            period_scope: "FY" | "SINGLE_Q" | "TTM" | "CUMULATIVE";
+            /**
+             * Report Template
+             * @description 财报行业模板
+             * @enum {string}
+             */
+            report_template: "GENERAL" | "BANK" | "SECURITIES" | "INSURANCE";
+            /**
+             * Formula Version
+             * @description 衍生指标口径版本号
+             */
+            formula_version: number;
+            /**
+             * Revenue
+             * @description 营业总收入（元）
+             */
+            revenue?: string | null;
+            /**
+             * Parent Net Profit
+             * @description 归母净利润（元）
+             */
+            parent_net_profit?: string | null;
+            /**
+             * Deducted Net Profit
+             * @description 扣非归母净利润（元）
+             */
+            deducted_net_profit?: string | null;
+            /**
+             * Operating Cash Flow
+             * @description 经营现金流净额（元）
+             */
+            operating_cash_flow?: string | null;
+            /**
+             * Free Cash Flow
+             * @description 自由现金流（元）
+             */
+            free_cash_flow?: string | null;
+            /**
+             * Revenue Yoy
+             * @description 营收同比增速（小数比例）
+             */
+            revenue_yoy?: string | null;
+            /**
+             * Parent Net Profit Yoy
+             * @description 归母净利润同比增速（小数比例）
+             */
+            parent_net_profit_yoy?: string | null;
+            /**
+             * Gross Margin
+             * @description 毛利率（小数比例）
+             */
+            gross_margin?: string | null;
+            /**
+             * Net Margin
+             * @description 净利率（小数比例）
+             */
+            net_margin?: string | null;
+            /**
+             * Roe
+             * @description 归母净资产收益率（小数比例）
+             */
+            roe?: string | null;
+            /**
+             * Roic
+             * @description 投入资本回报率（小数比例）
+             */
+            roic?: string | null;
+            /**
+             * Asset Turnover
+             * @description 总资产周转率（倍数）
+             */
+            asset_turnover?: string | null;
+            /**
+             * Equity Multiplier
+             * @description 权益乘数（倍数）
+             */
+            equity_multiplier?: string | null;
+            /**
+             * Debt To Asset
+             * @description 资产负债率（小数比例）
+             */
+            debt_to_asset?: string | null;
+            /**
+             * Ocf To Net Profit
+             * @description 净现比（小数比例）
+             */
+            ocf_to_net_profit?: string | null;
+            /**
+             * Goodwill To Equity
+             * @description 商誉占净资产比例（小数比例）
+             */
+            goodwill_to_equity?: string | null;
+            /**
+             * Current Ratio
+             * @description 流动比率（倍数）
+             */
+            current_ratio?: string | null;
+            /**
+             * Health Score
+             * @description 当期 30 秒体检评分（0~100）
+             */
+            health_score?: number | null;
+            /**
+             * Health Grade
+             * @description 当期体检结论等级
+             */
+            health_grade?: ("STRONG" | "NEUTRAL" | "CAUTION" | "RISK") | null;
+            /** @description 五维能力分项得分（驱动雷达图） */
+            health_dimensions?: components["schemas"]["HealthDimensions"] | null;
+            /**
+             * Risk Flags
+             * @description 当期排雷红绿灯清单
+             */
+            risk_flags?: components["schemas"]["RiskFlag"][];
+            /**
+             * Extra Metrics
+             * @description 扩展比率（速动比/现金短债比/周转天数/QoQ/金融模板专属指标）
+             */
+            extra_metrics?: {
+                [key: string]: unknown;
+            };
+            /** @description 当期资产负债双环切片与偿债安全垫对照数据 */
+            balance_structure?: components["schemas"]["BalanceStructureData"] | null;
+            /** @description 当期利润流向桑基图 */
+            sankey?: components["schemas"]["SankeyDiagramData"] | null;
+        };
+        /**
+         * FinancialMetricsResponse
+         * @description GET /assets/{asset_id}/financials/metrics 响应模型。
+         */
+        FinancialMetricsResponse: {
+            /**
+             * Asset Id
+             * @description 标的全局唯一标识
+             */
+            asset_id: string;
+            /**
+             * Report Template
+             * @description 当前适用行业财报模板
+             * @enum {string}
+             */
+            report_template: "GENERAL" | "BANK" | "SECURITIES" | "INSURANCE";
+            /**
+             * Period Scope
+             * @description 指标观察口径
+             * @enum {string}
+             */
+            period_scope: "FY" | "SINGLE_Q" | "TTM" | "CUMULATIVE";
+            /**
+             * Items
+             * @description 按报告期升序排列的指标与结构快照序列（支撑零请求年份联动）
+             */
+            items?: components["schemas"]["FinancialMetricPoint"][];
+            /** @description 数据新鲜度与同步状态 */
+            freshness: components["schemas"]["FreshnessMeta"];
+        };
+        /**
+         * FinancialStatementsResponse
+         * @description GET /assets/{asset_id}/financials/statements 响应模型。
+         */
+        FinancialStatementsResponse: {
+            /**
+             * Asset Id
+             * @description 标的全局唯一标识
+             */
+            asset_id: string;
+            /**
+             * Statement Type
+             * @description 报表类型
+             * @enum {string}
+             */
+            statement_type: "BALANCE_SHEET" | "INCOME_STATEMENT" | "CASH_FLOW";
+            /**
+             * View
+             * @description 累计或单季视图
+             * @enum {string}
+             */
+            view: "CUMULATIVE" | "SINGLE_Q";
+            /**
+             * Periods
+             * @description 时间列头列表
+             */
+            periods?: components["schemas"]["StatementPeriodMeta"][];
+            /**
+             * Rows
+             * @description 标准科目行矩阵
+             */
+            rows?: components["schemas"]["StatementLineRow"][];
+            /**
+             * Has More History
+             * @description 是否尚未拉取近 8 年之前的全上市历史财报
+             * @default false
+             */
+            has_more_history: boolean;
+            /** @description 数据新鲜度与同步状态 */
+            freshness: components["schemas"]["FreshnessMeta"];
+        };
+        /**
+         * FinancialSummaryResponse
+         * @description GET /assets/{asset_id}/financials/summary 响应模型。
+         */
+        FinancialSummaryResponse: {
+            /**
+             * Asset Id
+             * @description 标的全局唯一标识
+             */
+            asset_id: string;
+            /**
+             * Report Template
+             * @description 当前适用行业财报模板
+             * @enum {string}
+             */
+            report_template: "GENERAL" | "BANK" | "SECURITIES" | "INSURANCE";
+            /**
+             * Period Scope
+             * @description 统计口径
+             * @enum {string}
+             */
+            period_scope: "TTM" | "FY" | "SINGLE_Q";
+            /**
+             * Latest Report Date
+             * @description 当前口径最新报告期
+             */
+            latest_report_date?: string | null;
+            /**
+             * Announce Date
+             * @description 对应实际披露日
+             */
+            announce_date?: string | null;
+            /**
+             * Formula Version
+             * @description 衍生指标口径版本号
+             */
+            formula_version: number;
+            /**
+             * Health Score
+             * @description 综合财务体检评分（0~100）
+             */
+            health_score?: number | null;
+            /**
+             * Health Grade
+             * @description 体检等级
+             */
+            health_grade?: ("STRONG" | "NEUTRAL" | "CAUTION" | "RISK") | null;
+            /** @description 五维雷达得分 */
+            health_dimensions?: components["schemas"]["HealthDimensions"] | null;
+            /**
+             * Risk Flags
+             * @description 6 项排雷红绿灯
+             */
+            risk_flags?: components["schemas"]["RiskFlag"][];
+            /** @description 最新一期指标 */
+            headline_metrics?: components["schemas"]["FinancialMetricPoint"] | null;
+            /** @description 最新一期资产负债双环切片与安全垫 */
+            balance_structure?: components["schemas"]["BalanceStructureData"] | null;
+            /** @description 最新一期利润流向桑基图 */
+            sankey?: components["schemas"]["SankeyDiagramData"] | null;
+            /** @description 数据新鲜度与后台同步状态 */
+            freshness: components["schemas"]["FreshnessMeta"];
+        };
+        /**
+         * FinancialSyncRequest
+         * @description POST /assets/{asset_id}/financials/sync 请求体。
+         */
+        FinancialSyncRequest: {
+            /**
+             * Mode
+             * @description 同步模式：incremental 增量 / full_history 全历史 / recompute_only 仅重算
+             * @default incremental
+             * @enum {string}
+             */
+            mode: "incremental" | "full_history" | "recompute_only";
+        };
+        /**
+         * FinancialSyncResponse
+         * @description POST /assets/{asset_id}/financials/sync 202 响应模型。
+         */
+        FinancialSyncResponse: {
+            /**
+             * Asset Id
+             * @description 标的全局唯一标识
+             */
+            asset_id: string;
+            /**
+             * Data Type
+             * @description 同步数据类型标识
+             * @default FINANCIAL_STATEMENT
+             * @constant
+             */
+            data_type: "FINANCIAL_STATEMENT";
+            /**
+             * Accepted
+             * @description 是否已被后端接收并入队执行
+             */
+            accepted: boolean;
+            /**
+             * Sync Status
+             * @description 当前同步态
+             * @enum {string}
+             */
+            sync_status: "READY" | "SYNCING" | "DEFERRED";
+            /**
+             * Retry After Sec
+             * @description 建议前端下次轮询秒数
+             */
+            retry_after_sec?: number | null;
+        };
+        /**
          * FreshnessMeta
          * @description 行情与聚合查询响应统一数据新鲜度元信息。
          */
@@ -902,6 +1408,37 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * HealthDimensions
+         * @description 30 秒体检五维能力分项（0~100，驱动雷达图渲染）。
+         */
+        HealthDimensions: {
+            /**
+             * Profitability
+             * @description 盈利能力维度得分（0~100）
+             */
+            profitability: number;
+            /**
+             * Growth
+             * @description 成长动能维度得分（0~100）
+             */
+            growth: number;
+            /**
+             * Cash Flow
+             * @description 现金流含金量维度得分（0~100）
+             */
+            cash_flow: number;
+            /**
+             * Solvency
+             * @description 偿债安全维度得分（0~100）
+             */
+            solvency: number;
+            /**
+             * Quality
+             * @description 资产与盈利质量维度得分（0~100）
+             */
+            quality: number;
         };
         /**
          * HealthResponse
@@ -1365,6 +1902,97 @@ export interface components {
             fund_scale?: string | null;
         };
         /**
+         * RiskFlag
+         * @description 排雷红绿灯检核条目。
+         */
+        RiskFlag: {
+            /**
+             * Code
+             * @description 稳定排雷规则标识码
+             */
+            code: string;
+            /**
+             * Level
+             * @description 风险等级：PASS/WARN/DANGER
+             * @enum {string}
+             */
+            level: "PASS" | "WARN" | "DANGER";
+            /**
+             * Title
+             * @description 中文检核项目标题
+             */
+            title: string;
+            /**
+             * Value
+             * @description 当期实测指标格式化字符串
+             */
+            value: string;
+            /**
+             * Threshold
+             * @description 安全参考阈值描述
+             */
+            threshold: string;
+            /**
+             * Detail
+             * @description 中文结论解读
+             */
+            detail: string;
+        };
+        /**
+         * SankeyDiagramData
+         * @description 利润流向桑基图结构化数据。
+         */
+        SankeyDiagramData: {
+            /**
+             * Nodes
+             * @description 桑基图节点列表
+             */
+            nodes?: components["schemas"]["SankeyNode"][];
+            /**
+             * Links
+             * @description 桑基图流向边列表
+             */
+            links?: components["schemas"]["SankeyLink"][];
+        };
+        /**
+         * SankeyLink
+         * @description 利润流向桑基图流向边。
+         */
+        SankeyLink: {
+            /**
+             * Source
+             * @description 流向起点节点名
+             */
+            source: string;
+            /**
+             * Target
+             * @description 流向终点节点名
+             */
+            target: string;
+            /**
+             * Value
+             * Format: decimal
+             * @description 流向金额（正值，元）
+             */
+            value: string;
+        };
+        /**
+         * SankeyNode
+         * @description 利润流向桑基图节点。
+         */
+        SankeyNode: {
+            /**
+             * Name
+             * @description 节点名称
+             */
+            name: string;
+            /**
+             * Category
+             * @description 节点分类：revenue/cost/pool/expense/tax/profit
+             */
+            category: string;
+        };
+        /**
          * ScheduledJobDTO
          * @description 后台定时调度任务下一次触发时间摘要。
          */
@@ -1373,6 +2001,81 @@ export interface components {
             id: string;
             /** Next Run Time */
             next_run_time?: string | null;
+        };
+        /**
+         * StatementLineRow
+         * @description 原始三表二维矩阵单行标准科目。
+         */
+        StatementLineRow: {
+            /**
+             * Key
+             * @description Canonical 标准科目 Key
+             */
+            key: string;
+            /**
+             * Label
+             * @description 中文规范科目名
+             */
+            label: string;
+            /**
+             * Group
+             * @description 财务报表分组标题
+             */
+            group: string;
+            /**
+             * Is Highlight
+             * @description 是否为核心高亮汇总科目
+             * @default false
+             */
+            is_highlight: boolean;
+            /**
+             * Depth
+             * @description 层级缩进深度
+             * @default 0
+             */
+            depth: number;
+            /**
+             * Values
+             * @description 报告期 ISO 日期到金额字符串（元）的映射
+             */
+            values?: {
+                [key: string]: string | null;
+            };
+            /**
+             * Yoy Values
+             * @description 报告期 ISO 日期到同比增减幅（小数比例）的映射
+             */
+            yoy_values?: {
+                [key: string]: string | null;
+            };
+        };
+        /**
+         * StatementPeriodMeta
+         * @description 原始三表矩阵列头报告期元数据。
+         */
+        StatementPeriodMeta: {
+            /**
+             * Report Date
+             * Format: date
+             * @description 报告期截止日
+             */
+            report_date: string;
+            /**
+             * Announce Date
+             * @description 实际披露日
+             */
+            announce_date?: string | null;
+            /**
+             * Report Type
+             * @description 报告期类型
+             * @enum {string}
+             */
+            report_type: "Q1" | "H1" | "Q3" | "FY";
+            /**
+             * Source Provider
+             * @description 该子表数据源标识
+             */
+            source_provider?: string | null;
         };
         /**
          * SyncCompletedItemDTO
@@ -2066,6 +2769,149 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssetConstituentsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_financial_summary_api_v1_assets__asset_id__financials_summary_get: {
+        parameters: {
+            query?: {
+                /** @description 摘要统计口径：TTM 滚动 12 月 / FY 年报 / SINGLE_Q 单季 */
+                period_scope?: "TTM" | "FY" | "SINGLE_Q";
+            };
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinancialSummaryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_financial_metrics_api_v1_assets__asset_id__financials_metrics_get: {
+        parameters: {
+            query?: {
+                /** @description 指标观察口径：FY / SINGLE_Q / TTM / CUMULATIVE */
+                period_scope?: "FY" | "SINGLE_Q" | "TTM" | "CUMULATIVE";
+                /** @description 最多返回的报告期数（按报告期升序输出最新 limit 期） */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinancialMetricsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_financial_statements_api_v1_assets__asset_id__financials_statements_get: {
+        parameters: {
+            query?: {
+                /** @description 报表类型：BALANCE_SHEET / INCOME_STATEMENT / CASH_FLOW */
+                statement_type?: "BALANCE_SHEET" | "INCOME_STATEMENT" | "CASH_FLOW";
+                /** @description 视图口径：CUMULATIVE 原始累计 / SINGLE_Q 单季拆分（仅利润与现金流） */
+                view?: "CUMULATIVE" | "SINGLE_Q";
+                /** @description 最多返回的报告期列数 */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinancialStatementsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_financial_sync_job_api_v1_assets__asset_id__financials_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["FinancialSyncRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinancialSyncResponse"];
                 };
             };
             /** @description Validation Error */

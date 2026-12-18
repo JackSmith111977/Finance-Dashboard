@@ -38,6 +38,17 @@ export type TradeRecordDTO = ApiSchemas["TradeRecordDTO"];
 export type TradeRecordListResponse = ApiSchemas["TradeRecordListResponse"];
 export type TradeRecordCreateRequest = ApiSchemas["TradeRecordCreateRequest"];
 export type TradeRecordUpdateRequest = ApiSchemas["TradeRecordUpdateRequest"];
+export type HealthDimensionsDTO = ApiSchemas["HealthDimensions"];
+export type RiskFlagDTO = ApiSchemas["RiskFlag"];
+export type BalanceSliceDTO = ApiSchemas["BalanceSlice"];
+export type BalanceStructureDataDTO = ApiSchemas["BalanceStructureData"];
+export type SankeyDiagramDataDTO = ApiSchemas["SankeyDiagramData"];
+export type FinancialMetricPointDTO = ApiSchemas["FinancialMetricPoint"];
+export type FinancialSummaryResponse = ApiSchemas["FinancialSummaryResponse"];
+export type FinancialMetricsResponse = ApiSchemas["FinancialMetricsResponse"];
+export type FinancialStatementsResponse = ApiSchemas["FinancialStatementsResponse"];
+export type FinancialSyncRequest = ApiSchemas["FinancialSyncRequest"];
+export type FinancialSyncResponse = ApiSchemas["FinancialSyncResponse"];
 
 interface BackendErrorPayload {
   error_code?: string;
@@ -404,4 +415,54 @@ export function deleteTradeRecordApi(tradeId: number): Promise<void> {
   return apiFetch<void>(`/api/v1/trades/${tradeId}`, {
     method: "DELETE",
   });
+}
+
+export function fetchFinancialSummaryApi(
+  assetId: string,
+  periodScope: "TTM" | "FY" | "SINGLE_Q" = "TTM",
+): Promise<FinancialSummaryResponse> {
+  const qs = buildQueryString({ period_scope: periodScope });
+  return apiFetch<FinancialSummaryResponse>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/financials/summary${qs}`,
+  );
+}
+
+export function fetchFinancialMetricsApi(
+  assetId: string,
+  params?: {
+    period_scope?: "FY" | "SINGLE_Q" | "TTM" | "CUMULATIVE";
+    limit?: number;
+  },
+): Promise<FinancialMetricsResponse> {
+  const qs = buildQueryString(params ?? {});
+  return apiFetch<FinancialMetricsResponse>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/financials/metrics${qs}`,
+  );
+}
+
+export function fetchFinancialStatementsApi(
+  assetId: string,
+  params?: {
+    statement_type?: "BALANCE_SHEET" | "INCOME_STATEMENT" | "CASH_FLOW";
+    view?: "CUMULATIVE" | "SINGLE_Q";
+    limit?: number;
+  },
+): Promise<FinancialStatementsResponse> {
+  const qs = buildQueryString(params ?? {});
+  return apiFetch<FinancialStatementsResponse>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/financials/statements${qs}`,
+  );
+}
+
+export function triggerFinancialSyncApi(
+  assetId: string,
+  body?: FinancialSyncRequest,
+): Promise<FinancialSyncResponse> {
+  return apiFetch<FinancialSyncResponse>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/financials/sync`,
+    {
+      method: "POST",
+      body: JSON.stringify(body ?? { mode: "incremental" }),
+    },
+  );
 }

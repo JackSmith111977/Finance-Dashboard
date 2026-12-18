@@ -96,7 +96,12 @@ class SyncState(Base):
     __tablename__ = "sync_states"
     __table_args__ = (
         CheckConstraint(
-            "data_type IN ('ASSET_LIST', 'DAILY_QUOTE', 'VALUATION')",
+            (
+                "data_type IN ("
+                "'ASSET_LIST', 'DAILY_QUOTE', 'VALUATION', "
+                "'FINANCIAL_STATEMENT', 'REVENUE_BREAKDOWN', 'DIVIDEND'"
+                ")"
+            ),
             name="ck_sync_states_data_type",
         ),
         CheckConstraint(

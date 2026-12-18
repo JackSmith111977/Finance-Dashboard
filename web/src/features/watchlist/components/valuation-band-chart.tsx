@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 
 import { formatDecimal, formatPercentile, getValuationZoneMeta } from "../format";
 import {
+  type DailyQuoteSnapshot,
   generateDemoValuationHistory,
   type ValuationPoint,
   type ValuationZone,
@@ -35,6 +36,7 @@ interface ValuationBandChartProps {
     peBaseRange?: [number, number];
     pbBaseRange?: [number, number];
   };
+  latestQuote?: DailyQuoteSnapshot | null;
   externalPoints?: ValuationPoint[] | null;
   isLiveApi?: boolean;
   isLoading?: boolean;
@@ -78,6 +80,7 @@ function resolveZone(pct: number): ValuationZone {
  */
 export function ValuationBandChart({
   seed,
+  latestQuote,
   externalPoints,
   isLiveApi = false,
   isLoading = false,
@@ -88,14 +91,43 @@ export function ValuationBandChart({
   const [metricKey, setMetricKey] = useState<ValuationMetricKey>("pe_ttm");
 
   const points = useMemo(() => {
+    const mergeQuoteTail = (base: ValuationPoint[]) => {
+      if (!latestQuote) return base;
+      const qPe = latestQuote.pe_ttm ? Number(latestQuote.pe_ttm) : null;
+      const qPb = latestQuote.pb ? Number(latestQuote.pb) : null;
+      const next = [...base];
+      const last = next[next.length - 1];
+      if (!last || latestQuote.trade_date > last.trade_date) {
+        next.push({
+          trade_date: latestQuote.trade_date,
+          pe_ttm: qPe !== null && Number.isFinite(qPe) ? qPe : null,
+          pb: qPb !== null && Number.isFinite(qPb) ? qPb : null,
+        });
+      } else if (latestQuote.trade_date === last.trade_date) {
+        next[next.length - 1] = {
+          ...last,
+          pe_ttm: qPe !== null && Number.isFinite(qPe) ? qPe : last.pe_ttm,
+          pb: qPb !== null && Number.isFinite(qPb) ? qPb : last.pb,
+        };
+      }
+      return next;
+    };
+
     if (isLiveApi) {
-      return filterPointsByWindow(externalPoints ?? [], windowType);
+      return filterPointsByWindow(mergeQuoteTail(externalPoints ?? []), windowType);
     }
     if (externalPoints && externalPoints.length > 0) {
-      return filterPointsByWindow(externalPoints, windowType);
+      return filterPointsByWindow(mergeQuoteTail(externalPoints), windowType);
     }
     return generateDemoValuationHistory(seed, windowType);
-  }, [externalPoints, isLiveApi, seed, windowType]);
+  }, [externalPoints, isLiveApi, latestQuote, seed, windowType]);
+
+  const latestVal = useMemo(() => {
+    const tail = points[points.length - 1];
+    if (!tail) return null;
+    const raw = metricKey === "pe_ttm" ? tail.pe_ttm : tail.pb;
+    return raw !== null && Number.isFinite(raw) ? raw : null;
+  }, [metricKey, points]);
 
   const series = useMemo(() => {
     const valid = points
@@ -108,23 +140,21 @@ export function ValuationBandChart({
     if (valid.length === 0) return null;
     const nums = valid.map((v) => v.value);
     const sorted = [...nums].sort((a, b) => a - b);
-    const current = nums[nums.length - 1];
-    const pct = calcPercentile(nums, current);
-    const p20 = calcQuantile(sorted, 0.2);
-    const p50 = calcQuantile(sorted, 0.5);
-    const p80 = calcQuantile(sorted, 0.8);
+    const isPositiveLatest = latestVal !== null && latestVal > 0;
+    const pct = isPositiveLatest ? calcPercentile(nums, latestVal) : null;
     return {
       valid,
-      current,
+      current: latestVal,
+      isPositiveLatest,
       pct,
-      zone: resolveZone(pct),
-      p20,
-      p50,
-      p80,
+      zone: pct !== null ? resolveZone(pct) : null,
+      p20: calcQuantile(sorted, 0.2),
+      p50: calcQuantile(sorted, 0.5),
+      p80: calcQuantile(sorted, 0.8),
       min: sorted[0],
       max: sorted[sorted.length - 1],
     };
-  }, [metricKey, points]);
+  }, [latestVal, metricKey, points]);
 
   const showSpinner = isLiveApi && (isLoading || (isSyncing && !series));
 
@@ -164,8 +194,15 @@ export function ValuationBandChart({
               <div className="text-[11px] text-[var(--text-muted)]">
                 当前 {metricKey === "pe_ttm" ? "PE-TTM" : "PB"}
               </div>
-              <div className="num-tabular mt-0.5 text-lg font-semibold text-[var(--text-muted)]">
-                --
+              <div className="mt-0.5 flex items-center gap-1.5">
+                <span className="num-tabular text-lg font-semibold text-[var(--text-primary)]">
+                  {latestVal !== null ? `${formatDecimal(latestVal, 2)}x` : "--"}
+                </span>
+                {latestVal !== null && latestVal <= 0 ? (
+                  <span className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                    亏损
+                  </span>
+                ) : null}
               </div>
             </div>
             <div>
@@ -237,7 +274,10 @@ export function ValuationBandChart({
           <div>
             <h2 className="text-[15px] font-semibold">历史估值分位带</h2>
             <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-              有效样本自 {series.valid[0].date} 起（不混入低频降采样点）
+              有效样本自 {series.valid[0].date} 起
+              {series.current !== null && series.current <= 0
+                ? "（当前为负值，不参与正值分位）"
+                : "（不混入低频降采样点）"}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -262,15 +302,22 @@ export function ValuationBandChart({
             <div className="text-[11px] text-[var(--text-muted)]">
               当前 {metricKey === "pe_ttm" ? "PE-TTM" : "PB"}
             </div>
-            <div className="num-tabular mt-0.5 text-lg font-semibold">
-              {formatDecimal(series.current, 2)}x
+            <div className="mt-0.5 flex items-center gap-1.5">
+              <span className="num-tabular text-lg font-semibold">
+                {series.current !== null ? `${formatDecimal(series.current, 2)}x` : "--"}
+              </span>
+              {series.current !== null && series.current <= 0 ? (
+                <span className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                  亏损
+                </span>
+              ) : null}
             </div>
           </div>
           <div>
             <div className="text-[11px] text-[var(--text-muted)]">窗口历史分位</div>
             <div className="mt-0.5 flex items-center gap-2">
               <span className="num-tabular text-lg font-semibold">
-                {formatPercentile(series.pct, 1)}
+                {series.pct !== null ? formatPercentile(series.pct, 1) : "--"}
               </span>
               {zoneMeta ? (
                 <span
@@ -279,6 +326,8 @@ export function ValuationBandChart({
                   <span className={`h-1.5 w-1.5 rounded-full ${zoneMeta.dotClass}`} />
                   {zoneMeta.label}
                 </span>
+              ) : series.current !== null && series.current <= 0 ? (
+                <span className="text-[11px] text-[var(--text-muted)]">亏损无分位</span>
               ) : null}
             </div>
           </div>
@@ -346,12 +395,14 @@ export function ValuationBandChart({
             strokeWidth="1.8"
             strokeLinejoin="round"
           />
-          <circle
-            cx={toX(series.valid.length - 1)}
-            cy={toY(lastPt.value)}
-            r="3.5"
-            fill={lineColor}
-          />
+          {series.isPositiveLatest ? (
+            <circle
+              cx={toX(series.valid.length - 1)}
+              cy={toY(lastPt.value)}
+              r="3.5"
+              fill={lineColor}
+            />
+          ) : null}
 
           <text
             x={padL}

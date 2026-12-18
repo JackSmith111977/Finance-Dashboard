@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.modules.assets  # noqa: F401
+import app.modules.financials  # noqa: F401
 import app.modules.market  # noqa: F401
 import app.modules.watchlist  # noqa: F401
 from app.core.config import settings

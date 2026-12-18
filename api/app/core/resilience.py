@@ -25,6 +25,9 @@ DOMAIN_INITIAL_COOLDOWNS: dict[str, int] = {
     "sina": 600,
     "em_push2": 900,
     "em_datacenter": 300,
+    "em_f10": 300,
+    "ths": 600,
+    "cninfo": 300,
     "tx": 300,
     "csindex": 300,
     "legulegu": 300,
@@ -35,7 +38,10 @@ DOMAIN_CONCURRENCY_LIMITS: dict[str, int] = {
     "tx": 3,
     "legulegu": 2,
     "em_datacenter": 2,
+    "em_f10": 2,
+    "cninfo": 2,
     "csindex": 2,
+    "ths": 1,
     "em_push2": 1,
 }
 
@@ -44,7 +50,10 @@ DOMAIN_PACING_RANGES: dict[str, tuple[float, float]] = {
     "tx": (0.15, 0.35),
     "legulegu": (0.20, 0.45),
     "em_datacenter": (0.30, 0.60),
+    "em_f10": (0.35, 0.70),
+    "cninfo": (0.30, 0.60),
     "csindex": (0.30, 0.60),
+    "ths": (0.80, 1.40),
     "em_push2": (0.80, 1.50),
 }
 

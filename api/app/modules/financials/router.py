@@ -1,0 +1,108 @@
+"""财报分析 REST API 路由定义（/api/v1/assets/{asset_id}/financials/*）。"""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Query, status
+
+from app.core.database import DbSession
+from app.modules.financials.schemas import (
+    FinancialMetricsResponse,
+    FinancialStatementsResponse,
+    FinancialSummaryResponse,
+    FinancialSyncRequest,
+    FinancialSyncResponse,
+    PeriodScopeLiteral,
+    StatementTypeLiteral,
+    StatementViewLiteral,
+)
+from app.modules.financials.service import (
+    get_financial_metrics,
+    get_financial_statements,
+    get_financial_summary,
+    trigger_financial_sync,
+)
+
+router = APIRouter(prefix="/assets", tags=["financials"])
+
+
+@router.get(
+    "/{asset_id}/financials/summary",
+    response_model=FinancialSummaryResponse,
+    summary="获取个股 30 秒财务体检、五维雷达、桑基图与双环构成摘要",
+)
+def read_financial_summary(
+    asset_id: str,
+    db: DbSession,
+    period_scope: Annotated[
+        Literal["TTM", "FY", "SINGLE_Q"],
+        Query(description="摘要统计口径：TTM 滚动 12 月 / FY 年报 / SINGLE_Q 单季"),
+    ] = "TTM",
+) -> FinancialSummaryResponse:
+    """获取详情页「财报分析」顶部体检与核心结构摘要。"""
+    return get_financial_summary(db, asset_id, period_scope=period_scope)
+
+
+@router.get(
+    "/{asset_id}/financials/metrics",
+    response_model=FinancialMetricsResponse,
+    summary="获取多期衍生财务指标时序（支撑趋势图表与零请求年份联动）",
+)
+def read_financial_metrics(
+    asset_id: str,
+    db: DbSession,
+    period_scope: Annotated[
+        PeriodScopeLiteral,
+        Query(description="指标观察口径：FY / SINGLE_Q / TTM / CUMULATIVE"),
+    ] = "FY",
+    limit: Annotated[
+        int,
+        Query(ge=1, le=60, description="最多返回的报告期数（按报告期升序输出最新 limit 期）"),
+    ] = 20,
+) -> FinancialMetricsResponse:
+    """获取多期财务指标及各期附带的五维雷达、双环与桑基快照。"""
+    return get_financial_metrics(db, asset_id, period_scope=period_scope, limit=limit)
+
+
+@router.get(
+    "/{asset_id}/financials/statements",
+    response_model=FinancialStatementsResponse,
+    summary="获取标准化有序的原始三表二维矩阵",
+)
+def read_financial_statements(
+    asset_id: str,
+    db: DbSession,
+    statement_type: Annotated[
+        StatementTypeLiteral,
+        Query(description="报表类型：BALANCE_SHEET / INCOME_STATEMENT / CASH_FLOW"),
+    ] = "INCOME_STATEMENT",
+    view: Annotated[
+        StatementViewLiteral,
+        Query(description="视图口径：CUMULATIVE 原始累计 / SINGLE_Q 单季拆分（仅利润与现金流）"),
+    ] = "CUMULATIVE",
+    limit: Annotated[int, Query(ge=1, le=40, description="最多返回的报告期列数")] = 12,
+) -> FinancialStatementsResponse:
+    """获取按标准顺序分组且带同比变动的原始三表矩阵。"""
+    return get_financial_statements(
+        db,
+        asset_id,
+        statement_type=statement_type,
+        view=view,
+        limit=limit,
+    )
+
+
+@router.post(
+    "/{asset_id}/financials/sync",
+    response_model=FinancialSyncResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="手动触发个股财报增量同步、拉取全历史或仅本地重算",
+)
+def create_financial_sync_job(
+    asset_id: str,
+    db: DbSession,
+    body: FinancialSyncRequest | None = None,
+) -> FinancialSyncResponse:
+    """异步触发财报同步并返回 202 Accepted。"""
+    return trigger_financial_sync(db, asset_id, body or FinancialSyncRequest())

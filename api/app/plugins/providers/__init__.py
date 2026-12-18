@@ -2,6 +2,11 @@
 
 from app.core.registry import plugin_registry
 from app.plugins.providers.akshare_provider import MARKET_OVERVIEW_CACHE_KEY, AKShareProvider
+from app.plugins.providers.financial_provider import (
+    FinancialProvider,
+    FinancialStatementPayload,
+    financial_provider,
+)
 from app.plugins.providers.intraday_cache import IntradayCache, intraday_cache
 from app.plugins.providers.normalizers import (
     align_adj_factors,
@@ -25,9 +30,12 @@ plugin_registry.register_data_provider(akshare_provider)
 
 __all__ = [
     "AKShareProvider",
+    "FinancialProvider",
+    "FinancialStatementPayload",
     "IntradayCache",
     "MARKET_OVERVIEW_CACHE_KEY",
     "akshare_provider",
+    "financial_provider",
     "align_adj_factors",
     "compute_adj_aware_prev_close_and_pct",
     "compute_etf_adj_factors",

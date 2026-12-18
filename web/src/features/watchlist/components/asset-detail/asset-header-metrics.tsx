@@ -220,7 +220,7 @@ export function AssetHeaderMetrics({
         <div className="space-y-0.5">
           <div className="text-[11px] text-[var(--text-muted)]">PE-TTM</div>
           <div className="flex items-center gap-1 font-semibold text-[var(--text-primary)]">
-            <span>{formatDecimal(quote.pe_ttm, 1)}x</span>
+            <span>{formatDecimal(quote.pe_ttm, 2)}x</span>
             {peZoneMeta ? (
               <span
                 className={cn(
@@ -229,6 +229,10 @@ export function AssetHeaderMetrics({
                 )}
               >
                 {peZoneMeta.label}
+              </span>
+            ) : Number(quote.pe_ttm) <= 0 ? (
+              <span className="rounded-full bg-[var(--surface-muted)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+                亏损
               </span>
             ) : null}
           </div>

@@ -1,6 +1,6 @@
 # 财报分析与经营分红 — API 接口契约（API Contract）
 
-> **更新日期**：2026-12-18 ｜ **状态**：已确认定稿（待 `v0.2.0` 实施）
+> **更新日期**：2026-12-18 ｜ **状态**：已实现（`v0.2.0` 核心 4 端点；`v0.2.1` 3 端点预留）
 > **所属模块**：[财报分析与经营分红总览](README.md) ｜ **关联规范**：[data-model.md](data-model.md)、[calculations.md](calculations.md)、[data-sync.md](data-sync.md)
 
 ---
@@ -58,7 +58,7 @@
 | `items` | `list[FinancialMetricPoint]` | 按 `report_date` 升序排列的指标序列（含强类型核心列、`extra_metrics`、`health_score` / `health_grade` / `health_dimensions` / `risk_flags`、`balance_structure`、`sankey`） |
 | `freshness` | `FreshnessMeta` | 数据新鲜度与同步状态 |
 
-> **`BalanceStructureData` 结构**：`total_assets`、`debt_to_asset`、`interest_bearing_debt_ratio`、`cash_and_equivalents`、`short_term_debt`、`interest_bearing_debt`、`cash_to_short_debt`、`assets_slices[{key, label, value, ratio}]`、`liabilities_equity_slices[{key, label, value, ratio, category}]`。
+> **`BalanceStructureData` 结构**：`total_assets`、`debt_to_asset`、`interest_bearing_debt_ratio`、`cash_and_equivalents`、`short_term_debt`、`interest_bearing_debt`、`cash_to_short_debt`、`assets_slices[{key, label, value, ratio, composition?}]`、`liabilities_equity_slices[{key, label, value, ratio, category?, composition?}]`。
 
 ### 3. `GET /api/v1/assets/{asset_id}/financials/statements`
 

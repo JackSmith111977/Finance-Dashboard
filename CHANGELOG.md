@@ -8,6 +8,19 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Slice 2（`v0.2.0`）财报分析全栈模块与交互式体检看板**：
+  - 落地 `market.financial_statements`、`market.financial_metrics` PostgreSQL 表与 Alembic 迁移 `20261218_0005`（同步扩展 `market.sync_states.data_type`），实现 `em_f10 -> sina -> ths` 三通道自适应降级抓取、`em_f10`/`ths`/`cninfo` 域名熔断限流桶、保护性分表 `UPSERT` 与全链路 `Decimal` 多口径引擎（`FY` / `SINGLE_Q` / `TTM` / `CUMULATIVE`）；
+  - 交付 4 个核心 REST 端点（`summary` / `metrics` / `statements` / `sync`）并刷新 OpenAPI TS 契约；前端新增 `web/src/features/financials/` 接入 `/asset/[assetId]`「财报分析」Tab，覆盖 30 秒体检雷达与排雷红绿灯、趋势与利润流向桑基图、资产负债双环结构与偿债安全垫、现金流与杜邦 ROE 环比归因、原始三表钻取及整页零请求年份联动。
+- **工作区 Agent 全景索引规范**：新增 [AGENTS.md](AGENTS.md) 作为独立开源仓库最小全景索引，固化文档索引、已有底座指针与工程红线。
+
+### Fixed
+
+- **统一详情页抬头与历史估值分位带 `PE-TTM` / 红绿灯口径**：将后端 `_resolve_valuation_zone` 红绿灯阈值与文档/前端对齐至 `0.20 / 0.80`；详情估值 K 线开启盘中实时缩放并与抬头共享最新截面，修复亏损股（负 PE）取历史旧正值导致抬头与下方分位带不一致的问题。
+- **修复资产负债双环饼图与资产负债表科目一致性**：在非银行与银行模板全面拆出表内独立叶子资产科目（含金融资产投资、预付款项、长期股权投资等），修复缺失 `parent_equity` 时优先以 `total_equity - minority_equity` 反推，在原始资产负债表补全派生负债行并为双环切片透出 `composition` 表内科目说明。
+- **修复利润流向桑基图顶部与右侧文字截断**：后端过滤 0 值未连线孤立节点，前端取消 `top` 位置并预留 `right: 132px` 安全槽位及 `moveOverlap: "shiftY"` 防重叠排版。
+
 ---
 
 ## [0.1.4] - 2026-12-18

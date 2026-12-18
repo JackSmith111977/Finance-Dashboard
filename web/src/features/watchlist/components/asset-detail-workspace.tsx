@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, BellRing, FileSpreadsheet, Layers, NotebookPen } from "lucide-react";
+import { ArrowLeft, BellRing, Layers, NotebookPen } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
@@ -47,9 +47,10 @@ import {
   type UserAssetMeta,
 } from "../mock-data";
 import { type TradeRecordInput, useWatchlistDemoStore } from "../use-watchlist-demo-store";
+import { FinancialsTabWorkspace } from "../../financials/components/financials-tab-workspace";
 import { AssetConstituentsCard } from "./asset-detail/asset-constituents-card";
 import { AssetWatchlistSwitcher } from "./asset-detail/asset-watchlist-switcher";
-import { AssetDetailHeader, type DetailTab, getReportTemplateLabel } from "./asset-detail-header";
+import { AssetDetailHeader, type DetailTab } from "./asset-detail-header";
 import { AssetMetaDrawer } from "./asset-meta-drawer";
 import { DraggableTagStrip } from "./asset-tag-strip";
 import { InteractiveMarketChart } from "./interactive-market-chart";
@@ -130,7 +131,7 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
       period: "1D",
       adjust: "none",
       include_valuation: !isEtfAsset,
-      include_intraday: false,
+      include_intraday: true,
     },
     isLiveApi,
   );
@@ -462,6 +463,7 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
             <ValuationBandChart
               key={assetId}
               seed={chartSeed}
+              latestQuote={quote}
               externalPoints={liveValuationPoints}
               isLiveApi={isLiveApi}
               isLoading={
@@ -673,6 +675,7 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
             queryClient.invalidateQueries({ queryKey: ["asset-intraday", assetId] }),
             queryClient.invalidateQueries({ queryKey: ["asset-trades", assetId] }),
             queryClient.invalidateQueries({ queryKey: ["asset-constituents", assetId] }),
+            queryClient.invalidateQueries({ queryKey: ["asset-financials", assetId] }),
           ]);
         }}
         onOpenMetaDrawer={() => setDrawerOpen(true)}
@@ -689,14 +692,14 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
       />
 
       {resolvedTab === "market" ? renderMarketSection : null}
-      {resolvedTab === "financials"
-        ? renderPlaceholderCard(
-            `财报分析（适配：${getReportTemplateLabel(asset.report_template)}）`,
-            "Slice 2 规划",
-            "将在下一切片落地：30 秒财务体检红绿灯、单季/TTM/年报营收利润趋势、杜邦 ROE 拆解、自由现金流与利润桑基图、同业横向对比及原始三表。",
-            <FileSpreadsheet className="h-4 w-4" />,
-          )
-        : null}
+      {resolvedTab === "financials" ? (
+        <FinancialsTabWorkspace
+          assetId={assetId}
+          assetName={asset.name}
+          reportTemplate={asset.report_template}
+          isLiveApi={isLiveApi}
+        />
+      ) : null}
       {resolvedTab === "operations"
         ? renderPlaceholderCard(
             isEtf ? "ETF 分红与成分跟踪" : "主营构成与历史分红（含 TTM 股息率派生）",
