@@ -1,0 +1,99 @@
+# 财报分析与经营分红 — 衍生计算、模板与排雷规范（Calculations）
+
+> **更新日期**：2026-12-18 ｜ **状态**：已确认定稿（待 `v0.2.0` 实施）
+> **所属模块**：[财报分析与经营分红总览](README.md) ｜ **依赖表**：[data-model.md](data-model.md)
+
+---
+
+## 一、 多口径合成引擎（全链路 `Decimal`）
+
+`market.financial_statements` 仅存公告**累计口径**事实；引擎基于同一标的历史快照序列确定性合成 4 种观察口径写入 `market.financial_metrics`（含 `formula_version` 版本追踪）。
+
+| 口径 (`period_scope`) | 流量科目合成公式（收入/利润/现金流/费用） | 存量科目（资产/负债/权益） | `announce_date` 与边界规则 |
+|---|---|---|---|
+| `CUMULATIVE` | 直接取当期 `financial_statements` 累计值 | 直接取当期期末值 | 直接取当期 `announce_date`；全模板通用 |
+| `FY` | 仅筛选 `report_type == 'FY'` 的报告期原值 | 取当期年末期末值 | 直接取当期 `announce_date`；缺失即不生成 `FY` 记录 |
+| `SINGLE_Q` | `Q1`: 取原值<br>`H1`: `H1 - Q1`<br>`Q3`: `Q3 - H1`<br>`FY`: `FY - Q3` | 直接取当期期末值 | **严禁跨年度相减**；同年度前置报告期缺失则该期所有流量指标及基于流量的比率置 `NULL`；`announce_date` 取当期值 |
+| `TTM` | `FY`: 取当年 `FY` 原值<br>非年报优先：`当期累计 + 上年FY - 上年同期累计`<br>回退：连续 4 个 `SINGLE_Q` 求和 | 直接取当期期末值 | 所涉 3 个（或 4 个）报告期任意缺失且无有效回退时置 `NULL`；`announce_date` 取**所涉各期最晚披露日**（防未来函数） |
+
+---
+
+## 二、 核心财务指标口径矩阵
+
+所有指标均以 Python `Decimal` 运算；百分比比率统一按**小数比例**落库，倍数类直接存倍数，周转天数保留 2 位小数。
+
+### 1. 成长、盈利与杜邦拆解（强类型列）
+
+| 指标字段 | 公式与统计口径 | 边界与异常值处理 | 适用模板 |
+|---|---|---|---|
+| `free_cash_flow` | `operating_cash_flow - capex` | 任一项为空置 `NULL` | `GENERAL`（金融置 `NULL`） |
+| `revenue_yoy` | `(本期收入 / 上年同期同口径收入) - 1` | 基准期缺失或 `<= 0` 置 `NULL` | 全模板 |
+| `parent_net_profit_yoy` | `(本期归母净利 / 上年同期同口径归母净利) - 1` | 基准期 `<= 0`（扭亏/亏扩无法线性对比）置 `NULL` | 全模板 |
+| `gross_margin` | `(revenue - operating_cost) / revenue` | `revenue <= 0` 或 `operating_cost` 为空置 `NULL` | `GENERAL`（金融置 `NULL`） |
+| `net_margin` | `net_profit / revenue`（缺 `net_profit` 用 `parent_net_profit`） | `revenue <= 0` 置 `NULL` | 全模板 |
+| `roe` | `parent_net_profit / 平均归母权益`，其中平均归母权益 `= (期末 + 期初) / 2` | `FY`/`TTM` 取上年年末作期初，`SINGLE_Q` 取上季末；期初缺失回退当期期末；分母 `<= 0` 置 `NULL`；`SINGLE_Q` 为单季未年化值 | 全模板 |
+| `asset_turnover` | `revenue / 平均总资产`（杜邦第二因子） | 期初总资产缺失回退期末；分母 `<= 0` 置 `NULL` | 全模板 |
+| `equity_multiplier` | `平均总资产 / 平均归母权益`（杜邦第三因子） | 保证 `net_margin(归母口径) × asset_turnover × equity_multiplier = roe` 严格闭合；分母 `<= 0` 置 `NULL` | 全模板 |
+| `roic` | `NOPAT / 平均投入资本`<br>`NOPAT = (operating_profit - finance_expense_interest) × (1 - eff_tax)`<br>`投入资本 = total_equity + interest_bearing_debt - cash_and_equivalents` | 有效税率 `income_tax / total_profit` 夹紧 `[0, 0.40]`，异常或缺失取 `0.25`；平均投入资本 `<= 0` 置 `NULL` | `GENERAL`（金融置 `NULL`） |
+
+### 2. 偿债、质量与扩展指标（强类型列 + `extra_metrics`）
+
+| 位置 / 指标键 | 公式与统计口径 | 边界与异常值处理 | 适用模板 |
+|---|---|---|---|
+| `debt_to_asset` | `total_liabilities / total_assets` | `total_assets <= 0` 置 `NULL` | 全模板 |
+| `ocf_to_net_profit` | `operating_cash_flow / net_profit`（净现比） | `net_profit <= 0`（亏损期净现比失真）置 `NULL` | 全模板 |
+| `goodwill_to_equity` | `goodwill / total_equity`（缺 `total_equity` 用 `parent_equity`） | 无商誉记 `0`；分母 `<= 0` 置 `NULL` | 全模板 |
+| `current_ratio` | `current_assets / current_liabilities` | 流动负债 `<= 0` 或缺失置 `NULL` | `GENERAL`（金融置 `NULL`） |
+| `extra_metrics.quick_ratio` | `(current_assets - inventory) / current_liabilities` | 缺 `inventory` 按 `0`；分母 `<= 0` 置 `NULL` | `GENERAL` |
+| `extra_metrics.cash_to_short_debt` | `cash_and_equivalents / short_term_debt` | `short_term_debt <= 0` 置 `NULL`（无短债压力） | `GENERAL` |
+| `extra_metrics.cash_to_revenue` | `sales_cash_received / revenue`（收现比） | `revenue <= 0` 置 `NULL` | `GENERAL` |
+| `extra_metrics.rd_expense_ratio` | `rd_expense / revenue`（研发费用率） | 缺 `rd_expense` 记 `NULL` | `GENERAL` |
+| `extra_metrics.inventory_turnover_days` | `平均存货 × 天数 / operating_cost` | `FY`/`TTM` 天数取 `365`，`SINGLE_Q` 取 `90`；成本 `<= 0` 置 `NULL` | `GENERAL` |
+| `extra_metrics.receivable_turnover_days` | `平均应收账款 × 天数 / revenue` | 天数口径同上；`revenue <= 0` 置 `NULL` | `GENERAL` |
+| `extra_metrics.revenue_qoq` / `profit_qoq` | `(本单季 / 上一连续单季) - 1` | **仅 `SINGLE_Q` 计算**；跨年须 `Q1` 对上年 `Q4`，基准 `<= 0` 置 `NULL` | 全模板 |
+
+---
+
+## 三、 分行业差异化模板规范
+
+| `report_template` | 禁用/置 `NULL` 的强类型列 | `extra_metrics` 必算专属指标 |
+|---|---|---|
+| **`GENERAL`**（一般工商） | 无禁用 | `quick_ratio`、`cash_to_short_debt`、`cash_to_revenue`、`rd_expense_ratio`、`period_expense_ratio`、`inventory_turnover_days`、`receivable_turnover_days` |
+| **`BANK`**（商业银行） | `gross_margin`、`current_ratio`、`roic`、`free_cash_flow` | `net_interest_income_ratio`（利息净收入/营收）、`non_interest_income_ratio`、`loan_to_deposit_ratio`（`loans_and_advances / customer_deposits`）、`cost_to_income_ratio`（业务及管理费/营收） |
+| **`SECURITIES`**（证券） | `gross_margin`、`current_ratio`、`roic`、`free_cash_flow` | `brokerage_income_ratio`（经纪净收入/营收）、`net_fee_income_ratio`、`investment_income_ratio`、`cost_to_income_ratio` |
+| **`INSURANCE`**（保险） | `gross_margin`、`current_ratio`、`roic`、`free_cash_flow` | `earned_premiums_yoy`（已赚保费同比）、`investment_income_ratio` |
+
+---
+
+## 四、 30 秒财务体检、排雷规则与桑基图
+
+### 1. 体检综合评分（`health_score` `0..100` 与 `health_grade`）
+
+- 等级映射：`>= 80` 为 `STRONG`（稳健优质）、`60 ~ 79` 为 `NEUTRAL`（中性平稳）、`40 ~ 59` 为 `CAUTION`（存在隐忧）、`< 40` 为 `RISK`（高危预警）。
+- 五维评分与雷达分项：一般工商 `GENERAL` 的综合权重为 **盈利能力 `25%` + 成长动能 `20%` + 现金流 `25%` + 偿债安全 `20%` + 运营/减值质量 `10%`**；**金融模板**将现金流与流动偿债权重平滑切换至核心盈利、成本收入比与资产稳健度（总分恒为 `100`）。五个维度各自独立归一化为 `0..100` 写入 `extra_metrics.health_dimensions`（`{profitability, growth, cash_flow, solvency, quality}`），直接驱动前端五维能力雷达图。
+
+### 2. 六大排雷规则清单（`risk_flags`）
+
+| `code` | 检核标题 | `PASS`（绿） | `WARN`（黄） | `DANGER`（红） | 适用模板 |
+|---|---|---|---|---|---|
+| `CASH_CONVERSION` | 盈利含金量（净现比） | `ocf_to_net_profit >= 0.80` | `[0.50, 0.80)` | `< 0.50` 或净利为正但 `OCF < 0` | 全模板（银行改看利息收现与经营现金趋势） |
+| `GOODWILL_OVERHANG` | 商誉减值风险 | `goodwill_to_equity < 0.10` | `[0.10, 0.25)` | `>= 0.25` | 全模板 |
+| `HIGH_CASH_HIGH_DEBT` | 存贷双高预警 | 不满足双高 | 货币资金/资产 `>= 15%` 且 有息负债/资产 `>= 25%` | 货币资金/资产 `>= 20%` 且 有息负债/资产 `>= 35%` | 仅 `GENERAL` |
+| `DEBT_PRESSURE` | 短债偿付压力 | `cash_to_short_debt >= 1.2`（或无短债） | `[0.8, 1.2)` | `< 0.8` | 仅 `GENERAL` |
+| `RECEIVABLE_INVENTORY_BLOAT` | 应收/存货异常膨胀 | 应收与存货同比增速均 `<= 营收同比 + 15%` | 任一项超营收增速 `15%~30%` | 任一项超营收增速 `>= 30%` 且占比上升 | 仅 `GENERAL` |
+| `DEDUCTED_PROFIT_DIVERGENCE` | 扣非与归母背离 | 扣非占归母比例 `>= 0.75` | `[0.50, 0.75)` | `< 0.50` 或归母盈利但扣非亏损 | 全模板 |
+
+### 3. 利润流向桑基图与资产负债结构切片（Sankey & Balance Structure）
+
+- **桑基图拆解（`GENERAL` 模板）**：源头节点 `营业总收入` 分别流向 `营业成本`（`operating_cost`）、`毛利`；`毛利` 联合 `投资收益` / `其他净损益`（平衡营业利润差额 `= operating_profit - (revenue - operating_cost - operating_tax - 四费 - investment_income)`）流向 `税金及附加`、`销售费用`、`管理费用`、`研发费用`、`财务费用`（仅正支出计成本流，负财务费用计利息净收益入池）、`所得税费用`，最终汇入 `归母净利润` 与 `少数股东损益`。
+- **桑基图拆解（金融模板 `BANK` / `SECURITIES` / `INSURANCE`）**：源头按 `利息净收入` + `手续费及佣金净收入` + `其他非息收入` 汇入 `营业收入`，依次流向 `业务及管理费`、`信用减值损失`、`税金及其他支出`、`所得税费用`，最终汇入 `归母净利润` 与 `少数股东损益`。
+- **资产负债构成双环切片口径**：
+  - **`GENERAL` 资产 6 切片**（均相对 `total_assets` 计算占比）：`货币资金`（`cash_and_equivalents`）、`应收账款`（`accounts_receivable`）、`存货`（`inventory`）、`固定资产与在建`（`fixed_assets + cip`）、`商誉与无形`（`goodwill + intangible_assets`）、`其他资产`（总资产减去前 5 项的闭合差额，防负夹紧 `>= 0`）。
+  - **`GENERAL` 负债与权益 5 切片**：`归母权益`（`parent_equity`）、`少数股东权益`（`total_equity - parent_equity`）、`短期有息负债`（`short_term_debt`）、`长期有息负债`（`interest_bearing_debt - short_term_debt`）、`经营性无息负债`（`total_liabilities - interest_bearing_debt`，即应付/预收/合同负债等无息经营占款）。
+  - **`BANK` 模板切片**：资产侧拆为 `贷款及垫款` / `金融投资` / `现金及存放央行` / `其他资产`；负债权益侧拆为 `吸收存款` / `同业及发行债券` / `股东权益` / `其他负债`。
+
+---
+
+## 五、 口径版本重算（`formula_version`）
+
+当前初始 `FORMULA_VERSION = 1`。升级公式、排雷阈值或扩展指标时递增版本号，后台仅扫描 `formula_version < CURRENT` 的标的本地重算 `market.financial_metrics`，全过程**零外网 HTTP 请求**。

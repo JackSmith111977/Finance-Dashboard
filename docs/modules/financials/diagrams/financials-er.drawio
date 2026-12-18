@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="drawio" version="26.0.0">
+  <diagram name="财报分析与经营分红 ER 图" id="financials-er-diagram">
+    <mxGraphModel dx="1600" dy="1120" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1120" math="0" shadow="0" adaptiveColors="auto">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="&lt;b&gt;MeowFin — 财报分析与经营分红数据模型（ER 图）&lt;/b&gt;" style="text;html=1;align=left;verticalAlign=middle;fontSize=20;fontColor=#0f172a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="28" y="14" width="760" height="36" as="geometry" />
+        </mxCell>
+
+        <mxCell id="subtitle" value="1 期 1 行核心锚点 ｜ Canonical 字典隔离多源 ｜ formula_version 可追溯重算 ｜ Crow&amp;apos;s Foot 基数" style="text;html=1;align=right;verticalAlign=middle;fontSize=12;fontColor=#64748b;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="800" y="18" width="772" height="28" as="geometry" />
+        </mxCell>
+
+        <mxCell id="schema_market" value="&lt;b style=&quot;font-size:13px;&quot;&gt;market Schema — 客观金融数据域（可重建、零网络重算）&lt;/b&gt;" style="swimlane;startSize=32;rounded=1;arcSize=5;fillColor=#f8fafc;strokeColor=#0284c7;strokeWidth=1.5;swimlaneFillColor=#f8fafc;fontColor=#0c4a6e;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="1">
+          <mxGeometry x="28" y="62" width="1544" height="1004" as="geometry" />
+        </mxCell>
+
+        <mxCell id="tbl_sync_states" value="&lt;b style=&quot;font-size:12px;&quot;&gt;market.sync_states&lt;/b&gt;（已有 · 水位扩展）" style="swimlane;startSize=30;rounded=1;arcSize=6;fillColor=#e2e8f0;strokeColor=#64748b;strokeWidth=1.2;swimlaneFillColor=#ffffff;fontColor=#334155;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="schema_market">
+          <mxGeometry x="24" y="46" width="340" height="228" as="geometry" />
+        </mxCell>
+        <mxCell id="tbl_sync_states_cols" value="&lt;div style=&quot;font-size:11px;line-height:1.52;color:#1e293b;&quot;&gt;&lt;b&gt;PK&lt;/b&gt; target_key &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(64) (asset_id)&lt;/span&gt;&lt;br&gt;&lt;b&gt;PK&lt;/b&gt; data_type &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(32)&lt;/span&gt;&lt;br&gt;provider &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(32) NOT NULL&lt;/span&gt;&lt;br&gt;watermark_date &lt;span style=&quot;color:#64748b;&quot;&gt;DATE&lt;/span&gt;&lt;br&gt;status &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(16) NOT NULL&lt;/span&gt;&lt;br&gt;retry_count &lt;span style=&quot;color:#64748b;&quot;&gt;INTEGER = 0&lt;/span&gt;&lt;hr style=&quot;border:none;border-top:1px dashed #cbd5e1;margin:5px 0;&quot;&gt;&lt;span style=&quot;font-size:10px;color:#0369a1;&quot;&gt;&lt;b&gt;v0.2.x CHECK 新增枚举：&lt;/b&gt;&lt;br&gt;FINANCIAL_STATEMENT · REVENUE_BREAKDOWN · DIVIDEND&lt;/span&gt;&lt;/div&gt;" style="text;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingRight=8;spacingTop=6;whiteSpace=wrap;fontFamily=Microsoft YaHei;" vertex="1" parent="tbl_sync_states">
+          <mxGeometry y="30" width="340" height="198" as="geometry" />
+        </mxCell>
+
+        <mxCell id="tbl_assets" value="&lt;b style=&quot;font-size:12px;&quot;&gt;market.assets&lt;/b&gt;（已有 · 全站核心锚点）" style="swimlane;startSize=30;rounded=1;arcSize=6;fillColor=#e2e8f0;strokeColor=#475569;strokeWidth=1.5;swimlaneFillColor=#ffffff;fontColor=#1e293b;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="schema_market">
+          <mxGeometry x="544" y="46" width="456" height="228" as="geometry" />
+        </mxCell>
+        <mxCell id="tbl_assets_cols" value="&lt;div style=&quot;font-size:11px;line-height:1.52;color:#1e293b;&quot;&gt;&lt;b&gt;PK&lt;/b&gt; asset_id &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(32) (&amp;lt;SYMBOL&amp;gt;.&amp;lt;EXCHANGE&amp;gt;)&lt;/span&gt;&lt;br&gt;&lt;b&gt;UK&lt;/b&gt; market &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(16) (CN|HK|US|GLOBAL)&lt;/span&gt;&lt;br&gt;&lt;b&gt;UK&lt;/b&gt; asset_type &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(16) (STOCK|ETF|INDEX)&lt;/span&gt;&lt;br&gt;&lt;b&gt;UK&lt;/b&gt; symbol &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(32)&lt;/span&gt;&lt;br&gt;name &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(128) NOT NULL&lt;/span&gt;&lt;br&gt;report_template &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(16) (同步财报后自动回写)&lt;/span&gt;&lt;br&gt;industry_code / industry_name &lt;span style=&quot;color:#64748b;&quot;&gt;(同业对比锚点)&lt;/span&gt;&lt;br&gt;currency &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(8) = &amp;apos;CNY&amp;apos;&lt;/span&gt;&lt;hr style=&quot;border:none;border-top:1px solid #e2e8f0;margin:5px 0;&quot;&gt;&lt;span style=&quot;font-size:10px;color:#475569;&quot;&gt;UK: (market, asset_type, symbol) · 模板: GENERAL|BANK|SECURITIES|INSURANCE&lt;/span&gt;&lt;/div&gt;" style="text;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingRight=8;spacingTop=6;whiteSpace=wrap;fontFamily=Microsoft YaHei;" vertex="1" parent="tbl_assets">
+          <mxGeometry y="30" width="456" height="198" as="geometry" />
+        </mxCell>
+
+        <mxCell id="tbl_daily_quotes" value="&lt;b style=&quot;font-size:12px;&quot;&gt;market.daily_quotes&lt;/b&gt;（已有 · 日线与估值）" style="swimlane;startSize=30;rounded=1;arcSize=6;fillColor=#e2e8f0;strokeColor=#64748b;strokeWidth=1.2;swimlaneFillColor=#ffffff;fontColor=#334155;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="schema_market">
+          <mxGeometry x="1180" y="46" width="340" height="228" as="geometry" />
+        </mxCell>
+        <mxCell id="tbl_daily_quotes_cols" value="&lt;div style=&quot;font-size:11px;line-height:1.52;color:#1e293b;&quot;&gt;&lt;b&gt;PK,FK&lt;/b&gt; asset_id &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(32)&lt;/span&gt;&lt;br&gt;&lt;b&gt;PK&lt;/b&gt; trade_date &lt;span style=&quot;color:#64748b;&quot;&gt;DATE&lt;/span&gt;&lt;br&gt;close &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(20,4) NOT NULL&lt;/span&gt;&lt;br&gt;adj_factor &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(20,8) = 1&lt;/span&gt;&lt;br&gt;pe_ttm / pb &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(16,4)&lt;/span&gt;&lt;br&gt;dividend_yield &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(10,6) (TTM 股息率)&lt;/span&gt;&lt;br&gt;total_market_cap &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(24,4)&lt;/span&gt;&lt;hr style=&quot;border:none;border-top:1px dashed #cbd5e1;margin:5px 0;&quot;&gt;&lt;span style=&quot;font-size:10px;color:#047857;&quot;&gt;v0.2.1 由 dividends 近 365 天除权派现反哺回填&lt;/span&gt;&lt;/div&gt;" style="text;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingRight=8;spacingTop=6;whiteSpace=wrap;fontFamily=Microsoft YaHei;" vertex="1" parent="tbl_daily_quotes">
+          <mxGeometry y="30" width="340" height="198" as="geometry" />
+        </mxCell>
+
+        <mxCell id="tbl_revenue_breakdowns" value="&lt;b style=&quot;font-size:12px;&quot;&gt;market.revenue_breakdowns&lt;/b&gt;（v0.2.1 · 主营构成）" style="swimlane;startSize=30;rounded=1;arcSize=6;fillColor=#d1fae5;strokeColor=#059669;strokeWidth=1.4;dashed=1;dashPattern=6 4;swimlaneFillColor=#ffffff;fontColor=#065f46;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="schema_market">
+          <mxGeometry x="24" y="342" width="314" height="332" as="geometry" />
+        </mxCell>
+        <mxCell id="tbl_revenue_breakdowns_cols" value="&lt;div style=&quot;font-size:10.5px;line-height:1.48;color:#1e293b;&quot;&gt;&lt;b&gt;PK&lt;/b&gt; id &lt;span style=&quot;color:#64748b;&quot;&gt;BIGSERIAL&lt;/span&gt;&lt;br&gt;&lt;b&gt;FK,UK&lt;/b&gt; asset_id &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(32) NOT NULL&lt;/span&gt;&lt;br&gt;&lt;b&gt;UK&lt;/b&gt; report_date &lt;span style=&quot;color:#64748b;&quot;&gt;DATE NOT NULL&lt;/span&gt;&lt;br&gt;&lt;b&gt;UK&lt;/b&gt; category_type &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(16) (PRODUCT|INDUSTRY|REGION)&lt;/span&gt;&lt;br&gt;&lt;b&gt;UK&lt;/b&gt; item_name &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(128) NOT NULL&lt;/span&gt;&lt;br&gt;revenue &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(20,4)&lt;/span&gt;&lt;br&gt;cost &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(20,4)&lt;/span&gt;&lt;br&gt;revenue_ratio &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(10,6) (小数比例)&lt;/span&gt;&lt;br&gt;gross_margin &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(10,6) (小数比例)&lt;/span&gt;&lt;br&gt;currency &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(8) = &amp;apos;CNY&amp;apos;&lt;/span&gt;&lt;br&gt;updated_at &lt;span style=&quot;color:#64748b;&quot;&gt;TIMESTAMPTZ&lt;/span&gt;&lt;hr style=&quot;border:none;border-top:1px solid #e2e8f0;margin:5px 0;&quot;&gt;&lt;span style=&quot;font-size:10px;color:#475569;&quot;&gt;UQ: (asset_id, report_date, category_type, item_name)&lt;br&gt;IDX: (asset_id, report_date DESC, category_type)&lt;/span&gt;&lt;/div&gt;" style="text;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingRight=8;spacingTop=6;whiteSpace=wrap;fontFamily=Microsoft YaHei;" vertex="1" parent="tbl_revenue_breakdowns">
+          <mxGeometry y="30" width="314" height="302" as="geometry" />
+        </mxCell>
+
+        <mxCell id="tbl_financial_statements" value="&lt;b style=&quot;font-size:12px;&quot;&gt;market.financial_statements&lt;/b&gt;（v0.2.0 · 事实底表）" style="swimlane;startSize=30;rounded=1;arcSize=5;fillColor=#dbeafe;strokeColor=#2563eb;strokeWidth=1.6;swimlaneFillColor=#ffffff;fontColor=#1e3a8a;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="schema_market">
+          <mxGeometry x="366" y="342" width="370" height="534" as="geometry" />
+        </mxCell>
+        <mxCell id="tbl_financial_statements_cols" value="&lt;div style=&quot;font-size:10.5px;line-height:1.45;color:#1e293b;&quot;&gt;&lt;b&gt;PK,FK&lt;/b&gt; asset_id &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(32)&lt;/span&gt;&lt;br&gt;&lt;b&gt;PK&lt;/b&gt; report_date &lt;span style=&quot;color:#64748b;&quot;&gt;DATE (报告期截止日)&lt;/span&gt;&lt;br&gt;announce_date &lt;span style=&quot;color:#64748b;&quot;&gt;DATE (PIT 实际披露日)&lt;/span&gt;&lt;br&gt;report_type &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(16) (Q1|H1|Q3|FY)&lt;/span&gt;&lt;br&gt;report_template &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(16) = &amp;apos;GENERAL&amp;apos;&lt;/span&gt;&lt;br&gt;currency &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(8) = &amp;apos;CNY&amp;apos;&lt;/span&gt;&lt;br&gt;is_audited &lt;span style=&quot;color:#64748b;&quot;&gt;BOOLEAN&lt;/span&gt;&lt;br&gt;is_restated &lt;span style=&quot;color:#64748b;&quot;&gt;BOOLEAN = FALSE&lt;/span&gt;&lt;hr style=&quot;border:none;border-top:1px dashed #cbd5e1;margin:4px 0;&quot;&gt;&lt;i style=&quot;color:#1d4ed8;&quot;&gt;全行业通用强类型锚点（NUMERIC(20,4)，单位：元）&lt;/i&gt;&lt;br&gt;total_assets &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(20,4) (资产总计)&lt;/span&gt;&lt;br&gt;total_liabilities &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(20,4) (负债合计)&lt;/span&gt;&lt;br&gt;parent_equity &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(20,4) (归母股东权益)&lt;/span&gt;&lt;br&gt;revenue &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(20,4) (营业总收入 · 累计)&lt;/span&gt;&lt;br&gt;parent_net_profit &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(20,4) (归母净利润 · 累计)&lt;/span&gt;&lt;br&gt;deducted_net_profit &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(20,4) (扣非归母净利 · 累计)&lt;/span&gt;&lt;br&gt;operating_cash_flow &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(20,4) (经营现金流 · 累计)&lt;/span&gt;&lt;br&gt;capex &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(20,4) (&amp;gt;=0 资本开支 · 累计)&lt;/span&gt;&lt;hr style=&quot;border:none;border-top:1px dashed #cbd5e1;margin:4px 0;&quot;&gt;&lt;i style=&quot;color:#1d4ed8;&quot;&gt;Canonical 细目 &amp;amp; 多源追踪（JSONB）&lt;/i&gt;&lt;br&gt;balance_sheet_items &lt;span style=&quot;color:#64748b;&quot;&gt;JSONB (标准 Key 细目)&lt;/span&gt;&lt;br&gt;income_statement_items &lt;span style=&quot;color:#64748b;&quot;&gt;JSONB (标准 Key 细目)&lt;/span&gt;&lt;br&gt;cash_flow_items &lt;span style=&quot;color:#64748b;&quot;&gt;JSONB (标准 Key 细目)&lt;/span&gt;&lt;br&gt;source_meta &lt;span style=&quot;color:#64748b;&quot;&gt;JSONB (bs/is/cf 来源与披露补齐)&lt;/span&gt;&lt;br&gt;updated_at &lt;span style=&quot;color:#64748b;&quot;&gt;TIMESTAMPTZ&lt;/span&gt;&lt;hr style=&quot;border:none;border-top:1px solid #e2e8f0;margin:4px 0;&quot;&gt;&lt;span style=&quot;font-size:10px;color:#475569;&quot;&gt;IDX: (asset_id, report_date DESC) · IDX: (announce_date)&lt;br&gt;保护性分表 UPSERT，单行零冗余&lt;/span&gt;&lt;/div&gt;" style="text;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingRight=8;spacingTop=6;whiteSpace=wrap;fontFamily=Microsoft YaHei;" vertex="1" parent="tbl_financial_statements">
+          <mxGeometry y="30" width="370" height="504" as="geometry" />
+        </mxCell>
+
+        <mxCell id="tbl_financial_metrics" value="&lt;b style=&quot;font-size:12px;&quot;&gt;market.financial_metrics&lt;/b&gt;（v0.2.0 · 衍生与体检）" style="swimlane;startSize=30;rounded=1;arcSize=5;fillColor=#dbeafe;strokeColor=#2563eb;strokeWidth=1.6;swimlaneFillColor=#ffffff;fontColor=#1e3a8a;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="schema_market">
+          <mxGeometry x="824" y="342" width="364" height="638" as="geometry" />
+        </mxCell>
+        <mxCell id="tbl_financial_metrics_cols" value="&lt;div style=&quot;font-size:10.5px;line-height:1.42;color:#1e293b;&quot;&gt;&lt;b&gt;PK,FK&lt;/b&gt; asset_id &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(32)&lt;/span&gt;&lt;br&gt;&lt;b&gt;PK&lt;/b&gt; period_scope &lt;span style=&quot;color:#64748b;&quot;&gt;(FY|SINGLE_Q|TTM|CUMULATIVE)&lt;/span&gt;&lt;br&gt;&lt;b&gt;PK&lt;/b&gt; report_date &lt;span style=&quot;color:#64748b;&quot;&gt;DATE&lt;/span&gt;&lt;br&gt;announce_date &lt;span style=&quot;color:#64748b;&quot;&gt;DATE (最晚披露日)&lt;/span&gt;&lt;br&gt;report_template &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(16) = &amp;apos;GENERAL&amp;apos;&lt;/span&gt;&lt;br&gt;formula_version &lt;span style=&quot;color:#64748b;&quot;&gt;INTEGER = 1 (口径版本)&lt;/span&gt;&lt;hr style=&quot;border:none;border-top:1px dashed #cbd5e1;margin:4px 0;&quot;&gt;&lt;i style=&quot;color:#1d4ed8;&quot;&gt;规模、成长、杜邦与偿债（强类型过滤列）&lt;/i&gt;&lt;br&gt;revenue &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(20,4)&lt;/span&gt;&lt;br&gt;parent_net_profit &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(20,4)&lt;/span&gt;&lt;br&gt;deducted_net_profit &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(20,4)&lt;/span&gt;&lt;br&gt;operating_cash_flow &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(20,4)&lt;/span&gt;&lt;br&gt;free_cash_flow &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(20,4) (OCF - capex)&lt;/span&gt;&lt;br&gt;revenue_yoy &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(10,6) (小数比例)&lt;/span&gt;&lt;br&gt;parent_net_profit_yoy &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(10,6) (小数比例)&lt;/span&gt;&lt;br&gt;gross_margin &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(10,6) (金融股 NULL)&lt;/span&gt;&lt;br&gt;net_margin &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(10,6)&lt;/span&gt;&lt;br&gt;roe &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(10,6)&lt;/span&gt;&lt;br&gt;roic &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(10,6)&lt;/span&gt;&lt;br&gt;asset_turnover &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(12,6) (倍数)&lt;/span&gt;&lt;br&gt;equity_multiplier &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(12,6) (倍数)&lt;/span&gt;&lt;br&gt;debt_to_asset &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(10,6)&lt;/span&gt;&lt;br&gt;ocf_to_net_profit &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(10,6) (净现比)&lt;/span&gt;&lt;br&gt;goodwill_to_equity &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(10,6) (商誉占比)&lt;/span&gt;&lt;br&gt;current_ratio &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(12,6) (流动比率 · 倍数)&lt;/span&gt;&lt;hr style=&quot;border:none;border-top:1px dashed #cbd5e1;margin:4px 0;&quot;&gt;&lt;i style=&quot;color:#1d4ed8;&quot;&gt;30 秒体检 &amp;amp; 扩展（JSONB）&lt;/i&gt;&lt;br&gt;health_score &lt;span style=&quot;color:#64748b;&quot;&gt;SMALLINT (0..100)&lt;/span&gt;&lt;br&gt;health_grade &lt;span style=&quot;color:#64748b;&quot;&gt;(STRONG|NEUTRAL|CAUTION|RISK)&lt;/span&gt;&lt;br&gt;risk_flags &lt;span style=&quot;color:#64748b;&quot;&gt;JSONB (排雷红绿灯数组)&lt;/span&gt;&lt;br&gt;extra_metrics &lt;span style=&quot;color:#64748b;&quot;&gt;JSONB (周转天数/QoQ/金融模板)&lt;/span&gt;&lt;br&gt;updated_at &lt;span style=&quot;color:#64748b;&quot;&gt;TIMESTAMPTZ&lt;/span&gt;&lt;hr style=&quot;border:none;border-top:1px solid #e2e8f0;margin:4px 0;&quot;&gt;&lt;span style=&quot;font-size:10px;color:#475569;&quot;&gt;IDX: (asset_id, period_scope, report_date DESC)&lt;br&gt;IDX: (period_scope, report_date DESC) 同业横截面&lt;/span&gt;&lt;/div&gt;" style="text;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingRight=8;spacingTop=6;whiteSpace=wrap;fontFamily=Microsoft YaHei;" vertex="1" parent="tbl_financial_metrics">
+          <mxGeometry y="30" width="364" height="608" as="geometry" />
+        </mxCell>
+
+        <mxCell id="tbl_dividends" value="&lt;b style=&quot;font-size:12px;&quot;&gt;market.dividends&lt;/b&gt;（v0.2.1 · 分红送配）" style="swimlane;startSize=30;rounded=1;arcSize=6;fillColor=#d1fae5;strokeColor=#059669;strokeWidth=1.4;dashed=1;dashPattern=6 4;swimlaneFillColor=#ffffff;fontColor=#065f46;fontFamily=Microsoft YaHei;html=1;" vertex="1" parent="schema_market">
+          <mxGeometry x="1216" y="342" width="304" height="414" as="geometry" />
+        </mxCell>
+        <mxCell id="tbl_dividends_cols" value="&lt;div style=&quot;font-size:10.5px;line-height:1.48;color:#1e293b;&quot;&gt;&lt;b&gt;PK&lt;/b&gt; id &lt;span style=&quot;color:#64748b;&quot;&gt;BIGSERIAL&lt;/span&gt;&lt;br&gt;&lt;b&gt;FK,UK&lt;/b&gt; asset_id &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(32) NOT NULL&lt;/span&gt;&lt;br&gt;&lt;b&gt;UK&lt;/b&gt; report_date &lt;span style=&quot;color:#64748b;&quot;&gt;DATE (归属报告期, ETF 可空)&lt;/span&gt;&lt;br&gt;&lt;b&gt;UK&lt;/b&gt; ex_dividend_date &lt;span style=&quot;color:#64748b;&quot;&gt;DATE (除权除息日)&lt;/span&gt;&lt;br&gt;&lt;b&gt;UK&lt;/b&gt; event_type &lt;span style=&quot;color:#64748b;&quot;&gt;(CASH|BONUS|MIXED|ETF_CASH)&lt;/span&gt;&lt;br&gt;announce_date &lt;span style=&quot;color:#64748b;&quot;&gt;DATE (方案公告日)&lt;/span&gt;&lt;br&gt;record_date &lt;span style=&quot;color:#64748b;&quot;&gt;DATE (股权登记日)&lt;/span&gt;&lt;br&gt;pay_date &lt;span style=&quot;color:#64748b;&quot;&gt;DATE (现金派息日)&lt;/span&gt;&lt;br&gt;cash_dividend_per_share &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(16,6) (元/股)&lt;/span&gt;&lt;br&gt;bonus_share_per_10 &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(12,4)&lt;/span&gt;&lt;br&gt;transfer_share_per_10 &lt;span style=&quot;color:#64748b;&quot;&gt;NUMERIC(12,4)&lt;/span&gt;&lt;br&gt;plan_desc &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(255)&lt;/span&gt;&lt;br&gt;provider / currency &lt;span style=&quot;color:#64748b;&quot;&gt;VARCHAR(32) / VARCHAR(8)&lt;/span&gt;&lt;br&gt;updated_at &lt;span style=&quot;color:#64748b;&quot;&gt;TIMESTAMPTZ&lt;/span&gt;&lt;hr style=&quot;border:none;border-top:1px solid #e2e8f0;margin:5px 0;&quot;&gt;&lt;span style=&quot;font-size:10px;color:#475569;&quot;&gt;UQ NULLS NOT DISTINCT:&lt;br&gt;(asset_id, ex_dividend_date, report_date, event_type)&lt;br&gt;IDX: (asset_id, ex_dividend_date DESC)&lt;/span&gt;&lt;/div&gt;" style="text;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingRight=8;spacingTop=6;whiteSpace=wrap;fontFamily=Microsoft YaHei;" vertex="1" parent="tbl_dividends">
+          <mxGeometry y="30" width="304" height="384" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_assets_sync" value="逻辑关联&lt;br&gt;target_key" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#64748b;dashed=1;startArrow=ERmandOne;startSize=12;endArrow=ERzeroToMany;endSize=12;fontSize=10;fontColor=#475569;labelBackgroundColor=#f8fafc;fontFamily=Microsoft YaHei;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="schema_market" source="tbl_assets" target="tbl_sync_states">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_assets_quotes" value="1:N&lt;br&gt;CASCADE" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#475569;startArrow=ERmandOne;startSize=12;endArrow=ERzeroToMany;endSize=12;fontSize=10;fontColor=#334155;labelBackgroundColor=#f8fafc;fontFamily=Microsoft YaHei;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="schema_market" source="tbl_assets" target="tbl_daily_quotes">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_assets_rev" value="1:N CASCADE" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.4;strokeColor=#059669;startArrow=ERmandOne;startSize=12;endArrow=ERzeroToMany;endSize=12;fontSize=10;fontColor=#047857;labelBackgroundColor=#f8fafc;fontFamily=Microsoft YaHei;exitX=0.15;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="schema_market" source="tbl_assets" target="tbl_revenue_breakdowns">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="612" y="294" />
+              <mxPoint x="181" y="294" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="e_assets_fs" value="1:N CASCADE" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.6;strokeColor=#2563eb;startArrow=ERmandOne;startSize=12;endArrow=ERzeroToMany;endSize=12;fontSize=10;fontColor=#1d4ed8;labelBackgroundColor=#f8fafc;fontFamily=Microsoft YaHei;exitX=0.38;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="schema_market" source="tbl_assets" target="tbl_financial_statements">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="717" y="318" />
+              <mxPoint x="551" y="318" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="e_assets_fm" value="1:N CASCADE" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.6;strokeColor=#2563eb;startArrow=ERmandOne;startSize=12;endArrow=ERzeroToMany;endSize=12;fontSize=10;fontColor=#1d4ed8;labelBackgroundColor=#f8fafc;fontFamily=Microsoft YaHei;exitX=0.62;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="schema_market" source="tbl_assets" target="tbl_financial_metrics">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="827" y="318" />
+              <mxPoint x="1006" y="318" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="e_assets_div" value="1:N CASCADE" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.4;strokeColor=#059669;startArrow=ERmandOne;startSize=12;endArrow=ERzeroToMany;endSize=12;fontSize=10;fontColor=#047857;labelBackgroundColor=#f8fafc;fontFamily=Microsoft YaHei;exitX=0.85;exitY=1;exitDx=0;exitDy=0;entryX=0.25;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="schema_market" source="tbl_assets" target="tbl_dividends">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="932" y="294" />
+              <mxPoint x="1292" y="294" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="e_fs_fm_derive" value="本地重算&lt;br&gt;(4 口径)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#0284c7;dashed=1;startArrow=ERmandOne;startSize=12;endArrow=ERoneToMany;endSize=12;fontSize=10;fontColor=#0369a1;labelBackgroundColor=#f8fafc;fontFamily=Microsoft YaHei;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.418;entryDx=0;entryDy=0;" edge="1" parent="schema_market" source="tbl_financial_statements" target="tbl_financial_metrics">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_div_quotes_backfill" value="反哺 TTM 股息率" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=1.5;strokeColor=#059669;dashed=1;startArrow=ERzeroToMany;startSize=12;endArrow=ERzeroToMany;endSize=12;fontSize=10;fontColor=#047857;labelBackgroundColor=#f8fafc;fontFamily=Microsoft YaHei;exitX=0.72;exitY=0;exitDx=0;exitDy=0;entryX=0.75;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="schema_market" source="tbl_dividends" target="tbl_daily_quotes">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="legend" value="图例：PK 主键 ｜ FK 外键 ｜ UK/UQ 唯一约束 ｜ 实线 = 强制外键约束 (ON DELETE CASCADE) ｜ 虚线 = 逻辑关联 / 本地派生重算 / 股息率反哺 ｜ Crow&amp;apos;s Foot 端点 = 1 对 0..N / 1..N ｜ 蓝框 = v0.2.0；绿虚框 = v0.2.1" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;fontColor=#64748b;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="28" y="1076" width="1544" height="28" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

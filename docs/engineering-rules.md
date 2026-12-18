@@ -108,6 +108,10 @@
 - **第一性原理与精炼原则**：所有设计文档必须从第一性原理出发，**仅保留直接服务于开发与决策的必要信息**；优先采用表格、字段契约、接口签名等**高密度结构化表达**，语言简练克制，省略调研过程、来源追溯与冗余铺垫。
 - `docs/` 下全局文档统一使用**全小写 ASCII + `-` 连接**命名（如 `architecture.md`、`engineering-rules.md`、`ui-ux-design.md`）；业务模块文档按模块建目录存放于 `docs/modules/<module>/`（含 `README.md` 索引与按关注点拆分的子文档如 `data-model.md`、`calculations.md`、`data-sync.md`、`api-contract.md`、`ui-spec.md`）。
 - **架构图铁律**：项目内所有系统架构图、数据库 ER 图与模块流程图**统一采用 draw.io 绘制**（严禁使用 ASCII 绘图）；`.drawio` 可编辑源文件与导出高分 `.png`（建议 `--scale 2 --border 20 --embed-diagram`）按作用域分别存放在全局 `docs/diagrams/` 或模块 `docs/modules/<module>/diagrams/` 并直接嵌入 Markdown 文档。
+- **ER 图统一制图约定**（与 [watchlist-er.drawio](modules/watchlist/diagrams/watchlist-er.drawio) 保持全站一致）：
+  1. **纵向逐行字段排布**：`swimlane` 实体卡片内每个字段原则上**独占一行**（仅极少数强对称字段如 `created_at / updated_at` 可同行），统一采用 **`PK / FK / UK` 加粗键前缀 + 字段名 + 淡灰类型/约束** 纵向排布，底部以分隔线附唯一约束与索引摘要，严禁把多个字段横向拼成段落文本；
+  2. **标准关系与乌鸦脚基数**：外键与关联统一使用正交折线 + **Crow's Foot 乌鸦脚端点**（`ERmandOne` / `ERzeroToMany` / `ERoneToMany`），实线表强制外键并标注 `ON DELETE` 策略，虚线表逻辑关联或派生重算；禁止直接交付未排版的 Mermaid 默认样式；
+  3. **画布骨架与视觉语义**：统一顶栏 `MeowFin` 主副标题、`Microsoft YaHei` 字体、Schema 泳道大框与底部图例，按语义区分颜色（已有锚点灰蓝 `#e2e8f0/#64748b`、当期新建深蓝 `#dbeafe/#2563eb`、后续预留绿虚线 `#d1fae5/#059669`、个人域紫 `#ede9fe/#7c3aed`）；导出前须视觉验收无截断、无压字与跨表穿线。
 
 ---
 
