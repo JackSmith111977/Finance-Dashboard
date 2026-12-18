@@ -31,8 +31,8 @@
 ## 待办清单（后续推进）
 
 - [x] **买卖记录价格与日期约束（前后端统一未复权口径）**：已按**方案 1（软校验二次确认 + 极端偏离硬拦截 + 选日期未复权 `[low, high]` 参考区间与开/收/均价快捷填入）**完成前后端三层校验落地。
-- [x] **Slice 1 后端实现（`api/`）**：完成 8 表 SQLAlchemy 模型与 Alembic 迁移、`.jsonl` 结构化日志中间件、`AKShare 1.20.76` 多通道同步与域名熔断、`APScheduler` 调度器、`MetricRegistry` 引擎及 6 组 31 个 REST 端点（含 `v0.1.1`~`v0.1.3` 扩展）。
+- [x] **Slice 1 后端实现（`api/`）**：完成 8 表 SQLAlchemy 模型与 Alembic 迁移、`.jsonl` 结构化日志中间件、`AKShare 1.20.76` 多通道同步与域名熔断、`APScheduler` 调度器、`MetricRegistry` 引擎及 6 组 31 个 REST 端点（含 `v0.1.1`~`v0.1.4` 扩展）。
 - [x] **Slice 1 全栈联调与体验优化**：完成前端 TanStack Query 全量 REST 接入与 4 级分层缓存、Studio Minimal 加载动效与路由切换状态重置、`/data-ops` 任务与日志观测、全市场虚拟列表无限滚动检索、全市场涨平跌/两市成交额真实快照及除权安全昨收/涨跌幅推导回填。
-- [x] **Slice 1 验收与归档**：已完成 `v0.1.0` 归档及 `v0.1.1`、`v0.1.2`、`v0.1.3` 看盘专业化增强交付。
+- [x] **Slice 1 验收与归档**：已完成 `v0.1.0` 归档及 `v0.1.1`、`v0.1.2`、`v0.1.3`、`v0.1.4` 看盘专业化增强交付。
 - [ ] **Slice 2 财报分析模块**：落地 `financial_statements`、`financial_metrics`、单季/TTM 引擎与标的详情页「财报分析」Tab。
 - [ ] **全局设置与交易日历专题**：后续专题讨论并建表 `workspace.app_settings`（持久化外观偏好/大盘 5 槽位/表格列顺序）与 `market.trading_calendars`。

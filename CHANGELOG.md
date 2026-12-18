@@ -8,8 +8,15 @@
 
 ## [Unreleased]
 
+---
+
+## [0.1.4] - 2026-12-18
+
+> **MeowFin 品牌焕新与看盘体验收官（`v0.1.4`）**：正式启用 MeowFin 品牌标识与 README 视觉改版，落地 A 股 241 槽全交易日分时轴、个股详情盘中 30s 自动刷新、详情页自选快捷巡检切换条与个股日 K CYQ 筹码分布，并彻底修复 OHLC 盘面对齐、自选表 `SYNCING` 死循环、主副图左端错位与 Windows 启动产物污染。
+
 ### Added
 
+- **MeowFin 品牌视觉资产与 README 全新改版**：引入 [brand/](docs/assets/brand/) 自适应明暗 Lockup Logo、应用图标、动态 CI/版本徽章与真机界面画廊（[screenshots/](docs/assets/screenshots/)），全面重构 [README.md](README.md) 视觉导览。
 - **标的详情页自选快捷巡检切换条（跨路由分组持久化）**：
   - 新增 [asset-watchlist-switcher.tsx](web/src/features/watchlist/components/asset-detail/asset-watchlist-switcher.tsx) 挂载至 [asset-detail-header.tsx](web/src/features/watchlist/components/asset-detail-header.tsx) 顶部导航区，替代会压缩主图画布的冗余分屏；支持当前序号展示、`‹ 上一只 / 下一只 ›` 循环切换、下拉分组切换与快速选股，以及全局快捷键 `[` / `Alt+↑`（上一只）、`]` / `Alt+↓`（下一只）；
   - 在 [use-watchlist-demo-store.ts](web/src/features/watchlist/use-watchlist-demo-store.ts) 新增跨路由持久化状态 `detailSwitcherGroupId` 并与 [watchlist-workspace.tsx](web/src/features/watchlist/components/watchlist-workspace.tsx) 分组切换联动，避免动态路由跳转后回退默认分组。
