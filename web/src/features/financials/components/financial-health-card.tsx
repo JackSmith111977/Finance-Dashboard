@@ -1,20 +1,23 @@
 "use client";
 
-import type { EChartsCoreOption } from "echarts";
-import { AlertTriangle, CheckCircle2, ChevronDown, ShieldAlert, Sparkles } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, ShieldAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { EChartsCanvas } from "@/components/charts/echarts-canvas";
 import { TopLoadingBar } from "@/components/ui/loading-feedback";
 import type { FinancialMetricPointDTO, RiskFlagDTO } from "@/lib/api/client";
-import { useChartTheme } from "@/lib/charts/use-chart-theme";
 import { cn } from "@/lib/utils";
 
-import { formatReportPeriodLabel, getHealthGradeMeta } from "../format";
-import { buildHealthInsight } from "../insights";
-import { InsightBanner } from "./financial-ui-primitives";
+import { formatCnAmount, formatRatioPct, formatReportPeriodLabel, toFiniteNum } from "../format";
+import {
+  buildFactCheckSummary,
+  computeSeriesMedian,
+  extractExtraNum,
+  formatMedianDiff,
+} from "../insights";
+import { InsightBanner, ObjectiveKpiTile } from "./financial-ui-primitives";
 
 interface FinancialHealthCardProps {
+  items: FinancialMetricPointDTO[];
   point: FinancialMetricPointDTO | null;
   reportTemplate: string;
   isRefreshing?: boolean;
@@ -25,230 +28,256 @@ const FLAG_STYLE: Record<RiskFlagDTO["level"], { pill: string; iconClass: string
     DANGER: {
       pill: "border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/15",
       iconClass: "text-rose-500",
-      badge: "高风险",
+      badge: "触发告警",
     },
     WARN: {
       pill: "border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/15",
       iconClass: "text-amber-500",
-      badge: "留意",
+      badge: "区间偏离",
     },
     PASS: {
       pill: "border-emerald-500/30 bg-emerald-500/8 hover:bg-emerald-500/12",
       iconClass: "text-emerald-500",
-      badge: "通过",
+      badge: "常规区间",
     },
   };
 
+const DIMENSION_ANCHORS = [
+  { id: "fin-dim-profitability", label: "① 盈利与回报" },
+  { id: "fin-dim-growth", label: "② 成长动能" },
+  { id: "fin-dim-cashflow", label: "③ 现金与质量" },
+  { id: "fin-dim-balance", label: "④ 资产与偿债" },
+  { id: "fin-dim-efficiency", label: "⑤ 营运效率" },
+];
+
 /**
- * 30 秒财务体检带：Studio Minimal .surface-card 外壳、五维能力雷达、5 维分数条、排雷红绿灯与诊断结论。
+ * 顶部客观快照、会计事实勾稽核查条与五维快捷锚点导航（移除主观总分与评级裁决）。
  */
 export function FinancialHealthCard({
+  items,
   point,
   reportTemplate,
   isRefreshing = false,
 }: FinancialHealthCardProps) {
-  const chartTheme = useChartTheme();
   const [expandedCode, setExpandedCode] = useState<string | null>(null);
-
-  const dims = point?.health_dimensions;
+  const isFinancial = ["BANK", "SECURITIES", "INSURANCE"].includes(reportTemplate);
   const flags = point?.risk_flags ?? [];
-  const gradeMeta = getHealthGradeMeta(point?.health_grade);
-  const insight = useMemo(() => buildHealthInsight(point), [point]);
-
-  const radarOption = useMemo<EChartsCoreOption>(() => {
-    const vals = [
-      dims?.profitability ?? 0,
-      dims?.growth ?? 0,
-      dims?.cash_flow ?? 0,
-      dims?.solvency ?? 0,
-      dims?.quality ?? 0,
-    ];
-    const primaryColor = chartTheme.seriesColors[0] ?? gradeMeta.ringColor;
-
-    return {
-      backgroundColor: chartTheme.backgroundColor,
-      tooltip: {
-        trigger: "item",
-        backgroundColor: chartTheme.tooltipBackground,
-        borderColor: chartTheme.tooltipBorderColor,
-        textStyle: {
-          color: chartTheme.textPrimary,
-          fontFamily: chartTheme.fontFamily,
-          fontSize: 12,
-        },
-      },
-      radar: {
-        radius: "66%",
-        center: ["50%", "52%"],
-        splitNumber: 4,
-        axisName: {
-          color: chartTheme.textMuted,
-          fontFamily: chartTheme.fontFamily,
-          fontSize: 11,
-        },
-        splitLine: { lineStyle: { color: chartTheme.splitLineColor, type: "dashed" } },
-        splitArea: { areaStyle: { color: ["transparent"] } },
-        axisLine: { lineStyle: { color: chartTheme.splitLineColor } },
-        indicator: [
-          { name: "盈利能力", max: 100 },
-          { name: "成长动能", max: 100 },
-          { name: "现金含金", max: 100 },
-          { name: "偿债安全", max: 100 },
-          { name: "资产质量", max: 100 },
-        ],
-      },
-      series: [
-        {
-          type: "radar",
-          symbolSize: 5,
-          data: [
-            {
-              value: vals,
-              name: formatReportPeriodLabel(point?.report_date, point?.report_type),
-              areaStyle: { opacity: 0.22, color: primaryColor },
-              lineStyle: { width: 2, color: primaryColor },
-              itemStyle: { color: primaryColor },
-            },
-          ],
-        },
-      ],
-    };
-  }, [chartTheme, dims, gradeMeta.ringColor, point?.report_date, point?.report_type]);
-
   const activeFlag = flags.find((f) => f.code === expandedCode) ?? null;
-  const dimRows = [
-    { label: "盈利", score: dims?.profitability },
-    { label: "成长", score: dims?.growth },
-    { label: "现金", score: dims?.cash_flow },
-    { label: "偿债", score: dims?.solvency },
-    { label: "质量", score: dims?.quality },
-  ];
+  const factSummary = useMemo(() => buildFactCheckSummary(point), [point]);
+  const recent5 = useMemo(() => items.slice(-5), [items]);
+
+  const roeMed = useMemo(
+    () => computeSeriesMedian(recent5.map((p) => toFiniteNum(p.roe))),
+    [recent5],
+  );
+  const gmMed = useMemo(
+    () => computeSeriesMedian(recent5.map((p) => toFiniteNum(p.gross_margin))),
+    [recent5],
+  );
+  const ocfMed = useMemo(
+    () => computeSeriesMedian(recent5.map((p) => toFiniteNum(p.ocf_to_net_profit))),
+    [recent5],
+  );
+  const dtaMed = useMemo(
+    () => computeSeriesMedian(recent5.map((p) => toFiniteNum(p.debt_to_asset))),
+    [recent5],
+  );
+
+  const netCash = extractExtraNum(point, "net_cash");
+  const roa = extractExtraNum(point, "roa");
+  const pnm = extractExtraNum(point, "parent_net_margin");
+  const cti = extractExtraNum(point, "cost_to_income_ratio");
+
+  const scrollToDim = (id: string) => {
+    const el = document.getElementById(id);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   return (
     <section className="surface-card relative p-[var(--card-padding)]">
       <TopLoadingBar active={isRefreshing} />
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-[var(--accent)]" />
+        <div className="flex flex-wrap items-baseline gap-2">
           <h3 className="text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
-            30 秒财务体检与排雷
+            财务客观速览与勾稽核查
           </h3>
           <span className="font-mono-code text-xs text-[var(--text-muted)]">
-            {formatReportPeriodLabel(point?.report_date, point?.report_type)}
-            {reportTemplate === "BANK" ? " · 银行模板" : ""}
+            {formatReportPeriodLabel(point?.report_date, point?.report_type)} · v
+            {point?.formula_version ?? 2}
           </span>
         </div>
-        <div className="flex items-center gap-2.5">
-          <span
-            className={cn(
-              "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium",
-              gradeMeta.badgeClass,
-            )}
-          >
-            {gradeMeta.label}
-          </span>
-          <span className="num-tabular text-[28px] leading-[1.05] font-medium tracking-[-0.02em] text-[var(--text-primary)]">
-            {point?.health_score ?? "—"}
-            <span className="ml-0.5 text-xs font-normal text-[var(--text-muted)]">/ 100</span>
-          </span>
+
+        {/* 五维锚点快捷导航 */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {DIMENSION_ANCHORS.map((anchor) => (
+            <button
+              key={anchor.id}
+              type="button"
+              onClick={() => scrollToDim(anchor.id)}
+              className="rounded-full border border-[var(--hairline)] bg-[var(--surface-muted)]/60 px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+            >
+              {anchor.label}
+            </button>
+          ))}
         </div>
       </div>
 
-      <div className="grid gap-[var(--grid-gap)] lg:grid-cols-12">
-        {/* 左侧：五维能力雷达 + 分项分栏 */}
-        <div className="flex flex-col justify-between gap-2 rounded-[var(--radius-card)] border border-[var(--hairline)] bg-[var(--surface-muted)]/35 p-3 lg:col-span-5">
-          <div className="h-52 w-full">
-            <EChartsCanvas option={radarOption} />
-          </div>
-          <div className="grid grid-cols-5 gap-1.5 border-t border-dashed border-[var(--hairline)] pt-2 text-center">
-            {dimRows.map((d) => (
-              <div key={d.label}>
-                <div className="text-[10px] text-[var(--text-muted)]">{d.label}</div>
-                <div className="num-tabular text-xs font-semibold text-[var(--text-primary)]">
-                  {d.score ?? "—"}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+      {/* 6 格核心客观快照（无主观总分，仅做自身历史纵向参照） */}
+      <div className="mb-4 grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+        <ObjectiveKpiTile
+          label="营业总收入"
+          value={formatCnAmount(point?.revenue, 1)}
+          sub={
+            point?.revenue_yoy
+              ? `同比 ${formatRatioPct(point.revenue_yoy, { signed: true, decimals: 1 })}`
+              : "基准期缺失"
+          }
+        />
+        <ObjectiveKpiTile
+          label="归母净利润"
+          value={formatCnAmount(point?.parent_net_profit, 1)}
+          sub={
+            point?.parent_net_profit_yoy
+              ? `同比 ${formatRatioPct(point.parent_net_profit_yoy, { signed: true, decimals: 1 })}`
+              : "基准期缺失"
+          }
+        />
+        <ObjectiveKpiTile
+          label="归母 ROE"
+          metricKey="roe"
+          value={formatRatioPct(point?.roe)}
+          sub={
+            formatMedianDiff(toFiniteNum(point?.roe), roeMed, "pct") ??
+            (roa !== null ? `ROA ${formatRatioPct(roa)}` : null)
+          }
+        />
+        {isFinancial ? (
+          <ObjectiveKpiTile
+            label="归母净利率"
+            metricKey="parent_net_margin"
+            value={pnm !== null ? formatRatioPct(pnm) : "—"}
+            sub={
+              reportTemplate === "BANK" && cti !== null
+                ? `成本收入比 ${formatRatioPct(cti, { decimals: 1 })}`
+                : roa !== null
+                  ? `ROA ${formatRatioPct(roa)}`
+                  : null
+            }
+          />
+        ) : (
+          <ObjectiveKpiTile
+            label="毛利率"
+            value={formatRatioPct(point?.gross_margin)}
+            sub={
+              formatMedianDiff(toFiniteNum(point?.gross_margin), gmMed, "pct") ??
+              (pnm !== null ? `归母净利率 ${formatRatioPct(pnm, { decimals: 1 })}` : null)
+            }
+          />
+        )}
+        {isFinancial ? (
+          <ObjectiveKpiTile
+            label="ROA"
+            metricKey="roa"
+            value={roa !== null ? formatRatioPct(roa) : "—"}
+            sub={
+              point?.equity_multiplier
+                ? `权益乘数 ${toFiniteNum(point.equity_multiplier)?.toFixed(2) ?? "—"}x`
+                : null
+            }
+          />
+        ) : (
+          <ObjectiveKpiTile
+            label="净现比"
+            metricKey="ocf_ratio"
+            value={
+              toFiniteNum(point?.ocf_to_net_profit) !== null
+                ? `${toFiniteNum(point?.ocf_to_net_profit)?.toFixed(2)}x`
+                : "—"
+            }
+            sub={
+              formatMedianDiff(toFiniteNum(point?.ocf_to_net_profit), ocfMed, "x") ??
+              (point?.free_cash_flow ? `FCF ${formatCnAmount(point.free_cash_flow, 1)}` : null)
+            }
+          />
+        )}
+        <ObjectiveKpiTile
+          label="资产负债率"
+          value={formatRatioPct(point?.debt_to_asset, { decimals: 1 })}
+          sub={
+            !isFinancial && netCash !== null
+              ? netCash >= 0
+                ? `净现金 ${formatCnAmount(netCash, 1)}`
+                : `净有息债 ${formatCnAmount(Math.abs(netCash), 1)}`
+              : formatMedianDiff(toFiniteNum(point?.debt_to_asset), dtaMed, "pct")
+          }
+        />
+      </div>
 
-        {/* 右侧：6 枚排雷红绿灯胶囊 + 详情抽屉 */}
-        <div className="flex flex-col justify-between gap-3 lg:col-span-7">
-          {flags.length === 0 ? (
-            <div className="flex h-full items-center justify-center rounded-[var(--radius-card)] border border-dashed border-[var(--hairline)] p-6 text-xs text-[var(--text-muted)]">
-              暂无可评估的排雷规则结果
-            </div>
-          ) : (
-            <div className="grid gap-2 sm:grid-cols-2">
-              {flags.map((flag) => {
-                const st = FLAG_STYLE[flag.level];
-                const isExpanded = expandedCode === flag.code;
-                return (
-                  <button
-                    key={flag.code}
-                    type="button"
-                    onClick={() => setExpandedCode(isExpanded ? null : flag.code)}
-                    style={{ transitionDuration: "var(--duration-fast)" }}
-                    className={cn(
-                      "flex flex-col gap-1.5 rounded-[var(--radius-card)] border px-3 py-2.5 text-left transition-colors",
-                      st.pill,
-                      isExpanded && "ring-1 ring-[var(--accent)]",
+      {/* 会计事实勾稽核查摘要与明细胶囊 */}
+      <InsightBanner insight={factSummary} className="mb-3" />
+
+      {flags.length > 0 ? (
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {flags.map((flag) => {
+            const st = FLAG_STYLE[flag.level];
+            const isExpanded = expandedCode === flag.code;
+            return (
+              <button
+                key={flag.code}
+                type="button"
+                onClick={() => setExpandedCode(isExpanded ? null : flag.code)}
+                className={cn(
+                  "flex flex-col gap-1 rounded-[var(--radius-s)] border px-3 py-2 text-left text-xs transition-colors",
+                  st.pill,
+                  isExpanded && "ring-1 ring-[var(--accent)]",
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                    {flag.level === "DANGER" ? (
+                      <ShieldAlert className={cn("h-3.5 w-3.5 shrink-0", st.iconClass)} />
+                    ) : flag.level === "WARN" ? (
+                      <AlertTriangle className={cn("h-3.5 w-3.5 shrink-0", st.iconClass)} />
+                    ) : (
+                      <CheckCircle2 className={cn("h-3.5 w-3.5 shrink-0", st.iconClass)} />
                     )}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-1.5 text-[13px] font-medium text-[var(--text-primary)]">
-                        {flag.level === "DANGER" ? (
-                          <ShieldAlert className={cn("h-3.5 w-3.5 shrink-0", st.iconClass)} />
-                        ) : flag.level === "WARN" ? (
-                          <AlertTriangle className={cn("h-3.5 w-3.5 shrink-0", st.iconClass)} />
-                        ) : (
-                          <CheckCircle2 className={cn("h-3.5 w-3.5 shrink-0", st.iconClass)} />
-                        )}
-                        {flag.title}
-                      </span>
-                      <ChevronDown
-                        className={cn(
-                          "h-3.5 w-3.5 text-[var(--text-muted)] transition-transform",
-                          isExpanded && "rotate-180",
-                        )}
-                      />
-                    </div>
-                    <div className="flex items-baseline justify-between gap-2 text-xs">
-                      <span className="num-tabular font-medium text-[var(--text-primary)]">
-                        {flag.value}
-                      </span>
-                      <span className="text-[11px] text-[var(--text-muted)]">
-                        阈值 {flag.threshold}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {activeFlag ? (
-            <div className="rounded-[var(--radius-s)] border border-[var(--hairline)] bg-[var(--surface-muted)]/60 px-3.5 py-2.5 text-xs">
-              <div className="mb-1 flex items-center justify-between font-medium text-[var(--text-primary)]">
-                <span>
-                  {activeFlag.title}（{FLAG_STYLE[activeFlag.level].badge}）
-                </span>
-                <span className="num-tabular text-[var(--text-muted)]">
-                  实测 {activeFlag.value} ｜ 阈值 {activeFlag.threshold}
-                </span>
-              </div>
-              <p className="leading-relaxed text-[var(--text-secondary)]">{activeFlag.detail}</p>
-            </div>
-          ) : (
-            <p className="text-[11px] text-[var(--text-muted)]">
-              点击任意排雷灯胶囊可展开具体公式实测值、参考阈值与排雷诊断说明。
-            </p>
-          )}
+                    <span className="truncate">{flag.title}</span>
+                  </span>
+                  <ChevronDown
+                    className={cn(
+                      "h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform",
+                      isExpanded && "rotate-180",
+                    )}
+                  />
+                </div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="num-tabular font-medium text-[var(--text-primary)]">
+                    {flag.value}
+                  </span>
+                  <span className="text-[10px] text-[var(--text-muted)]">
+                    参照 {flag.threshold}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
         </div>
-      </div>
+      ) : null}
 
-      <InsightBanner insight={insight} className="mt-3" />
+      {activeFlag ? (
+        <div className="mt-2.5 rounded-[var(--radius-s)] border border-[var(--hairline)] bg-[var(--surface-muted)]/60 px-3.5 py-2 text-xs">
+          <div className="mb-0.5 flex flex-wrap items-center justify-between gap-2 font-medium text-[var(--text-primary)]">
+            <span>
+              {activeFlag.title}（{FLAG_STYLE[activeFlag.level].badge}）
+            </span>
+            <span className="num-tabular text-[var(--text-muted)]">
+              实测 {activeFlag.value} ｜ 参照 {activeFlag.threshold}
+            </span>
+          </div>
+          <p className="leading-relaxed text-[var(--text-secondary)]">{activeFlag.detail}</p>
+        </div>
+      ) : null}
     </section>
   );
 }

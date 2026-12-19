@@ -1,6 +1,6 @@
 # 财报分析与经营分红 — 衍生计算、模板与排雷规范（Calculations）
 
-> **更新日期**：2026-12-18 ｜ **状态**：已实现（`v0.2.0`）
+> **更新日期**：2026-12-19 ｜ **状态**：已实现（`v0.2.0`，`FORMULA_VERSION = 2`）
 > **所属模块**：[财报分析与经营分红总览](README.md) ｜ **依赖表**：[data-model.md](data-model.md)
 
 ---
@@ -31,10 +31,10 @@
 | `parent_net_profit_yoy` | `(本期归母净利 / 上年同期同口径归母净利) - 1` | 基准期 `<= 0`（扭亏/亏扩无法线性对比）置 `NULL` | 全模板 |
 | `gross_margin` | `(revenue - operating_cost) / revenue` | `revenue <= 0` 或 `operating_cost` 为空置 `NULL` | `GENERAL`（金融置 `NULL`） |
 | `net_margin` | `net_profit / revenue`（缺 `net_profit` 用 `parent_net_profit`） | `revenue <= 0` 置 `NULL` | 全模板 |
-| `roe` | `parent_net_profit / 平均归母权益`，其中平均归母权益 `= (期末 + 期初) / 2` | `FY`/`TTM` 取上年年末作期初，`SINGLE_Q` 取上季末；期初缺失回退当期期末；分母 `<= 0` 置 `NULL`；`SINGLE_Q` 为单季未年化值 | 全模板 |
-| `asset_turnover` | `revenue / 平均总资产`（杜邦第二因子） | 期初总资产缺失回退期末；分母 `<= 0` 置 `NULL` | 全模板 |
-| `equity_multiplier` | `平均总资产 / 平均归母权益`（杜邦第三因子） | 保证 `net_margin(归母口径) × asset_turnover × equity_multiplier = roe` 严格闭合；分母 `<= 0` 置 `NULL` | 全模板 |
-| `roic` | `NOPAT / 平均投入资本`<br>`NOPAT = (operating_profit - finance_expense_interest) × (1 - eff_tax)`<br>`投入资本 = total_equity + interest_bearing_debt - cash_and_equivalents` | 有效税率 `income_tax / total_profit` 夹紧 `[0, 0.40]`，异常或缺失取 `0.25`；平均投入资本 `<= 0` 置 `NULL` | `GENERAL`（金融置 `NULL`） |
+| `roe` | `parent_net_profit / 平均归母权益`，其中平均归母权益 `= (期末 + 期初) / 2` | `FY`/`CUMULATIVE` 取上年年末作期初；`TTM` 优先取上年同期（缺失回退上年年末）；`SINGLE_Q` 取上季末；**期初或期末任一端 `<= 0` 直接置 `NULL`**（防跨零分母失真） | 全模板 |
+| `asset_turnover` | `revenue / 平均总资产`（杜邦第二因子） | 期初总资产口径同上，缺失回退期末；分母 `<= 0` 置 `NULL` | 全模板 |
+| `equity_multiplier` | `平均总资产 / 平均归母权益`（杜邦第三因子） | 保证 `extra_metrics.parent_net_margin × asset_turnover × equity_multiplier ≡ roe` 严格闭合；任一端净资产 `<= 0` 置 `NULL` | 全模板 |
+| `roic` | `NOPAT / 平均投入资本`<br>`NOPAT = (operating_profit + max(0, interest_expense)) × (1 - eff_tax)`<br>`投入资本 = total_equity + interest_bearing_debt`（A 股稳健含现金口径，不暴力扣全额现金） | 缺 `interest_expense` 时回退 `max(0, finance_expense)`；有效税率 `income_tax / total_profit` 夹紧 `[0, 0.40]`，异常或缺失取 `0.25`；期初或期末任一端 `IC <= 0` 置 `NULL` | `GENERAL`（金融置 `NULL`） |
 
 ### 2. 偿债、质量与扩展指标（强类型列 + `extra_metrics`）
 
@@ -44,12 +44,25 @@
 | `ocf_to_net_profit` | `operating_cash_flow / net_profit`（净现比） | `net_profit <= 0`（亏损期净现比失真）置 `NULL` | 全模板 |
 | `goodwill_to_equity` | `goodwill / total_equity`（缺 `total_equity` 用 `parent_equity`） | 无商誉记 `0`；分母 `<= 0` 置 `NULL` | 全模板 |
 | `current_ratio` | `current_assets / current_liabilities` | 流动负债 `<= 0` 或缺失置 `NULL` | `GENERAL`（金融置 `NULL`） |
+| `extra_metrics.parent_net_margin` | `parent_net_profit / revenue`（归母净利率） | 杜邦严格闭合第一因子；`revenue <= 0` 置 `NULL` | 全模板 |
+| `extra_metrics.deducted_net_margin` | `deducted_net_profit / revenue` | `revenue <= 0` 置 `NULL` | 全模板 |
+| `extra_metrics.parent_profit_ratio` / `deducted_to_parent_ratio` | `归母 / 合并净利` 与 `扣非 / 归母净利` | 分母 `<= 0` 置 `NULL` | 全模板 |
+| `extra_metrics.roa` | `net_profit / 平均总资产` | 总资产恒正，跨周期可比性高于 ROE | 全模板 |
+| `extra_metrics.revenue_cagr_3y` / `profit_cagr_3y` | `(本期 / 3 年前同期)^(1/3) − 1` | 仅 `FY` / `TTM` 且两期均 `> 0` 计算 | 全模板 |
+| `extra_metrics.sloan_accrual_ratio` | `(net_profit − operating_cash_flow) / 平均总资产` | 衡量非现金应计利润占比 | 全模板 |
+| `extra_metrics.capex_to_ocf` | `capex / operating_cash_flow` | `OCF <= 0` 置 `NULL` | 全模板 |
+| `extra_metrics.investing_cash_flow` / `financing_cash_flow` | 投资/筹资活动现金流净额（元） | 直接取对应口径原值 | 全模板 |
+| `extra_metrics.net_cash` / `interest_bearing_debt_ratio` | `cash − interest_bearing_debt` 与 `有息债 / 总资产` | 正值为净现金头寸，负值为净有息负债 | 全模板（`net_cash` 仅非金融） |
 | `extra_metrics.quick_ratio` | `(current_assets - inventory) / current_liabilities` | 缺 `inventory` 按 `0`；分母 `<= 0` 置 `NULL` | `GENERAL` |
 | `extra_metrics.cash_to_short_debt` | `cash_and_equivalents / short_term_debt` | `short_term_debt <= 0` 置 `NULL`（无短债压力） | `GENERAL` |
 | `extra_metrics.cash_to_revenue` | `sales_cash_received / revenue`（收现比） | `revenue <= 0` 置 `NULL` | `GENERAL` |
-| `extra_metrics.rd_expense_ratio` | `rd_expense / revenue`（研发费用率） | 缺 `rd_expense` 记 `NULL` | `GENERAL` |
-| `extra_metrics.inventory_turnover_days` | `平均存货 × 天数 / operating_cost` | `FY`/`TTM` 天数取 `365`，`SINGLE_Q` 取 `90`；成本 `<= 0` 置 `NULL` | `GENERAL` |
-| `extra_metrics.receivable_turnover_days` | `平均应收账款 × 天数 / revenue` | 天数口径同上；`revenue <= 0` 置 `NULL` | `GENERAL` |
+| `extra_metrics.selling_expense_ratio` / `admin_expense_ratio` / `rd_expense_ratio` / `finance_expense_ratio` / `period_expense_ratio` | 各费用及四费合计 `÷ revenue` | 缺项不强填；`revenue <= 0` 置 `NULL` | `GENERAL` |
+| `extra_metrics.inventory_turnover_days`（DIO） | `平均存货 × 天数 / operating_cost` | `SINGLE_Q=90`、`FY`/`TTM=365`、`CUMULATIVE` 按 `Q1=90/H1=180/Q3=270/FY=365` 动态匹配 | `GENERAL` |
+| `extra_metrics.receivable_turnover_days`（DSO） | `平均应收账款 × 天数 / revenue` | 天数口径同上；`revenue <= 0` 置 `NULL` | `GENERAL` |
+| `extra_metrics.payable_turnover_days`（DPO） | `平均应付账款及票据 × 天数 / operating_cost` | 天数口径同上；成本 `<= 0` 置 `NULL` | `GENERAL` |
+| `extra_metrics.cash_conversion_cycle`（CCC） | `(DIO 或 0) + DSO − DPO` | 需 `DSO` 与 `DPO` 同时存在；负值为净占用上下游无息资金 | `GENERAL` |
+| `extra_metrics.contract_liab_to_revenue` | `contract_liabilities / revenue` | `revenue <= 0` 置 `NULL` | `GENERAL` |
+| `extra_metrics.receivable_yoy` / `inventory_yoy` | 应收/存货期末值同比增速 | 基准期 `<= 0` 置 `NULL` | 全模板（主要供工商对照） |
 | `extra_metrics.revenue_qoq` / `profit_qoq` | `(本单季 / 上一连续单季) - 1` | **仅 `SINGLE_Q` 计算**；跨年须 `Q1` 对上年 `Q4`，基准 `<= 0` 置 `NULL` | 全模板 |
 
 ---
@@ -59,9 +72,11 @@
 | `report_template` | 禁用/置 `NULL` 的强类型列 | `extra_metrics` 必算专属指标 |
 |---|---|---|
 | **`GENERAL`**（一般工商） | 无禁用 | `quick_ratio`、`cash_to_short_debt`、`cash_to_revenue`、`rd_expense_ratio`、`period_expense_ratio`、`inventory_turnover_days`、`receivable_turnover_days` |
-| **`BANK`**（商业银行） | `gross_margin`、`current_ratio`、`roic`、`free_cash_flow` | `net_interest_income_ratio`（利息净收入/营收）、`non_interest_income_ratio`、`loan_to_deposit_ratio`（`loans_and_advances / customer_deposits`）、`cost_to_income_ratio`（业务及管理费/营收） |
+| **`BANK`**（商业银行） | `gross_margin`、`current_ratio`、`roic`、`free_cash_flow` | `net_interest_income_ratio`（缺 `net_interest_income` 时自动按 `interest_income − interest_expense` 推导）、`non_interest_income_ratio`、`loan_to_deposit_ratio`、`cost_to_income_ratio`（缺 `business_and_manage_expense` 回退 `admin_expense`） |
 | **`SECURITIES`**（证券） | `gross_margin`、`current_ratio`、`roic`、`free_cash_flow` | `brokerage_income_ratio`（经纪净收入/营收）、`net_fee_income_ratio`、`investment_income_ratio`、`cost_to_income_ratio` |
-| **`INSURANCE`**（保险） | `gross_margin`、`current_ratio`、`roic`、`free_cash_flow` | `earned_premiums_yoy`（已赚保费同比）、`investment_income_ratio` |
+| **`INSURANCE`**（保险） | `gross_margin`、`current_ratio`、`roic`、`free_cash_flow` | `earned_premiums_yoy`（已赚保费同比）、`investment_income_ratio`（前端对回退 `admin_expense / revenue` 单独标注为「管理费/营收」） |
+
+> **Canonical 聚合与权益双向反推**：新金融工具准则（CAS 22）下 `financial_investments` 对 `FVTPL` / `AMORTIZE_COST` / `FVTOCI` / `OTHER_EQUITY_INVEST`（及新浪对应科目）执行**求和聚合**而非命中首项即停；引擎与查询层统一执行 `parent_equity` / `total_equity` / `minority_equity` 双向反推。
 
 ---
 
@@ -96,4 +111,6 @@
 
 ## 五、 口径版本重算（`formula_version`）
 
-当前初始 `FORMULA_VERSION = 1`。升级公式、排雷阈值或扩展指标时递增版本号，后台仅扫描 `formula_version < CURRENT` 的标的本地重算 `market.financial_metrics`，全过程**零外网 HTTP 请求**。
+当前 **`FORMULA_VERSION = 2`**。升级公式、排雷阈值或扩展指标时递增版本号，后台仅扫描 `formula_version < CURRENT` 的标的本地重算 `market.financial_metrics`，全过程**零外网 HTTP 请求**。
+
+- **`v1 -> v2`（2026-12-19）**：修复净现金企业 `ROIC` 为空、杜邦三因子未按归母净利率闭合、`TTM` 期初存量错取上年年末、`CUMULATIVE` 周转天数未按 `Q1=90/H1=180/Q3=270` 动态匹配、跨零净资产 `ROE` 失真、金融模板缺字段未回退及新金融工具准则 `financial_investments` 漏加总共 7 项缺陷，并补齐五维客观指标（`parent_net_margin`、`roa`、`revenue_cagr_3y`/`profit_cagr_3y`、`sloan_accrual_ratio`、`capex_to_ocf`、`net_cash`、`payable_turnover_days`、`cash_conversion_cycle`、`contract_liab_to_revenue`、四费细分率）。

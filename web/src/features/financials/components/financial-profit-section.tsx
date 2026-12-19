@@ -1,6 +1,5 @@
 "use client";
 
-import type { ECElementEvent, EChartsCoreOption } from "echarts";
 import { useMemo, useState } from "react";
 
 import { EChartsCanvas } from "@/components/charts/echarts-canvas";
@@ -8,351 +7,325 @@ import { TopLoadingBar } from "@/components/ui/loading-feedback";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import type { FinancialMetricPointDTO } from "@/lib/api/client";
 import { useChartTheme } from "@/lib/charts/use-chart-theme";
+import { cn } from "@/lib/utils";
 
-import { formatCnAmount, formatReportPeriodLabel, toFiniteNum } from "../format";
-import { buildProfitInsight, buildSankeyInsight } from "../insights";
-import { InsightBanner } from "./financial-ui-primitives";
+import { formatMultiple, formatRatioPct, formatReportPeriodLabel, toFiniteNum } from "../format";
+import type { METRIC_GLOSSARY } from "../glossary";
+import { buildDupontInsight, buildSankeyInsight, extractExtraNum } from "../insights";
+import {
+  buildExpenseTrendOption,
+  buildReturnTrendOption,
+  buildSankeyOption,
+} from "./financial-profit-options";
+import { InsightBanner, MetricHelpTip, ObjectiveKpiTile } from "./financial-ui-primitives";
 
 interface FinancialProfitSectionProps {
   items: FinancialMetricPointDTO[];
   activePoint: FinancialMetricPointDTO | null;
-  selectedReportDate: string | null;
-  onSelectReportDate: (reportDate: string) => void;
+  reportTemplate: string;
   isRefreshing?: boolean;
 }
 
-const SANKEY_CATEGORY_PALETTE: Record<string, string> = {
-  revenue: "#2563eb",
-  income_source: "#0891b2",
-  cost: "#64748b",
-  pool: "#6366f1",
-  expense: "#d97706",
-  tax: "#7c3aed",
-  profit: "#16a34a",
-};
+function MiniSparkline({ values, stroke }: { values: (number | null)[]; stroke: string }) {
+  const valid = values.filter((v): v is number => v !== null);
+  if (valid.length < 2) {
+    return <span className="text-[10px] text-[var(--text-muted)]">样本不足</span>;
+  }
+  const min = Math.min(...valid);
+  const max = Math.max(...valid);
+  const span = max - min || 1;
+  const pts = valid
+    .map((v, idx) => {
+      const x = (idx / (valid.length - 1)) * 78;
+      const y = 22 - ((v - min) / span) * 18 - 2;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+  return (
+    <svg viewBox="0 0 78 22" className="h-5 w-20 overflow-visible">
+      <polyline fill="none" stroke={stroke} strokeWidth={1.7} strokeLinecap="round" points={pts} />
+    </svg>
+  );
+}
+
+function calcDelta(
+  curr: number | null,
+  prev: number | null,
+  unit: "pct" | "x",
+): { text: string; dir: "up" | "down" | "flat" } | null {
+  if (curr === null || prev === null) return null;
+  const diff = curr - prev;
+  if (Math.abs(diff) < 1e-6) return { text: "持平", dir: "flat" };
+  const sign = diff > 0 ? "+" : "";
+  return {
+    dir: diff > 0 ? "up" : "down",
+    text:
+      unit === "pct"
+        ? `较上期 ${sign}${(diff * 100).toFixed(2)}pct`
+        : `较上期 ${sign}${diff.toFixed(2)}x`,
+  };
+}
 
 /**
- * 盈利趋势与利润流向双栏（修正桑基图叶节点向内排版防截断 + 区间切换 + 一句话归因结论）。
+ * 维度 ① 盈利能力与回报：桑基流向 + 严格闭合杜邦三因子 + 回报率 / 四费率趋势。
  */
 export function FinancialProfitSection({
   items,
   activePoint,
-  selectedReportDate,
-  onSelectReportDate,
+  reportTemplate,
   isRefreshing = false,
 }: FinancialProfitSectionProps) {
   const chartTheme = useChartTheme();
-  const [windowSize, setWindowSize] = useState<"4" | "8" | "all">("8");
   const [sankeyUnit, setSankeyUnit] = useState<"amount" | "ratio">("ratio");
+  const [rightTab, setRightTab] = useState<"dupont" | "returns" | "expenses">("dupont");
+  const isFinancial = ["BANK", "SECURITIES", "INSURANCE"].includes(reportTemplate);
 
-  const visibleItems = useMemo(() => {
-    if (windowSize === "4") return items.slice(-4);
-    if (windowSize === "8") return items.slice(-8);
-    return items;
-  }, [items, windowSize]);
-
-  const profitInsight = useMemo(
-    () => buildProfitInsight(visibleItems, activePoint),
-    [activePoint, visibleItems],
-  );
   const sankeyInsight = useMemo(() => buildSankeyInsight(activePoint), [activePoint]);
+  const dupontInsight = useMemo(() => buildDupontInsight(items, activePoint), [activePoint, items]);
+  const sankeyOption = useMemo(
+    () => buildSankeyOption(activePoint, sankeyUnit, chartTheme),
+    [activePoint, chartTheme, sankeyUnit],
+  );
+  const returnOption = useMemo(
+    () => buildReturnTrendOption(items.slice(-8), isFinancial, chartTheme),
+    [chartTheme, isFinancial, items],
+  );
+  const expenseOption = useMemo(
+    () => buildExpenseTrendOption(items.slice(-8), chartTheme),
+    [chartTheme, items],
+  );
 
-  const trendOption = useMemo<EChartsCoreOption>(() => {
-    const labels = visibleItems.map((i) => formatReportPeriodLabel(i.report_date, i.report_type));
-    const activeDate = selectedReportDate ?? activePoint?.report_date ?? null;
-    const cRev = chartTheme.seriesColors[0] ?? "#2563eb";
-    const cNp = chartTheme.seriesColors[1] ?? "#0891b2";
-    const cDed = chartTheme.seriesColors[3] ?? "#7c3aed";
-    const cRevYoy = chartTheme.seriesColors[2] ?? "#d97706";
-    const cNpYoy = chartTheme.upColor;
+  const activeIdx = items.findIndex((p) => p.report_date === activePoint?.report_date);
+  const prevPt = activeIdx > 0 ? items[activeIdx - 1] : null;
+  const recent5 = items.slice(-5);
+  const pnm = extractExtraNum(activePoint, "parent_net_margin");
+  const dedMargin = extractExtraNum(activePoint, "deducted_net_margin");
+  const roa = extractExtraNum(activePoint, "roa");
+  const periodExp = extractExtraNum(activePoint, "period_expense_ratio");
 
-    const barSeries = (
-      name: string,
-      color: string,
-      getter: (p: FinancialMetricPointDTO) => string | null | undefined,
-    ) => ({
-      name,
-      type: "bar",
-      barMaxWidth: 20,
-      data: visibleItems.map((p) => {
-        const val = toFiniteNum(getter(p));
-        const isSelected = activeDate === p.report_date;
-        return {
-          value: val,
-          itemStyle: {
-            color,
-            opacity: activeDate && !isSelected ? 0.38 : 1,
-            borderRadius: [3, 3, 0, 0],
-          },
-        };
-      }),
-    });
-
-    const enableZoom = visibleItems.length > 8;
-    return {
-      backgroundColor: chartTheme.backgroundColor,
-      tooltip: {
-        trigger: "axis",
-        backgroundColor: chartTheme.tooltipBackground,
-        borderColor: chartTheme.tooltipBorderColor,
-        textStyle: {
-          color: chartTheme.textPrimary,
-          fontFamily: chartTheme.monoFontFamily,
-          fontSize: 12,
-        },
-        valueFormatter: (value: unknown) => {
-          const n = typeof value === "number" ? value : Number(value);
-          return Number.isFinite(n) ? formatCnAmount(n) : "—";
-        },
-      },
-      legend: {
-        top: 0,
-        textStyle: { color: chartTheme.textMuted, fontFamily: chartTheme.fontFamily, fontSize: 11 },
-      },
-      grid: { left: 56, right: 50, top: 38, bottom: enableZoom ? 48 : 28 },
-      ...(enableZoom
-        ? {
-            dataZoom: [
-              {
-                type: "slider",
-                height: 16,
-                bottom: 4,
-                borderColor: chartTheme.axisLineColor,
-                textStyle: { color: chartTheme.textMuted, fontSize: 10 },
-              },
-            ],
-          }
-        : {}),
-      xAxis: {
-        type: "category",
-        data: labels,
-        axisLine: { lineStyle: { color: chartTheme.axisLineColor } },
-        axisLabel: { color: chartTheme.textMuted, fontFamily: chartTheme.fontFamily, fontSize: 11 },
-      },
-      yAxis: [
-        {
-          type: "value",
-          splitLine: { lineStyle: { color: chartTheme.splitLineColor, type: "dashed" } },
-          axisLabel: {
-            color: chartTheme.textMuted,
-            fontFamily: chartTheme.monoFontFamily,
-            fontSize: 11,
-            formatter: (v: number) => formatCnAmount(v, 0),
-          },
-        },
-        {
-          type: "value",
-          splitLine: { show: false },
-          axisLabel: {
-            color: chartTheme.textMuted,
-            fontFamily: chartTheme.monoFontFamily,
-            fontSize: 11,
-            formatter: (v: number) => `${(v * 100).toFixed(0)}%`,
-          },
-        },
-      ],
-      series: [
-        barSeries("营业总收入", cRev, (p) => p.revenue),
-        barSeries("归母净利润", cNp, (p) => p.parent_net_profit),
-        barSeries("扣非净利润", cDed, (p) => p.deducted_net_profit),
-        {
-          name: "营收同比",
-          type: "line",
-          yAxisIndex: 1,
-          smooth: true,
-          symbolSize: 5,
-          itemStyle: { color: cRevYoy },
-          tooltip: {
-            valueFormatter: (v: unknown) =>
-              typeof v === "number" && Number.isFinite(v) ? `${(v * 100).toFixed(2)}%` : "—",
-          },
-          data: visibleItems.map((p) => toFiniteNum(p.revenue_yoy)),
-        },
-        {
-          name: "归母净利同比",
-          type: "line",
-          yAxisIndex: 1,
-          smooth: true,
-          symbolSize: 5,
-          itemStyle: { color: cNpYoy },
-          tooltip: {
-            valueFormatter: (v: unknown) =>
-              typeof v === "number" && Number.isFinite(v) ? `${(v * 100).toFixed(2)}%` : "—",
-          },
-          data: visibleItems.map((p) => toFiniteNum(p.parent_net_profit_yoy)),
-        },
-      ],
-    };
-  }, [activePoint?.report_date, chartTheme, selectedReportDate, visibleItems]);
-
-  const sankeyOption = useMemo<EChartsCoreOption>(() => {
-    const sankey = activePoint?.sankey;
-    const revNum = toFiniteNum(activePoint?.revenue);
-    if (!sankey || !sankey.links?.length) {
-      return {};
-    }
-    const sourcesSet = new Set((sankey.links ?? []).map((l) => l.source));
-    const targetsSet = new Set((sankey.links ?? []).map((l) => l.target));
-
-    return {
-      backgroundColor: chartTheme.backgroundColor,
-      tooltip: {
-        trigger: "item",
-        backgroundColor: chartTheme.tooltipBackground,
-        borderColor: chartTheme.tooltipBorderColor,
-        textStyle: {
-          color: chartTheme.textPrimary,
-          fontFamily: chartTheme.monoFontFamily,
-          fontSize: 12,
-        },
-        formatter: (params: unknown) => {
-          const p = params as {
-            dataType?: string;
-            name?: string;
-            value?: number;
-            data?: { source?: string; target?: string; value?: number };
-          };
-          if (p.dataType === "edge" && p.data) {
-            const val = Number(p.data.value ?? 0);
-            const pctStr =
-              revNum && revNum > 0 ? `（占营收 ${((val / revNum) * 100).toFixed(1)}%）` : "";
-            return `${p.data.source} → ${p.data.target}<br/><b>${formatCnAmount(val)}</b>${pctStr}`;
-          }
-          const nodeVal = Number(p.value ?? 0);
-          const pctStr =
-            revNum && revNum > 0 ? `（占营收 ${((nodeVal / revNum) * 100).toFixed(1)}%）` : "";
-          return `${p.name ?? ""}<br/><b>${formatCnAmount(nodeVal)}</b>${pctStr}`;
-        },
-      },
-      series: [
-        {
-          type: "sankey",
-          left: 12,
-          right: 132,
-          top: 24,
-          bottom: 24,
-          nodeWidth: 12,
-          nodeGap: 12,
-          draggable: false,
-          emphasis: { focus: "adjacency" },
-          lineStyle: { color: "gradient", curveness: 0.45, opacity: 0.34 },
-          label: {
-            position: "right",
-            distance: 6,
-            width: 122,
-            overflow: "truncate",
-            color: chartTheme.textPrimary,
-            fontFamily: chartTheme.fontFamily,
-            fontSize: 11,
-            formatter: (params: unknown) => {
-              const p = params as { name?: string; value?: number };
-              const val = Number(p.value ?? 0);
-              if (sankeyUnit === "ratio" && revNum && revNum > 0) {
-                return `${p.name ?? ""} ${((val / revNum) * 100).toFixed(1)}%`;
-              }
-              return `${p.name ?? ""} ${formatCnAmount(val, 1)}`;
-            },
-          },
-          labelLayout: { moveOverlap: "shiftY" },
-          data: (sankey.nodes ?? [])
-            .filter((n) => sourcesSet.has(n.name) || targetsSet.has(n.name))
-            .map((n) => ({
-              name: n.name,
-              itemStyle: {
-                color: SANKEY_CATEGORY_PALETTE[n.category] ?? chartTheme.seriesColors[0],
-                borderWidth: 0,
-              },
-            })),
-          links: (sankey.links ?? []).map((l) => ({
-            source: l.source,
-            target: l.target,
-            value: toFiniteNum(l.value) ?? 0,
-          })),
-        },
-      ],
-    };
-  }, [activePoint?.revenue, activePoint?.sankey, chartTheme, sankeyUnit]);
-
-  const handleTrendClick = (params: ECElementEvent) => {
-    const idx = params.dataIndex;
-    if (typeof idx === "number" && visibleItems[idx]) {
-      onSelectReportDate(visibleItems[idx].report_date);
-    }
-  };
+  const effectiveTab = isFinancial && rightTab === "expenses" ? "dupont" : rightTab;
+  const tabOptions = [
+    { value: "dupont" as const, label: "杜邦闭合" },
+    { value: "returns" as const, label: "回报率曲线" },
+    ...(!isFinancial ? [{ value: "expenses" as const, label: "四费率" }] : []),
+  ];
 
   return (
-    <section className="grid gap-[var(--grid-gap)] lg:grid-cols-12">
-      {/* 左栏：营收与归母净利趋势 */}
-      <div className="surface-card relative flex flex-col justify-between p-[var(--card-padding)] lg:col-span-6">
-        <TopLoadingBar active={isRefreshing} />
+    <section
+      id="fin-dim-profitability"
+      className="surface-card relative scroll-mt-4 p-[var(--card-padding)]"
+    >
+      <TopLoadingBar active={isRefreshing} />
+
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <div>
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
-                规模与成长趋势
-              </h3>
-              <p className="text-xs text-[var(--text-muted)]">点击柱体锁定并联动整页报告期快照</p>
-            </div>
-            <SegmentedControl
-              size="sm"
-              value={windowSize}
-              onChange={setWindowSize}
-              options={[
-                { value: "4", label: "近4期" },
-                { value: "8", label: "近8期" },
-                { value: "all", label: "全部" },
-              ]}
-            />
-          </div>
-          {visibleItems.length === 0 ? (
-            <div className="flex h-[340px] items-center justify-center text-xs text-[var(--text-muted)]">
-              暂无趋势指标序列
-            </div>
-          ) : (
-            <div className="h-[340px] w-full">
-              <EChartsCanvas option={trendOption} onChartClick={handleTrendClick} />
-            </div>
-          )}
+          <h3 className="text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
+            ① 盈利能力与回报
+          </h3>
+          <p className="text-xs text-[var(--text-muted)]">
+            展示收入留存路径、期间费用结构与严格代数闭合的杜邦 ROE 分解（
+            {formatReportPeriodLabel(activePoint?.report_date, activePoint?.report_type)}）
+          </p>
         </div>
-        <InsightBanner insight={profitInsight} className="mt-3" />
       </div>
 
-      {/* 右栏：利润流向桑基图 */}
-      <div className="surface-card relative flex flex-col justify-between p-[var(--card-padding)] lg:col-span-6">
-        <TopLoadingBar active={isRefreshing} />
-        <div>
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
+      {/* 顶部客观指标带 */}
+      <div className="mb-4 grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+        {!isFinancial ? (
+          <ObjectiveKpiTile label="毛利率" value={formatRatioPct(activePoint?.gross_margin)} />
+        ) : null}
+        <ObjectiveKpiTile
+          label="归母净利率"
+          metricKey="parent_net_margin"
+          value={pnm !== null ? formatRatioPct(pnm) : "—"}
+        />
+        <ObjectiveKpiTile
+          label="扣非净利率"
+          value={dedMargin !== null ? formatRatioPct(dedMargin) : "—"}
+        />
+        <ObjectiveKpiTile
+          label="归母 ROE"
+          metricKey="roe"
+          value={formatRatioPct(activePoint?.roe)}
+        />
+        {!isFinancial ? (
+          <ObjectiveKpiTile
+            label="ROIC"
+            metricKey="roic"
+            value={formatRatioPct(activePoint?.roic)}
+          />
+        ) : null}
+        <ObjectiveKpiTile
+          label="ROA"
+          metricKey="roa"
+          value={roa !== null ? formatRatioPct(roa) : "—"}
+        />
+        {!isFinancial ? (
+          <ObjectiveKpiTile
+            label="期间费用率"
+            metricKey="period_expense_ratio"
+            value={periodExp !== null ? formatRatioPct(periodExp) : "—"}
+          />
+        ) : (
+          <ObjectiveKpiTile
+            label="合并净利率"
+            metricKey="net_margin"
+            value={formatRatioPct(activePoint?.net_margin)}
+          />
+        )}
+      </div>
+
+      {/* 双栏主体：左桑基 + 右杜邦/回报/四费 */}
+      <div className="grid gap-[var(--grid-gap)] lg:grid-cols-12">
+        <div className="flex flex-col justify-between rounded-[var(--radius-card)] border border-[var(--hairline)] bg-[var(--surface-muted)]/20 p-3 lg:col-span-6">
+          <div>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[var(--text-primary)]">
                 利润流向桑基图
-              </h3>
-              <p className="text-xs text-[var(--text-muted)]">
-                {formatReportPeriodLabel(activePoint?.report_date, activePoint?.report_type)}{" "}
-                收入转化与成本消耗流向
-              </p>
+              </span>
+              <SegmentedControl
+                size="sm"
+                value={sankeyUnit}
+                onChange={setSankeyUnit}
+                options={[
+                  { value: "ratio", label: "占营收 %" },
+                  { value: "amount", label: "金额" },
+                ]}
+              />
             </div>
-            <SegmentedControl
-              size="sm"
-              value={sankeyUnit}
-              onChange={setSankeyUnit}
-              options={[
-                { value: "ratio", label: "占营收 %" },
-                { value: "amount", label: "金额" },
-              ]}
-            />
+            {!activePoint?.sankey?.links?.length ? (
+              <div className="flex h-[320px] items-center justify-center text-xs text-[var(--text-muted)]">
+                当期明细科目不足以绘制桑基流向图
+              </div>
+            ) : (
+              <div className="h-[320px] w-full">
+                <EChartsCanvas option={sankeyOption} />
+              </div>
+            )}
           </div>
-          {!activePoint?.sankey?.links?.length ? (
-            <div className="flex h-[340px] items-center justify-center text-xs text-[var(--text-muted)]">
-              当期明细科目不足以绘制桑基流向图
-            </div>
-          ) : (
-            <div className="h-[340px] w-full">
-              <EChartsCanvas option={sankeyOption} />
-            </div>
-          )}
+          <InsightBanner insight={sankeyInsight} className="mt-2" />
         </div>
-        <InsightBanner insight={sankeyInsight} className="mt-3" />
+
+        <div className="flex flex-col justify-between rounded-[var(--radius-card)] border border-[var(--hairline)] bg-[var(--surface-muted)]/20 p-3 lg:col-span-6">
+          <div>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[var(--text-primary)]">
+                {effectiveTab === "dupont"
+                  ? "杜邦三因子严格闭合拆解"
+                  : effectiveTab === "returns"
+                    ? "盈利与回报率趋势"
+                    : "期间四费率演变"}
+              </span>
+              <SegmentedControl
+                size="sm"
+                value={effectiveTab}
+                onChange={setRightTab}
+                options={tabOptions}
+              />
+            </div>
+
+            {effectiveTab === "dupont" ? (
+              <div className="flex h-[320px] flex-col justify-center gap-3">
+                <div className="rounded-[var(--radius-card)] border border-[var(--hairline)] bg-[var(--surface)] px-4 py-3">
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    归母净资产收益率（ROE）
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="num-tabular text-[28px] leading-[1.05] font-medium tracking-[-0.02em] text-[var(--text-primary)]">
+                      {formatRatioPct(activePoint?.roe)}
+                    </span>
+                    <span className="text-xs text-[var(--text-secondary)]">
+                      = 归母净利率 × 总资产周转率 × 权益乘数
+                    </span>
+                  </div>
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-3">
+                  <DupontBox
+                    label="归母净利率"
+                    metricKey="parent_net_margin"
+                    value={pnm !== null ? formatRatioPct(pnm) : "—"}
+                    delta={calcDelta(pnm, extractExtraNum(prevPt, "parent_net_margin"), "pct")}
+                    trend={recent5.map((p) => extractExtraNum(p, "parent_net_margin"))}
+                    stroke={chartTheme.seriesColors[1] ?? "#0891b2"}
+                  />
+                  <DupontBox
+                    label="总资产周转率"
+                    metricKey="asset_turnover"
+                    value={formatMultiple(activePoint?.asset_turnover, " 次")}
+                    delta={calcDelta(
+                      toFiniteNum(activePoint?.asset_turnover),
+                      toFiniteNum(prevPt?.asset_turnover),
+                      "x",
+                    )}
+                    trend={recent5.map((p) => toFiniteNum(p.asset_turnover))}
+                    stroke={chartTheme.seriesColors[0] ?? "#2563eb"}
+                  />
+                  <DupontBox
+                    label="权益乘数"
+                    metricKey="equity_multiplier"
+                    value={formatMultiple(activePoint?.equity_multiplier)}
+                    delta={calcDelta(
+                      toFiniteNum(activePoint?.equity_multiplier),
+                      toFiniteNum(prevPt?.equity_multiplier),
+                      "x",
+                    )}
+                    trend={recent5.map((p) => toFiniteNum(p.equity_multiplier))}
+                    stroke={chartTheme.seriesColors[2] ?? "#d97706"}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="h-[320px] w-full">
+                <EChartsCanvas option={effectiveTab === "returns" ? returnOption : expenseOption} />
+              </div>
+            )}
+          </div>
+          <InsightBanner insight={dupontInsight} className="mt-2" />
+        </div>
       </div>
     </section>
+  );
+}
+
+function DupontBox({
+  label,
+  metricKey,
+  value,
+  delta,
+  trend,
+  stroke,
+}: {
+  label: string;
+  metricKey: keyof typeof METRIC_GLOSSARY;
+  value: string;
+  delta: { text: string; dir: "up" | "down" | "flat" } | null;
+  trend: (number | null)[];
+  stroke: string;
+}) {
+  return (
+    <div className="flex flex-col justify-between rounded-[var(--radius-card)] border border-[var(--hairline)] bg-[var(--surface)] p-3">
+      <div className="flex items-center text-xs font-medium text-[var(--text-secondary)]">
+        <span>{label}</span>
+        <MetricHelpTip metricKey={metricKey} />
+      </div>
+      <div className="my-2">
+        <div className="num-tabular text-lg font-semibold text-[var(--text-primary)]">{value}</div>
+        {delta ? (
+          <div
+            className={cn(
+              "num-tabular text-[10px]",
+              delta.dir === "up"
+                ? "text-[var(--up)]"
+                : delta.dir === "down"
+                  ? "text-[var(--down)]"
+                  : "text-[var(--text-muted)]",
+            )}
+          >
+            {delta.text}
+          </div>
+        ) : null}
+      </div>
+      <MiniSparkline values={trend} stroke={stroke} />
+    </div>
   );
 }

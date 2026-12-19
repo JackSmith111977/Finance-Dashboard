@@ -404,3 +404,129 @@ def test_balance_structure_full_asset_coverage_and_insurance_equity_fallback() -
     assert node_names == used_nodes
     assert "业务及管理费" not in node_names
     assert "信用减值损失" not in node_names
+
+
+def test_v2_engine_calibrations_and_objective_metrics() -> None:
+    """验证 v2 数据科学口径校准：杜邦闭合、净现金 ROIC、跨零守卫、TTM/累计天数及金融回退。"""
+    # 1. 杜邦严格闭合 + 净现金 ROIC 可算 + DPO/CCC/Sloan + 3Y CAGR + CUMULATIVE 90天
+    stmts_general = [
+        _make_general_stmt(date(2022, 12, 31), "FY", rev="800", cost="400", parent_np="100"),
+        _make_general_stmt(date(2024, 12, 31), "FY", rev="1000", cost="500", parent_np="160"),
+        _make_general_stmt(
+            date(2025, 3, 31),
+            "Q1",
+            rev="250",
+            cost="125",
+            parent_np="45",
+            cash="2500",
+            ib_debt="200",
+            assets="3000",
+            tot_eq="1200",
+            p_eq="1000",
+        ),
+        _make_general_stmt(
+            date(2025, 12, 31),
+            "FY",
+            rev="1064.8",
+            cost="520",
+            parent_np="219.7",
+            cash="2600",
+            ib_debt="200",
+            assets="3200",
+            tot_eq="1400",
+            p_eq="1200",
+        ),
+    ]
+    # 补齐应付账款与合同负债验证 DPO / CCC
+    for st in stmts_general:
+        assert st.balance_sheet_items is not None
+        st.balance_sheet_items["accounts_payable"] = "180"
+        st.balance_sheet_items["contract_liabilities"] = "100"
+
+    # 模拟 2026 Q1 测 CUMULATIVE 90 天
+    s26_q1 = _make_general_stmt(
+        date(2026, 3, 31),
+        "Q1",
+        rev="300",
+        cost="150",
+        parent_np="60",
+        cash="2800",
+        ib_debt="150",
+        assets="3300",
+        tot_eq="1500",
+        p_eq="1300",
+    )
+    assert s26_q1.balance_sheet_items is not None
+    s26_q1.balance_sheet_items["accounts_payable"] = "200"
+    stmts_general.append(s26_q1)
+
+    metrics = compute_financial_metrics_for_asset(stmts_general)
+    by_key = {(m.period_scope, m.report_date): m for m in metrics}
+
+    fy25 = by_key[("FY", date(2025, 12, 31))]
+    assert fy25.formula_version == 2
+    # 净现金企业（cash 2600 > eq 1400 + ib 200）ROIC 仍可稳健计算
+    assert fy25.roic is not None and fy25.roic > Decimal("0")
+    # 杜邦严格闭合：parent_net_margin * asset_turnover * equity_multiplier == roe
+    pnm = Decimal(fy25.extra_metrics["parent_net_margin"])
+    assert fy25.roe is not None
+    assert fy25.asset_turnover is not None
+    assert fy25.equity_multiplier is not None
+    assert abs(pnm * fy25.asset_turnover * fy25.equity_multiplier - fy25.roe) < Decimal("0.0001")
+    # 3Y CAGR：(1064.8/800)^(1/3) - 1 ≈ 10%
+    assert abs(Decimal(fy25.extra_metrics["revenue_cagr_3y"]) - Decimal("0.10")) < Decimal("0.001")
+    assert "sloan_accrual_ratio" in fy25.extra_metrics
+    assert "payable_turnover_days" in fy25.extra_metrics
+    assert "cash_conversion_cycle" in fy25.extra_metrics
+    assert "net_cash" in fy25.extra_metrics
+    assert Decimal(fy25.extra_metrics["net_cash"]) == Decimal("2400.0000")
+
+    # CUMULATIVE Q1 使用 90 天而非 365 天
+    cum_26q1 = by_key[("CUMULATIVE", date(2026, 3, 31))]
+    # avg_inv = 200, op_cost = 150, days = 90 => DIO = 120.00
+    assert Decimal(cum_26q1.extra_metrics["inventory_turnover_days"]) == Decimal("120.00")
+
+    # 2. 跨零归母净资产：ROE / 权益乘数置 None，ROA 仍正常
+    neg_eq = _make_general_stmt(date(2024, 12, 31), "FY", p_eq="-50", tot_eq="-30", assets="1000")
+    pos_eq = _make_general_stmt(date(2025, 12, 31), "FY", p_eq="100", tot_eq="120", assets="1000")
+    cross_metrics = compute_financial_metrics_for_asset([neg_eq, pos_eq])
+    fy_cross = next(
+        m for m in cross_metrics if m.period_scope == "FY" and m.report_date == date(2025, 12, 31)
+    )
+    assert fy_cross.roe is None
+    assert fy_cross.equity_multiplier is None
+    assert Decimal(fy_cross.extra_metrics["roa"]) > Decimal("0")
+
+    # 3. 金融模板：缺 net_interest_income 与 business_and_manage_expense 时自动回退
+    bank_fallback = FinancialStatement(
+        asset_id="600036.SSE",
+        report_date=date(2025, 12, 31),
+        report_type="FY",
+        report_template="BANK",
+        currency="CNY",
+        total_assets=Decimal("10000"),
+        total_liabilities=Decimal("9000"),
+        parent_equity=Decimal("950"),
+        revenue=Decimal("300"),
+        parent_net_profit=Decimal("120"),
+        balance_sheet_items={
+            "total_assets": "10000",
+            "total_liabilities": "9000",
+            "parent_equity": "950",
+            "minority_equity": "50",
+            "loans_and_advances": "6000",
+            "customer_deposits": "8000",
+        },
+        income_statement_items={
+            "total_operating_revenue": "300",
+            "interest_income": "320",
+            "interest_expense": "120",
+            "admin_expense": "90",
+            "net_profit": "125",
+            "parent_net_profit": "120",
+        },
+    )
+    b_metrics = compute_financial_metrics_for_asset([bank_fallback])
+    b_fy = next(m for m in b_metrics if m.period_scope == "FY")
+    assert Decimal(b_fy.extra_metrics["net_interest_income_ratio"]) == Decimal("0.666667")
+    assert Decimal(b_fy.extra_metrics["cost_to_income_ratio"]) == Decimal("0.300000")

@@ -26,7 +26,7 @@ import {
   LIAB_SLICE_COLORS,
 } from "./financial-balance-options";
 import { InsightBanner, MetricHelpTip } from "./financial-ui-primitives";
-import { SafetyGaugeBar } from "./safety-gauge-bar";
+import { BalanceSolvencyStrip, SafetyGaugeBar } from "./safety-gauge-bar";
 
 interface FinancialBalanceCardProps {
   items: FinancialMetricPointDTO[];
@@ -226,16 +226,19 @@ export function FinancialBalanceCard({
   );
 
   return (
-    <section className="surface-card relative p-[var(--card-padding)]">
+    <section
+      id="fin-dim-balance"
+      className="surface-card relative scroll-mt-4 p-[var(--card-padding)]"
+    >
       <TopLoadingBar active={isRefreshing} />
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
-            资产负债全景与偿债安全垫
+            ④ 资产结构与偿债安全
           </h3>
           <p className="text-xs text-[var(--text-muted)]">
-            点击任意环图切片或图例可追看表内科目口径与近多期占比变化（
+            点击任意环图切片或图例追看表内科目口径与近多期占比变化（
             {formatReportPeriodLabel(activePoint?.report_date, activePoint?.report_type)}）
           </p>
         </div>
@@ -250,6 +253,7 @@ export function FinancialBalanceCard({
         />
       </div>
 
+      <BalanceSolvencyStrip activePoint={activePoint} reportTemplate={reportTemplate} />
       <InsightBanner insight={insight} className="mb-4" />
 
       {!bal ? (

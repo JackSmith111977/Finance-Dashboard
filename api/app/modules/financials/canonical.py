@@ -181,7 +181,12 @@ EM_BS_MAP: dict[str, tuple[str, ...]] = {
     "cash_and_pbc_deposits": ("CASH_DEPOSIT_PBC",),
     "interbank_deposits": ("DEPOSIT_INTERBANK",),
     "loans_and_advances": ("LOAN_ADVANCE",),
-    "financial_investments": ("FVTPL_FINASSET", "AMORTIZE_COST_FINASSET", "FVTOCI_FINASSET"),
+    "financial_investments": (
+        "FVTPL_FINASSET",
+        "AMORTIZE_COST_FINASSET",
+        "FVTOCI_FINASSET",
+        "OTHER_EQUITY_INVEST",
+    ),
     "accounts_receivable": ("ACCOUNTS_RECE", "NOTE_ACCOUNTS_RECE"),
     "notes_receivable": ("FINANCE_RECE",),
     "prepayments": ("PREPAYMENT",),
@@ -268,7 +273,13 @@ SINA_BS_MAP: dict[str, tuple[str, ...]] = {
     "cash_and_pbc_deposits": ("现金及存放中央银行款项", "存放中央银行款"),
     "interbank_deposits": ("存放同业款项",),
     "loans_and_advances": ("发放贷款及垫款净额", "发放贷款及垫款"),
-    "financial_investments": ("交易性金融资产", "可供出售金融资产", "以摊余成本计量的金融资产"),
+    "financial_investments": (
+        "交易性金融资产",
+        "可供出售金融资产",
+        "以摊余成本计量的金融资产",
+        "其他债权投资",
+        "其他权益工具投资",
+    ),
     "accounts_receivable": ("应收账款",),
     "notes_receivable": ("应收款项融资", "应收票据"),
     "prepayments": ("预付款项", "预付账款"),
@@ -505,6 +516,9 @@ def map_org_type_to_template(raw_org_type: Any) -> ReportTemplateType:
     return "GENERAL"
 
 
+_ADDITIVE_CANONICAL_KEYS: frozenset[str] = frozenset({"financial_investments"})
+
+
 def map_row_to_canonical(
     row: Mapping[str, Any],
     field_map: Mapping[str, tuple[str, ...]],
@@ -512,6 +526,20 @@ def map_row_to_canonical(
     """按 Canonical 字典映射上游单期报表记录为 {canonical_key: decimal_str}。"""
     items: dict[str, str] = {}
     for canonical_key, source_keys in field_map.items():
+        if canonical_key in _ADDITIVE_CANONICAL_KEYS:
+            total = ZERO
+            matched = False
+            for src_key in source_keys:
+                if src_key not in row:
+                    continue
+                parsed = parse_financial_amount(row.get(src_key))
+                if parsed is not None:
+                    total += parsed
+                    matched = True
+            if matched:
+                items[canonical_key] = str(total.quantize(FOUR_DP, rounding=ROUND_HALF_UP))
+            continue
+
         for src_key in source_keys:
             if src_key not in row:
                 continue
@@ -558,6 +586,9 @@ def enrich_derived_debt_items(bs_items: dict[str, str]) -> dict[str, str]:
     if parent_eq is None and total_eq is not None:
         derived_parent = max(ZERO, total_eq - minority_eq) if minority_eq is not None else total_eq
         out["parent_equity"] = str(derived_parent.quantize(FOUR_DP, rounding=ROUND_HALF_UP))
+    elif total_eq is None and parent_eq is not None:
+        derived_total = parent_eq + (minority_eq or ZERO)
+        out["total_equity"] = str(derived_total.quantize(FOUR_DP, rounding=ROUND_HALF_UP))
     elif minority_eq is None and total_eq is not None and parent_eq is not None:
         derived_min = max(ZERO, total_eq - parent_eq)
         out["minority_equity"] = str(derived_min.quantize(FOUR_DP, rounding=ROUND_HALF_UP))

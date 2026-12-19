@@ -15,6 +15,13 @@
   - 交付 4 个核心 REST 端点（`summary` / `metrics` / `statements` / `sync`）并刷新 OpenAPI TS 契约；前端新增 `web/src/features/financials/` 接入 `/asset/[assetId]`「财报分析」Tab，覆盖 30 秒体检雷达与排雷红绿灯、趋势与利润流向桑基图、资产负债双环结构与偿债安全垫、现金流与杜邦 ROE 环比归因、原始三表钻取及整页零请求年份联动。
 - **工作区 Agent 全景索引规范**：新增 [AGENTS.md](AGENTS.md) 作为独立开源仓库最小全景索引，固化文档索引、已有底座指针与工程红线。
 
+### Changed
+
+- **财报计算引擎升级至 `FORMULA_VERSION = 2` 并补齐客观五维指标**：
+  - 修复 7 项数据科学/会计口径缺陷（净现金企业 `ROIC` 改用含现金稳健口径、杜邦三因子改用 `parent_net_margin` 严格闭合、`TTM` 期初存量改取上年同期、`CUMULATIVE` 周转天数按 `Q1=90/H1=180/Q3=270/FY=365` 动态匹配、跨零归母净资产 `ROE` 硬守卫置空、金融模板利息净收入/管理费自动回退、`financial_investments` 新金融工具准则科目求和聚合及权益双向反推）；
+  - 零迁移补齐 `roa`、四费细分率、`revenue_cagr_3y`/`profit_cagr_3y`、`sloan_accrual_ratio`、`capex_to_ocf`、`investing/financing_cash_flow`、`net_cash`、`payable_turnover_days`（DPO）、`cash_conversion_cycle`（CCC）、`contract_liab_to_revenue`、`receivable_yoy`、`inventory_yoy`。
+- **财报前端升级为「客观五维全景看板」**：移除主观 `0~100` 总分、等级裁决与打分雷达，重构为「顶部 6 格客观核心快照（近 5 期中位参照）+ 会计事实勾稽核查 + `①~⑤` 五维锚点导航」（盈利与回报 / 成长动能 / 现金流与盈利质量 / 资产结构与偿债安全 / 营运效率与产业链地位），全部文案改为客观事实归因。
+
 ### Fixed
 
 - **统一详情页抬头与历史估值分位带 `PE-TTM` / 红绿灯口径**：将后端 `_resolve_valuation_zone` 红绿灯阈值与文档/前端对齐至 `0.20 / 0.80`；详情估值 K 线开启盘中实时缩放并与抬头共享最新截面，修复亏损股（负 PE）取历史旧正值导致抬头与下方分位带不一致的问题。

@@ -22,6 +22,8 @@ import {
   getDemoFinancialSummary,
 } from "../mock-financials";
 import { FinancialBalanceCard } from "./financial-balance-card";
+import { FinancialEfficiencySection } from "./financial-efficiency-section";
+import { FinancialGrowthSection } from "./financial-growth-section";
 import { FinancialHealthCard } from "./financial-health-card";
 import { FinancialProfitSection } from "./financial-profit-section";
 import { FinancialQualitySection } from "./financial-quality-section";
@@ -135,7 +137,7 @@ export function FinancialsTabWorkspace({
             value={subView}
             onChange={setSubView}
             options={[
-              { value: "dashboard", label: "可视化体检看板" },
+              { value: "dashboard", label: "客观五维看板" },
               { value: "statements", label: "原始三表钻取" },
             ]}
           />
@@ -236,6 +238,7 @@ export function FinancialsTabWorkspace({
         ) : (
           <div className="space-y-[var(--grid-gap)]">
             <FinancialHealthCard
+              items={items}
               point={activePoint}
               reportTemplate={effectiveTemplate}
               isRefreshing={isRefreshing}
@@ -243,8 +246,20 @@ export function FinancialsTabWorkspace({
             <FinancialProfitSection
               items={items}
               activePoint={activePoint}
+              reportTemplate={effectiveTemplate}
+              isRefreshing={isRefreshing}
+            />
+            <FinancialGrowthSection
+              items={items}
+              activePoint={activePoint}
               selectedReportDate={selectedReportDate}
               onSelectReportDate={handleToggleDate}
+              isRefreshing={isRefreshing}
+            />
+            <FinancialQualitySection
+              items={items}
+              activePoint={activePoint}
+              reportTemplate={effectiveTemplate}
               isRefreshing={isRefreshing}
             />
             <FinancialBalanceCard
@@ -254,7 +269,7 @@ export function FinancialsTabWorkspace({
               onSelectReportDate={handleToggleDate}
               isRefreshing={isRefreshing}
             />
-            <FinancialQualitySection
+            <FinancialEfficiencySection
               items={items}
               activePoint={activePoint}
               reportTemplate={effectiveTemplate}

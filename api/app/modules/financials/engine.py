@@ -12,7 +12,7 @@ from app.modules.financials.analyzer import evaluate_health_and_flags
 from app.modules.financials.canonical import parse_financial_amount
 from app.modules.financials.models import FinancialMetric, FinancialStatement
 
-FORMULA_VERSION = 1
+FORMULA_VERSION = 2
 
 ZERO = Decimal("0")
 ONE = Decimal("1")
@@ -34,6 +34,8 @@ _FLOW_ITEM_KEYS: tuple[str, ...] = (
     "admin_expense",
     "rd_expense",
     "finance_expense",
+    "interest_income",
+    "interest_expense",
     "investment_income",
     "operating_profit",
     "total_profit",
@@ -49,6 +51,8 @@ _FLOW_ITEM_KEYS: tuple[str, ...] = (
     "credit_impairment_loss",
     "sales_cash_received",
     "operating_cash_flow",
+    "investing_cash_flow",
+    "financing_cash_flow",
     "capex",
 )
 
@@ -103,6 +107,16 @@ def _extract_raw_flows(stmt: FinancialStatement) -> dict[str, Decimal]:
         flows["operating_cash_flow"] = stmt.operating_cash_flow
     if stmt.capex is not None:
         flows["capex"] = stmt.capex
+
+    if stmt.report_template in _FINANCIAL_TEMPLATES:
+        if (
+            "net_interest_income" not in flows
+            and "interest_income" in flows
+            and "interest_expense" in flows
+        ):
+            flows["net_interest_income"] = flows["interest_income"] - flows["interest_expense"]
+        if "business_and_manage_expense" not in flows and "admin_expense" in flows:
+            flows["business_and_manage_expense"] = flows["admin_expense"]
     return flows
 
 
@@ -120,6 +134,42 @@ def _extract_raw_stocks(stmt: FinancialStatement) -> dict[str, Decimal]:
         stocks["total_liabilities"] = stmt.total_liabilities
     if stmt.parent_equity is not None:
         stocks["parent_equity"] = stmt.parent_equity
+
+    # 双向反推补齐归母权益 / 所有者权益合计 / 少数股东权益
+    tot_eq = stocks.get("total_equity")
+    par_eq = stocks.get("parent_equity")
+    min_eq = stocks.get("minority_equity")
+    if par_eq is None and tot_eq is not None:
+        par_eq = max(ZERO, tot_eq - min_eq) if min_eq is not None else tot_eq
+        stocks["parent_equity"] = par_eq
+    elif tot_eq is None and par_eq is not None:
+        tot_eq = par_eq + (min_eq or ZERO)
+        stocks["total_equity"] = tot_eq
+    elif min_eq is None and tot_eq is not None and par_eq is not None:
+        stocks["minority_equity"] = max(ZERO, tot_eq - par_eq)
+
+    # 兼容历史已入库记录补齐派生有息债
+    st_loans = stocks.get("short_term_loans")
+    due_1y = stocks.get("non_current_liab_due_1y")
+    if "short_term_debt" not in stocks and (st_loans is not None or due_1y is not None):
+        stocks["short_term_debt"] = (st_loans or ZERO) + (due_1y or ZERO)
+    if "interest_bearing_debt" not in stocks and any(
+        k in stocks
+        for k in (
+            "short_term_loans",
+            "non_current_liab_due_1y",
+            "long_term_loans",
+            "bonds_payable",
+            "lease_liabilities",
+        )
+    ):
+        stocks["interest_bearing_debt"] = (
+            (st_loans or ZERO)
+            + (due_1y or ZERO)
+            + (stocks.get("long_term_loans") or ZERO)
+            + (stocks.get("bonds_payable") or ZERO)
+            + (stocks.get("lease_liabilities") or ZERO)
+        )
     return stocks
 
 
@@ -290,14 +340,50 @@ def _avg_stock(curr: ScopeSnapshot, prev: ScopeSnapshot | None, key: str) -> Dec
     return (c_val + p_val) / TWO
 
 
+def _avg_positive_stock(
+    curr: ScopeSnapshot, prev: ScopeSnapshot | None, key: str
+) -> Decimal | None:
+    """计算期初期末平均正值权益/资本（任一端 <= 0 时返回 None，防跨零分母失真）。"""
+    c_val = curr.stocks.get(key)
+    if c_val is None or c_val <= ZERO:
+        return None
+    if prev is None:
+        return c_val
+    p_val = prev.stocks.get(key)
+    if p_val is None:
+        return c_val
+    if p_val <= ZERO:
+        return None
+    return (c_val + p_val) / TWO
+
+
+def _period_days(period_scope: str, report_type: str) -> Decimal:
+    """返回与流量窗口精确匹配的周转天数基数。"""
+    if period_scope == "SINGLE_Q":
+        return Decimal("90")
+    if period_scope == "CUMULATIVE":
+        return {
+            "Q1": Decimal("90"),
+            "H1": Decimal("180"),
+            "Q3": Decimal("270"),
+            "FY": Decimal("365"),
+        }.get(report_type, Decimal("365"))
+    return Decimal("365")
+
+
 def _find_balance_begin_snapshot(
     snap: ScopeSnapshot,
     by_year_type: Mapping[tuple[int, str], ScopeSnapshot],
     prev_seq_snap: ScopeSnapshot | None,
 ) -> ScopeSnapshot | None:
-    """FY/TTM/CUMULATIVE 取上年年末作期初；SINGLE_Q 取紧邻上一季度末。"""
-    if snap.statement.report_type == "FY" or snap.period_scope in {"FY", "TTM", "CUMULATIVE"}:
-        return by_year_type.get((snap.statement.report_date.year - 1, "FY"))
+    """TTM 优先取上年同期对齐 4 季窗口；FY/CUMULATIVE 取上年年末；SINGLE_Q 取上季末。"""
+    rdate = snap.statement.report_date
+    rtype = snap.statement.report_type
+    if snap.period_scope == "TTM":
+        same_prev = by_year_type.get((rdate.year - 1, rtype))
+        return same_prev if same_prev is not None else by_year_type.get((rdate.year - 1, "FY"))
+    if rtype == "FY" or snap.period_scope in {"FY", "CUMULATIVE"}:
+        return by_year_type.get((rdate.year - 1, "FY"))
     return prev_seq_snap
 
 
@@ -305,6 +391,7 @@ def _compute_single_metric_row(
     *,
     snap: ScopeSnapshot,
     prev_yoy: ScopeSnapshot | None,
+    prev_3y: ScopeSnapshot | None,
     prev_qoq: ScopeSnapshot | None,
     begin_stock_snap: ScopeSnapshot | None,
 ) -> FinancialMetric:
@@ -364,7 +451,7 @@ def _compute_single_metric_row(
         _q6(net_np / revenue) if (net_np is not None and revenue and revenue > ZERO) else None
     )
 
-    avg_p_eq = _avg_stock(snap, begin_stock_snap, "parent_equity")
+    avg_p_eq = _avg_positive_stock(snap, begin_stock_snap, "parent_equity")
     avg_assets = _avg_stock(snap, begin_stock_snap, "total_assets")
     roe_raw = _safe_div(parent_np, avg_p_eq)
     roe = _q6(roe_raw) if roe_raw is not None else None
@@ -373,11 +460,15 @@ def _compute_single_metric_row(
     em_raw = _safe_div(avg_assets, avg_p_eq)
     equity_multiplier = _q6(em_raw) if em_raw is not None else None
 
-    # ROIC = NOPAT / 平均投入资本（仅一般工商）
+    # ROIC = NOPAT / 平均投入资本（A股稳健口径：IC = 所有者权益 + 总有息负债，不暴力扣全额现金）
     roic: Decimal | None = None
     if not is_financial:
         op_profit = flows.get("operating_profit")
-        fin_exp = flows.get("finance_expense") or ZERO
+        int_exp_raw = flows.get("interest_expense")
+        if int_exp_raw is None:
+            int_exp = max(ZERO, flows.get("finance_expense") or ZERO)
+        else:
+            int_exp = max(ZERO, int_exp_raw)
         tot_profit = flows.get("total_profit")
         inc_tax = flows.get("income_tax")
         eff_tax = Decimal("0.25")
@@ -393,18 +484,20 @@ def _compute_single_metric_row(
             if eq is None:
                 return None
             ib = sp.stocks.get("interest_bearing_debt") or ZERO
-            cash = sp.stocks.get("cash_and_equivalents") or ZERO
-            return eq + ib - cash
+            return eq + ib
 
         curr_ic = _invested_cap(snap)
         prev_ic = _invested_cap(begin_stock_snap)
-        avg_ic = (
-            ((curr_ic + prev_ic) / TWO)
-            if (curr_ic is not None and prev_ic is not None)
-            else curr_ic
-        )
+        avg_ic: Decimal | None = None
+        if curr_ic is not None and curr_ic > ZERO:
+            if prev_ic is not None and prev_ic <= ZERO:
+                avg_ic = None
+            elif prev_ic is not None:
+                avg_ic = (curr_ic + prev_ic) / TWO
+            else:
+                avg_ic = curr_ic
         if op_profit is not None and avg_ic is not None and avg_ic > ZERO:
-            ebit = op_profit + max(ZERO, fin_exp)
+            ebit = op_profit + int_exp
             nopat = ebit * (ONE - eff_tax)
             roic = _q6(nopat / avg_ic)
 
@@ -442,39 +535,97 @@ def _compute_single_metric_row(
         else None
     )
 
-    # 扩展指标 extra_metrics
+    # 扩展客观五维指标 extra_metrics
     extra: dict[str, Any] = {}
+    if revenue is not None and revenue > ZERO:
+        if parent_np is not None:
+            extra["parent_net_margin"] = str(_q6(parent_np / revenue))
+        if deducted_np is not None:
+            extra["deducted_net_margin"] = str(_q6(deducted_np / revenue))
+    if parent_np is not None and net_np is not None and net_np > ZERO:
+        extra["parent_profit_ratio"] = str(_q6(parent_np / net_np))
+    if deducted_np is not None and parent_np is not None and parent_np > ZERO:
+        extra["deducted_to_parent_ratio"] = str(_q6(deducted_np / parent_np))
+    if net_np is not None and avg_assets is not None and avg_assets > ZERO:
+        extra["roa"] = str(_q6(net_np / avg_assets))
+        if ocf is not None:
+            extra["sloan_accrual_ratio"] = str(_q6((net_np - ocf) / avg_assets))
+    if capex is not None and ocf is not None and ocf > ZERO:
+        extra["capex_to_ocf"] = str(_q6(capex / ocf))
+    if (inv_cf := flows.get("investing_cash_flow")) is not None:
+        extra["investing_cash_flow"] = str(_q4(inv_cf))
+    if (fin_cf := flows.get("financing_cash_flow")) is not None:
+        extra["financing_cash_flow"] = str(_q4(fin_cf))
+    if ib_debt is not None and total_assets is not None and total_assets > ZERO:
+        extra["interest_bearing_debt_ratio"] = str(_q6(ib_debt / total_assets))
+    if recv_yoy is not None:
+        extra["receivable_yoy"] = str(recv_yoy)
+    if inv_yoy is not None:
+        extra["inventory_yoy"] = str(inv_yoy)
+
+    # 3年复合增速（仅 FY / TTM 且基期与当期皆 > 0）
+    if snap.period_scope in {"FY", "TTM"} and prev_3y is not None:
+        b_rev = prev_3y.flows.get("total_operating_revenue") or prev_3y.flows.get(
+            "operating_revenue"
+        )
+        if revenue is not None and revenue > ZERO and b_rev is not None and b_rev > ZERO:
+            cagr_rev = (float(revenue / b_rev) ** (1.0 / 3.0)) - 1.0
+            extra["revenue_cagr_3y"] = str(_q6(Decimal(str(cagr_rev))))
+        b_np = prev_3y.flows.get("parent_net_profit")
+        if parent_np is not None and parent_np > ZERO and b_np is not None and b_np > ZERO:
+            cagr_np = (float(parent_np / b_np) ** (1.0 / 3.0)) - 1.0
+            extra["profit_cagr_3y"] = str(_q6(Decimal(str(cagr_np))))
+
     if not is_financial:
         if curr_assets is not None and curr_liab is not None and curr_liab > ZERO:
             quick_num = curr_assets - (inventory or ZERO)
             extra["quick_ratio"] = str(_q6(quick_num / curr_liab))
+        if cash_val is not None:
+            extra["net_cash"] = str(_q4(cash_val - (ib_debt or ZERO)))
         if cash_val is not None and st_debt is not None and st_debt > ZERO:
             extra["cash_to_short_debt"] = str(_q6(cash_val / st_debt))
         sales_cash = flows.get("sales_cash_received")
         if sales_cash is not None and revenue is not None and revenue > ZERO:
             extra["cash_to_revenue"] = str(_q6(sales_cash / revenue))
         rd_exp = flows.get("rd_expense")
-        if rd_exp is not None and revenue is not None and revenue > ZERO:
-            extra["rd_expense_ratio"] = str(_q6(rd_exp / revenue))
         sell_e = flows.get("selling_expense")
         adm_e = flows.get("admin_expense")
         fin_e = flows.get("finance_expense")
-        if (
-            revenue is not None
-            and revenue > ZERO
-            and any(x is not None for x in (sell_e, adm_e, rd_exp, fin_e))
-        ):
-            period_sum = (sell_e or ZERO) + (adm_e or ZERO) + (rd_exp or ZERO) + (fin_e or ZERO)
-            extra["period_expense_ratio"] = str(_q6(period_sum / revenue))
+        if revenue is not None and revenue > ZERO:
+            if sell_e is not None:
+                extra["selling_expense_ratio"] = str(_q6(sell_e / revenue))
+            if adm_e is not None:
+                extra["admin_expense_ratio"] = str(_q6(adm_e / revenue))
+            if rd_exp is not None:
+                extra["rd_expense_ratio"] = str(_q6(rd_exp / revenue))
+            if fin_e is not None:
+                extra["finance_expense_ratio"] = str(_q6(fin_e / revenue))
+            if any(x is not None for x in (sell_e, adm_e, rd_exp, fin_e)):
+                period_sum = (sell_e or ZERO) + (adm_e or ZERO) + (rd_exp or ZERO) + (fin_e or ZERO)
+                extra["period_expense_ratio"] = str(_q6(period_sum / revenue))
+            contract_l = stocks.get("contract_liabilities")
+            if contract_l is not None:
+                extra["contract_liab_to_revenue"] = str(_q6(contract_l / revenue))
 
-        days = Decimal("90") if snap.period_scope == "SINGLE_Q" else Decimal("365")
+        days = _period_days(snap.period_scope, stmt.report_type)
+        dio_val: Decimal | None = None
+        dso_val: Decimal | None = None
+        dpo_val: Decimal | None = None
         avg_inv = _avg_stock(snap, begin_stock_snap, "inventory")
         if avg_inv is not None and op_cost is not None and op_cost > ZERO:
-            extra["inventory_turnover_days"] = str(_q2((avg_inv * days) / op_cost))
+            dio_val = _q2((avg_inv * days) / op_cost)
+            extra["inventory_turnover_days"] = str(dio_val)
         avg_recv = _avg_stock(snap, begin_stock_snap, "accounts_receivable")
         if avg_recv is not None and revenue is not None and revenue > ZERO:
-            extra["receivable_turnover_days"] = str(_q2((avg_recv * days) / revenue))
-    elif tmpl == "BANK":
+            dso_val = _q2((avg_recv * days) / revenue)
+            extra["receivable_turnover_days"] = str(dso_val)
+        avg_pay = _avg_stock(snap, begin_stock_snap, "accounts_payable")
+        if avg_pay is not None and op_cost is not None and op_cost > ZERO:
+            dpo_val = _q2((avg_pay * days) / op_cost)
+            extra["payable_turnover_days"] = str(dpo_val)
+        if dso_val is not None and dpo_val is not None:
+            extra["cash_conversion_cycle"] = str(_q2((dio_val or ZERO) + dso_val - dpo_val))
+    else:
         net_int = flows.get("net_interest_income")
         bm_exp = flows.get("business_and_manage_expense")
         if net_int is not None and revenue is not None and revenue > ZERO:
@@ -575,6 +726,7 @@ def compute_financial_metrics_for_asset(
             rdate = sp.statement.report_date
             rtype = sp.statement.report_type
             prev_yoy = by_year_type.get((rdate.year - 1, rtype))
+            prev_3y = by_year_type.get((rdate.year - 3, rtype))
             seq = _quarter_seq(sp.statement)
             prev_qoq = by_seq.get(seq - 1) if scope_name == "SINGLE_Q" else None
             begin_snap = _find_balance_begin_snapshot(sp, by_year_type, by_seq.get(seq - 1))
@@ -582,6 +734,7 @@ def compute_financial_metrics_for_asset(
             metric = _compute_single_metric_row(
                 snap=sp,
                 prev_yoy=prev_yoy,
+                prev_3y=prev_3y,
                 prev_qoq=prev_qoq,
                 begin_stock_snap=begin_snap,
             )

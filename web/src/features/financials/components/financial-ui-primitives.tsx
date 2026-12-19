@@ -1,6 +1,6 @@
 "use client";
 
-import { HelpCircle, Sparkles } from "lucide-react";
+import { HelpCircle, Info } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
@@ -15,7 +15,7 @@ const DOT_COLOR: Record<InsightResult["tone"], string> = {
 };
 
 /**
- * 全站统一低饱和度「一句话投研结论条」（Studio Minimal 克制配色）。
+ * 全站统一低饱和度「客观事实摘要条」（Studio Minimal 克制配色）。
  */
 export function InsightBanner({
   insight,
@@ -33,7 +33,7 @@ export function InsightBanner({
     >
       <div className="flex min-w-0 items-center gap-2 text-[var(--text-secondary)]">
         <span className={cn("h-2 w-2 shrink-0 rounded-full", DOT_COLOR[insight.tone])} />
-        <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+        <Info className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
         <span className="leading-snug">{insight.summary}</span>
       </div>
       {insight.tags.length > 0 ? (
@@ -53,7 +53,7 @@ export function InsightBanner({
 }
 
 /**
- * 财务指标口径与阈值悬浮提示（纯 CSS hover/focus 展开，零外部弹窗依赖）。
+ * 财务指标口径公式悬浮提示（纯 CSS hover/focus 展开，零外部弹窗依赖）。
  */
 export function MetricHelpTip({ metricKey }: { metricKey: keyof typeof METRIC_GLOSSARY }) {
   const entry = METRIC_GLOSSARY[metricKey];
@@ -75,10 +75,42 @@ export function MetricHelpTip({ metricKey }: { metricKey: keyof typeof METRIC_GL
         <span className="block font-semibold text-[var(--text-primary)]">{entry.title}</span>
         <span className="mt-1 block text-[var(--text-muted)]">公式：{entry.formula}</span>
         <span className="mt-0.5 block font-medium text-sky-600 dark:text-sky-400">
-          参考：{entry.benchmark}
+          口径：{entry.reference}
         </span>
         <span className="mt-1 block">{entry.meaning}</span>
       </span>
     </span>
+  );
+}
+
+/**
+ * 五维客观指标小方格（统一 tabular-nums、公式提示与自身历史参照副文）。
+ */
+export function ObjectiveKpiTile({
+  label,
+  value,
+  sub,
+  metricKey,
+}: {
+  label: string;
+  value: string;
+  sub?: string | null;
+  metricKey?: keyof typeof METRIC_GLOSSARY;
+}) {
+  return (
+    <div className="rounded-[var(--radius-card)] border border-[var(--hairline)] bg-[var(--surface-muted)]/35 px-3 py-2.5">
+      <div className="flex items-center text-[11px] text-[var(--text-muted)]">
+        <span className="truncate">{label}</span>
+        {metricKey ? <MetricHelpTip metricKey={metricKey} /> : null}
+      </div>
+      <div className="num-tabular mt-0.5 text-base font-semibold text-[var(--text-primary)]">
+        {value}
+      </div>
+      {sub ? (
+        <div className="num-tabular mt-0.5 truncate text-[10px] text-[var(--text-muted)]">
+          {sub}
+        </div>
+      ) : null}
+    </div>
   );
 }
