@@ -42,7 +42,7 @@
 
 <br>
 
-> **当前版本：`v0.1.4`** —— 已完成 Slice 1 全栈闭环及 `v0.1.1` ~ `v0.1.4` 看盘专业化增强，覆盖 PostgreSQL **8 张核心表**、6 组 **31 个 REST API 端点**、`AKShare 1.20.76` 多源异步并发同步、前后端 4 级分级缓存与 `/data-ops` 熔断运维中心。
+> **当前版本：`v0.2.0`** —— 已完成 Slice 1 全栈看盘闭环（`v0.1.0` ~ `v0.1.4`）及 Slice 2 财报分析全栈底座与客观五维全景看板（`v0.2.0`），覆盖 PostgreSQL **10 张核心表**、7 组 **35 个 REST API 端点**、`AKShare 1.20.76` 多源异步并发同步、前后端 4 级分级缓存与 `/data-ops` 熔断运维中心。
 
 ---
 
@@ -204,11 +204,12 @@ pnpm dev
 
 | 模块 | 当前状态 | 能力范围 |
 |---|---|---|
-| **自选观测与市场温度（Watchlist）** | `✅ 已发布 (v0.1.0 ~ v0.1.3)` | 自定义分组、涨平跌/活跃度、全市场与自选行业热力图、缩略分时、4 级分级缓存与条件筛选 |
-| **标的行情与 ETF 穿透（Asset Detail）** | `✅ 已发布 (v0.1.0 ~ v0.1.3)` | 三态 K 线、五档盘口、跨品种叠加、历史估值分位带、ETF 实时 IOPV/折溢价与成分股穿透 |
-| **数据运维与熔断中心（Data Ops）** | `✅ 已发布 (v0.1.0 ~ v0.1.3)` | 行情交易日水位监控、APScheduler 盘后补采、6 桶域名级熔断控制与 `.jsonl` 结构化日志流 |
-| **基础工程与 CI 门禁（Engineering）** | `✅ 已发布 (v0.1.0 ~ v0.1.3)` | Windows 一键自愈脚本、GitHub Actions 前后端双 Job 门禁、OpenAPI 强类型契约生成 |
-| **财报三表与筹码资金（Slice 2 / v0.1.4）** | `🚧 下一阶段` | 分行业财报模板与单季/TTM 引擎、经营分红追踪、分屏看盘模式、CYQ 筹码与资金席位拼图 |
+| **自选观测与市场温度（Watchlist）** | `✅ 已发布 (v0.1.0 ~ v0.1.4)` | 自定义分组、涨平跌/活跃度、全市场与自选行业热力图、缩略分时、4 级分级缓存与条件筛选 |
+| **标的行情与 ETF 穿透（Asset Detail）** | `✅ 已发布 (v0.1.0 ~ v0.1.4)` | 三态 K 线、五档盘口、跨品种叠加、历史估值分位带、ETF 实时 IOPV/折溢价与成分股穿透、241 槽全交易日分时、盘中 30s 自动刷新、自选快捷巡检切换条与 CYQ 筹码分布 |
+| **数据运维与熔断中心（Data Ops）** | `✅ 已发布 (v0.1.0 ~ v0.1.4)` | 行情交易日水位监控、APScheduler 盘后补采、6 桶域名级熔断控制与 `.jsonl` 结构化日志流 |
+| **基础工程与 CI 门禁（Engineering）** | `✅ 已发布 (v0.1.0 ~ v0.1.4)` | Windows 一键自愈脚本、GitHub Actions 前后端双 Job 门禁、OpenAPI 强类型契约生成 |
+| **财报分析底座与客观五维看板（Slice 2 / v0.2.0）** | `✅ 已发布 (v0.2.0)` | 三表落库与 `em_f10/sina/ths` 多源降级、`Decimal` 多口径引擎（FY/单季/TTM/累计）、`FORMULA_VERSION = 2` 量化校准与客观五维全景看板 |
+| **经营构成、分红股息率与同业对比（Slice 2 / v0.2.1）** | `🚧 下一阶段` | 主营业务产品/地区结构拆解、历史分红派息与股息率曲线、申万同业核心指标横向对比 |
 | **驾驶舱与投资复盘（Dashboard & Review）** | `📋 远期规划` | 全局资产配置概览、持仓账本与交易流水、收益归因与投资纪律（IPS）沉淀 |
 | **量化实验室与原生 AI（Quant & FastMCP）** | `📋 远期规划` | 策略参数化历史回测、组合再平衡模拟、原生 `FastMCP` 只读投研工具接口 |
 
@@ -218,6 +219,7 @@ pnpm dev
 
 - [总体架构设计（architecture.md）](docs/architecture.md)：系统分层图、页面信息架构、PostgreSQL 双 Schema 骨架、全局契约与插件/MCP 边界。
 - [自选观测模块设计（docs/modules/watchlist/）](docs/modules/watchlist/README.md)：自选模块数据模型（8 表 ER 图，含 `trade_records`、`asset_constituents`）、衍生计算与可插拔指标、`AKShare 1.20.76` 多源同步韧性与分级缓存、REST API（31 端点）与前端交互规范（`ui-spec.md`）。
+- [财报分析与经营分红模块设计（docs/modules/financials/）](docs/modules/financials/README.md)：Slice 2 财报模块数据模型（2 表 ER 图与跨库引用规范）、`FORMULA_VERSION = 2` 多口径财务计算口径、`em_f10/sina/ths` 多源同步降级策略、REST API（4 端点）与客观五维看板交互规范（`ui-spec.md`）。
 - [UI/UX 与皮肤视觉设计规范（ui-ux-design.md）](docs/ui-ux-design.md)：Design Tokens、动效规范、金融图表契约与多皮肤扩展架构。
 - [工程管理与开发规范（engineering-rules.md）](docs/engineering-rules.md)：Git 分支与提交规范、SemVer 版本管理、简体中文注释、draw.io 绘图与日志可观测性规范。
 - [变更日志（CHANGELOG.md）](CHANGELOG.md)：按版本记录里程碑能力、金融口径变化、重要修复与破坏性改动。

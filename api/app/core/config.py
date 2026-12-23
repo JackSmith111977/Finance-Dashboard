@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "Finance Dashboard API"
-    app_version: str = "0.1.4"
+    app_version: str = "0.2.0"
     env: str = "development"
     api_port: int = 8000
     database_url: str = "postgresql+psycopg://finance:change_me@localhost:5432/finance_dashboard"
