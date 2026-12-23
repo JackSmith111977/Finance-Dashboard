@@ -1,6 +1,6 @@
 # 财报分析与经营分红 — 数据结构与约束规范（Data Model）
 
-> **更新日期**：2026-12-18 ｜ **状态**：已实现（`v0.2.0`；`v0.2.1` 两表预留）
+> **更新日期**：2026-12-23 ｜ **状态**：已实现（`v0.2.0`；`v0.2.1` 两表预留）
 > **所属模块**：[财报分析与经营分红总览](README.md) ｜ **适用目录**：`api/app/modules/financials`
 
 ---
@@ -12,7 +12,7 @@
 | 归属阶段 | 表名 | 主键 / 唯一键 | 核心职责 |
 |---|---|---|---|
 | **`v0.2.0`**（新建） | `market.financial_statements` | `PK (asset_id, report_date)` | 财报事实底表（1 期 1 行合并三表核心锚点 + 规范化三表 `JSONB`） |
-| **`v0.2.0`**（新建） | `market.financial_metrics` | `PK (asset_id, period_scope, report_date)` | 多口径衍生指标与 30 秒体检缓存（`FY` / `SINGLE_Q` / `TTM` / `CUMULATIVE`） |
+| **`v0.2.0`**（新建） | `market.financial_metrics` | `PK (asset_id, period_scope, report_date)` | 多口径衍生指标、会计核查与兼容评分缓存（`FY` / `SINGLE_Q` / `TTM` / `CUMULATIVE`） |
 | **`v0.2.1`**（预留） | `market.revenue_breakdowns` | `PK id` / `UQ (asset_id, report_date, category_type, item_name)` | 个股主营构成（按产品 / 行业 / 地区） |
 | **`v0.2.1`**（预留） | `market.dividends` | `PK id` / `UQ (asset_id, ex_dividend_date, report_date, event_type)` | 个股分红送配与 ETF 分红（反哺 TTM 股息率） |
 | **已有表**（锚点） | `market.assets` | `PK asset_id` | 同步财报后按真实模板自动回写 `report_template` |
@@ -86,10 +86,10 @@
 | `ocf_to_net_profit` | `NUMERIC(10, 6)` | `NULL` | 净现比（小数比例） |
 | `goodwill_to_equity` | `NUMERIC(10, 6)` | `NULL` | 商誉占净资产比例（小数比例） |
 | `current_ratio` | `NUMERIC(12, 6)` | `NULL` | 流动比率（倍数） |
-| `health_score` | `SMALLINT` | `NULL` | 30 秒体检评分（`0` ~ `100`） |
-| `health_grade` | `VARCHAR(16)` | `NULL` | 体检等级：`STRONG` / `NEUTRAL` / `CAUTION` / `RISK` |
-| `risk_flags` | `JSONB` | `NOT NULL DEFAULT '[]'` | 排雷明细：`[{code, level, title, value, threshold, detail}]` |
-| `extra_metrics` | `JSONB` | `NOT NULL DEFAULT '{}'` | 速动比、现金短债比、收现比、周转天数、研发费用率、QoQ 及金融模板指标 |
+| `health_score` | `SMALLINT` | `NULL` | 体检评分（`0` ~ `100`；后端兼容保留，前端客观五维看板不展示） |
+| `health_grade` | `VARCHAR(16)` | `NULL` | 体检等级：`STRONG` / `NEUTRAL` / `CAUTION` / `RISK`（后端兼容保留，前端客观五维看板不展示） |
+| `risk_flags` | `JSONB` | `NOT NULL DEFAULT '[]'` | 会计事实勾稽核查明细：`[{code, level, title, value, threshold, detail}]` |
+| `extra_metrics` | `JSONB` | `NOT NULL DEFAULT '{}'` | `v2` 扩展指标：`parent_net_margin`、`roa`、`revenue_cagr_3y`/`profit_cagr_3y`、`sloan_accrual_ratio`、`capex_to_ocf`、`investing_cash_flow`/`financing_cash_flow`、`net_cash`、`quick_ratio`、`cash_to_short_debt`、`cash_to_revenue`、四费细分率、`DIO`/`DSO`/`DPO`/`CCC`、`contract_liab_to_revenue`、`receivable_yoy`/`inventory_yoy`、`QoQ` 及金融模板指标 |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | 计算落库时间 |
 
 - **约束与索引**：`CHECK (period_scope IN ('FY','SINGLE_Q','TTM','CUMULATIVE'))`、`CHECK (health_score IS NULL OR health_score BETWEEN 0 AND 100)`、`CHECK (health_grade IS NULL OR health_grade IN ('STRONG','NEUTRAL','CAUTION','RISK'))`；`IDX (asset_id, period_scope, report_date DESC)`、`IDX (period_scope, report_date DESC)`。
@@ -99,7 +99,7 @@
 ## 三、 Canonical `JSONB` 契约约定
 
 - **三表明细键值规范**：`balance_sheet_items` / `income_statement_items` / `cash_flow_items` 严禁写入上游裸 Key，由 Provider 映射为全英文 `snake_case` Canonical Key；值一律存基准币种「元」的 `Decimal` 字符串（**无值不写**），常见键值如下：
-  - `balance_sheet_items`：`current_assets`、`current_liabilities`、`total_equity`、`cash_and_equivalents`、`accounts_receivable`、`inventory`、`contract_liabilities`、`goodwill`、`short_term_debt`、`interest_bearing_debt`、`total_shares`（股）；金融扩展：`loans_and_advances`、`customer_deposits` 等。
+  - `balance_sheet_items`：`current_assets`、`current_liabilities`、`total_equity`、`minority_equity`、`cash_and_equivalents`、`financial_investments`（CAS 22 新金融工具准则多科目求和聚合）、`accounts_receivable`、`notes_receivable`、`prepayments`、`inventory`、`fixed_assets`、`cip`、`intangible_assets`、`long_term_equity_investment`、`accounts_payable`、`notes_payable`、`contract_liabilities`、`goodwill`、`short_term_debt`、`interest_bearing_debt`、`total_shares`（股）；金融扩展：`loans_and_advances`、`customer_deposits` 等。
   - `income_statement_items`：`operating_cost`、`operating_tax`、`selling_expense`、`admin_expense`、`rd_expense`、`finance_expense`、`investment_income`、`operating_profit`、`income_tax`、`net_profit`、`basic_eps`、`diluted_eps`；金融扩展：`net_interest_income`、`net_fee_income`、`earned_premiums`、`brokerage_net_income` 等。
   - `cash_flow_items`：`sales_cash_received`、`investing_cash_flow`、`financing_cash_flow`、`dividends_paid_cash` 等。
 - **`source_meta` 契约**：`{"bs": "em_f10|sina|ths", "is": "...", "cf": "...", "announce_complete": true, "schema_version": 1}`。

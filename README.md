@@ -42,7 +42,7 @@
 
 <br>
 
-> **当前版本：`v0.2.0`** —— 已完成 Slice 1 全栈看盘闭环（`v0.1.0` ~ `v0.1.4`）及 Slice 2 财报分析全栈底座与客观五维全景看板（`v0.2.0`），覆盖 PostgreSQL **10 张核心表**、7 组 **35 个 REST API 端点**、`AKShare 1.20.76` 多源异步并发同步、前后端 4 级分级缓存与 `/data-ops` 熔断运维中心。
+> **当前版本：`v0.2.0`** —— 已完成 Slice 1 全栈看盘闭环（`v0.1.0` ~ `v0.1.4`）及 Slice 2 财报分析全栈底座与客观五维全景看板（`v0.2.0`），覆盖 PostgreSQL **10 张核心表**、8 组 **35 个 REST API 端点**、`AKShare 1.20.76` 多源异步并发同步、前后端 4 级分级缓存与 `/data-ops` 熔断运维中心。
 
 ---
 
@@ -86,7 +86,7 @@
       <br>
       <strong>数据中心与熔断运维（<code>/data-ops</code>）</strong>
       <br>
-      <sub>交易日水位监控、盘后定时调度状态、手动补采与 6 桶隔离域名级熔断器。</sub>
+      <sub>交易日水位监控、盘后定时调度状态、手动补采与 9 桶隔离域名级熔断器。</sub>
     </td>
   </tr>
 </table>
@@ -96,9 +96,10 @@
 ## 核心亮点
 
 - **全链路金融数值精度**：后端价格、成交额、估值比率与份额全链路采用 `Decimal` 与 PostgreSQL `NUMERIC` 存储，比率类指标统一按小数比例归一化，杜绝浮点误差。
-- **多源韧性与 4 级分级缓存**：围绕 `AKShare 1.20.76` 构建腾讯实时快照、新浪行情、东财/中证/国证等多源回退链路，结合 **6 桶域名级熔断器** 与指数退避冷却；前后端按实时性分层缓存（30s 快照 / 15m 基本面 / 7d 静态权重）。
+- **多源韧性与 4 级分级缓存**：围绕 `AKShare 1.20.76` 构建腾讯实时快照、新浪行情、东财 F10/中证/国证/同花顺等多源回退链路（财报三表走 `em_f10 -> sina -> ths` 三通道降级），结合 **9 桶域名级熔断器**（`sina`/`tx`/`em_push2`/`em_datacenter`/`em_f10`/`ths`/`cninfo`/`csindex`/`legulegu`）与指数退避冷却；前后端按实时性分层缓存（30s 快照 / 15m 基本面 / 7d 静态权重）。
 - **专业看盘与跨品种叠加**：自研 SVG 金融图表引擎，支持 K 线「悬浮 / 锁定单根 / 区间测算」三态交互、可拖拽浮层信息栈、纵横轴无极密度滑块，以及分时/K 线跨品种涨跌幅叠加对比。
 - **ETF 实时透视与成分股穿透**：零额外请求提取盘中 `IOPV`、折溢价率与基金份额，整合沪深 PCF 清单、季度持仓与中证/国证指数权重，支持 CR10 集中度、行业暴露分布与当日拉动贡献排序。
+- **财报客观五维全景看板（`FORMULA_VERSION = 2`）**：落地三表双库存储与 `em_f10 -> sina -> ths` 三源降级抓取，后端 `Decimal` 确定性合成 `FY / 单季 / TTM / 累计` 多口径指标（ROE/ROIC/杜邦归母闭合/Sloan 应计/CCC），前端呈现客观五维分析（盈利、成长、现金流、偿债、营运）、防截断利润桑基图、资产负债双环与原始三表零请求年份联动。
 - **多皮肤 Design Token 与原生 MCP 边界**：内置 `useChartTheme()` 驱动亮/暗双模式与多套桌面级皮肤切换，后端原生预留 `FastMCP` 只读工具接口与数据源插件抽象。
 
 ---
@@ -126,6 +127,7 @@
 finance-dashboard/
 ├── README.md         # 项目总览与快速开始
 ├── CHANGELOG.md      # 版本变更日志
+├── AGENTS.md         # 仓库全景索引与工程开发红线
 ├── start.bat         # Windows 一键极速启动（生产模式：清旧进程 / 冲突端口自动顺延 / DB+API+Web）
 ├── start-dev.bat     # Windows 一键开发启动（uvicorn --reload + next dev --turbopack）
 ├── stop.bat          # Windows 一键清理前后端进程树（支持传参 -StopDb 一并停止数据库）
@@ -139,7 +141,9 @@ finance-dashboard/
 
 **相关架构与机制图（均附带 `.drawio` 源文件）**：
 - [自选模块 8 表 ER 图（watchlist-er.png）](docs/modules/watchlist/diagrams/watchlist-er.png)
-- [多源同步与 6 桶域名级熔断机制（watchlist-sync-resilience.png）](docs/modules/watchlist/diagrams/watchlist-sync-resilience.png)
+- [财报模块 ER 关系图（financials-er.png）](docs/modules/financials/diagrams/financials-er.png)
+- [财报多源三通道同步与计算流水线（financials-sync-pipeline.png）](docs/modules/financials/diagrams/financials-sync-pipeline.png)
+- [多源同步与域名级熔断机制（watchlist-sync-resilience.png，Slice 1 6 桶底座，v0.2.0 扩展至 9 桶）](docs/modules/watchlist/diagrams/watchlist-sync-resilience.png)
 - [前后端并行调度与 4 级缓存管线（watchlist-request-concurrency.png）](docs/modules/watchlist/diagrams/watchlist-request-concurrency.png)
 - [衍生指标计算管线（watchlist-metric-pipeline.png）](docs/modules/watchlist/diagrams/watchlist-metric-pipeline.png)
 - [K 线三态交互状态机（kline-interaction-fsm.png）](docs/modules/watchlist/diagrams/kline-interaction-fsm.png)
@@ -206,7 +210,7 @@ pnpm dev
 |---|---|---|
 | **自选观测与市场温度（Watchlist）** | `✅ 已发布 (v0.1.0 ~ v0.1.4)` | 自定义分组、涨平跌/活跃度、全市场与自选行业热力图、缩略分时、4 级分级缓存与条件筛选 |
 | **标的行情与 ETF 穿透（Asset Detail）** | `✅ 已发布 (v0.1.0 ~ v0.1.4)` | 三态 K 线、五档盘口、跨品种叠加、历史估值分位带、ETF 实时 IOPV/折溢价与成分股穿透、241 槽全交易日分时、盘中 30s 自动刷新、自选快捷巡检切换条与 CYQ 筹码分布 |
-| **数据运维与熔断中心（Data Ops）** | `✅ 已发布 (v0.1.0 ~ v0.1.4)` | 行情交易日水位监控、APScheduler 盘后补采、6 桶域名级熔断控制与 `.jsonl` 结构化日志流 |
+| **数据运维与熔断中心（Data Ops）** | `✅ 已发布 (v0.1.0 ~ v0.1.4)` | 行情交易日水位监控、APScheduler 盘后补采、9 桶域名级熔断控制与 `.jsonl` 结构化日志流 |
 | **基础工程与 CI 门禁（Engineering）** | `✅ 已发布 (v0.1.0 ~ v0.1.4)` | Windows 一键自愈脚本、GitHub Actions 前后端双 Job 门禁、OpenAPI 强类型契约生成 |
 | **财报分析底座与客观五维看板（Slice 2 / v0.2.0）** | `✅ 已发布 (v0.2.0)` | 三表落库与 `em_f10/sina/ths` 多源降级、`Decimal` 多口径引擎（FY/单季/TTM/累计）、`FORMULA_VERSION = 2` 量化校准与客观五维全景看板 |
 | **经营构成、分红股息率与同业对比（Slice 2 / v0.2.1）** | `🚧 下一阶段` | 主营业务产品/地区结构拆解、历史分红派息与股息率曲线、申万同业核心指标横向对比 |

@@ -1,6 +1,6 @@
 # 财报分析与经营分红 — API 接口契约（API Contract）
 
-> **更新日期**：2026-12-18 ｜ **状态**：已实现（`v0.2.0` 核心 4 端点；`v0.2.1` 3 端点预留）
+> **更新日期**：2026-12-23 ｜ **状态**：已实现（`v0.2.0` 核心 4 端点；`v0.2.1` 3 端点预留）
 > **所属模块**：[财报分析与经营分红总览](README.md) ｜ **关联规范**：[data-model.md](data-model.md)、[calculations.md](calculations.md)、[data-sync.md](data-sync.md)
 
 ---
@@ -23,7 +23,7 @@
 
 ### 1. `GET /api/v1/assets/{asset_id}/financials/summary`
 
-获取详情页「财报分析」顶部 30 秒体检卡、核心摘要指标与利润流向桑基图数据。
+获取详情页「财报分析」顶部客观快照、会计事实勾稽核查、资产双环与利润流向桑基图数据（后端向后兼容保留 `health_score`/`health_grade`/`health_dimensions` 字段，前端默认呈现客观五维看板而不展示主观评分）。
 
 - **Query 参数**：`period_scope`（`TTM` | `FY` | `SINGLE_Q`，默认 `TTM`）
 
@@ -46,7 +46,7 @@
 
 ### 2. `GET /api/v1/assets/{asset_id}/financials/metrics`
 
-获取多期财务指标时序；序列内每条记录携带该期的雷达五维分、体检状态、资产负债切片与桑基图结构，支撑前端**点击任意年份零请求瞬时联动整页**。
+获取多期财务指标时序；序列内每条记录携带该期全量客观指标（含 `extra_metrics`）、会计勾稽核查、资产负债切片与桑基图结构（兼容保留 `health_*` 字段），支撑前端**点击任意年份零请求瞬时联动整页**。
 
 - **Query 参数**：`period_scope`（`FY` | `SINGLE_Q` | `TTM` | `CUMULATIVE`，默认 `FY`）、`limit`（`1..60`，默认 `20`）
 
