@@ -1,6 +1,6 @@
 # 综合个人金融看板 — 总体架构设计（Thin Architecture）
 
-> **更新日期**：2026-12-23 ｜ **适用项目**：`apps/finance-dashboard/`
+> **更新日期**：2026-12-24 ｜ **适用项目**：`apps/finance-dashboard/`
 > **核心原则**：**薄总体 + 垂直切片（Just Enough Architecture + Vertical Slice）** —— 先冻结跨模块不变量、接口边界与骨架，再按业务模块逐个垂直打穿落地；**单一后端真相源**（FastAPI 唯一持有数据与业务逻辑，Next.js 专注前端渲染与轻量 BFF 代理）。
 > **架构图规范**：项目内所有架构图、模块关系图与流程设计图**统一采用 draw.io 绘制**（禁止使用 ASCII 绘图），`.drawio` 可编辑源文件与导出的高分辨率 `.png` 分别存放在全局 `docs/diagrams/` 或模块 `docs/modules/<module>/diagrams/`，并在 Markdown 文档中直接嵌入 `.png` 图片。
 
@@ -43,8 +43,8 @@
 ├── /watchlist                # 2. 自选观测 (Watchlist & Screener)：自定义分组、估值红绿灯、条件选股器
 ├── /asset/[assetId]          # 3. 标的研究 (Asset Detail)：按 AssetType 动态切换 Tab
 │   ├── 概览与行情估值        #    K 线（Lightweight/KLineChart）、估值历史分位、关键指标卡片
-│   ├── 财报分析              #    个股专属（顶部客观速览与勾稽核查 → 五维全景看板：盈利/成长/现金流/资产偿债/营运效率 → 原始三表；v0.2.1 补齐同行对比）
-│   ├── 经营与公告            #    主营构成、分红回购、重大公告/AI 解读
+│   ├── 财报分析              #    个股专属（顶部客观速览与勾稽核查 → 五维全景看板：盈利/成长/现金流/资产偿债/营运效率 → 原始三表）
+│   ├── 经营与分红 / 分红跟踪 #    主营业务构成（产品/行业/地区）、历年分红与 TTM 股息率反哺（ETF 衔接成分股穿透）
 │   └── 研究笔记              #    绑定该标的的投资逻辑、目标价与触发条件
 ├── /quant                    # 4. 量化实验室 (Quant Lab)：策略参数表单、历史回测、相关性与再平衡模拟
 ├── /portfolio                # 5. 投资复盘 (Portfolio & Review)：持仓账本、交易流水、收益归因与 IPS 纪律
@@ -69,6 +69,8 @@
    - `market.asset_constituents`：ETF 每日 PCF / 季报重仓与中证/国证指数成分股权重穿透快照
    - `market.financial_statements`：财报原始底表（含 `report_date`、`announce_date`、`period_type`、核心标准列 + `raw_items` `JSONB` 存原始科目明细）
    - `market.financial_metrics`：多口径衍生指标与勾稽核查缓存（`FY` / `SINGLE_Q` / `TTM` / `CUMULATIVE`、杜邦闭合因子、FCF、Sloan 应计、CCC 及兼容保留字段，按 `formula_version` 零外网重算）
+   - `market.revenue_breakdowns`：个股主营业务构成（按产品 / 行业 / 地区拆分收入、占比、成本与毛利率）
+   - `market.dividends`：个股分红送配与场内 ETF 派息记录（驱动近 365 天除权滑窗 TTM 股息率按列回填至 `market.daily_quotes.dividend_yield`）
    - `market.sync_states`：各标的/市场各数据类型同步水位、数据源、退避重试计数与失败状态（支撑 Lazy Fetch、开机补拉与熔断退避）
 
 2. **`workspace` Schema —— 个人主观资产与系统配置（重点备份）**
@@ -117,7 +119,7 @@ apps/finance-dashboard/
 │   └── src/
 │       ├── app/                      # 路由页面（/, watchlist, asset/[assetId], quant, portfolio, settings, data-ops）
 │       ├── components/               # 通用 UI、主题引擎、加载反馈组件 (loading-feedback.tsx) 与图表封装
-│       ├── features/                 # 按业务域拆分的页面级组件与 Hooks（含 watchlist / financials / data-ops）
+│       ├── features/                 # 按业务域拆分的页面级组件与 Hooks（含 watchlist / financials / operations / data-ops）
 │       ├── lib/api/                  # openapi-typescript 自动生成的类型、请求客户端与 4 级缓存策略 (cache-policy.ts)
 │       └── stores/                   # Zustand 全局配置与 UI 状态
 └── api/                              # Python FastAPI 模块化单体后端
@@ -130,7 +132,7 @@ apps/finance-dashboard/
         │   ├── assets/               # 标的主数据、全市场搜索分页、Lazy Fetch 协调
         │   ├── market/               # 大盘快照、日线/估值聚合、复权 K 线 LRU、分时内存缓冲
         │   ├── sync/                 # 同步执行器 (executor.py)、Singleflight 单飞锁、任务水位与 .jsonl 日志检索
-        │   ├── financials/           # 财报原始表、em_f10/sina/ths 三源降级、FORMULA_VERSION = 2 多口径计算引擎与客观五维分析
+        │   ├── financials/           # 财报原始表、em_f10/sina/ths 三源降级、FORMULA_VERSION = 2 多口径计算引擎、主营构成/分红反哺与同业对比
         │   ├── watchlist/            # 自选分组、条件选股器、提醒规则与个人买卖流水
         │   ├── portfolio/            # 持仓账本、交易流水、归因与复盘日志
         │   ├── quant/                # 策略执行、向量化回测与再平衡测算
@@ -167,6 +169,7 @@ V1 采用代码内模块注册（不提前造复杂动态沙箱或远程插件�
 ## 八、 垂直切片演进路线（迭代规划）
 
 1. **Slice 1（已发布 `v0.1.0` ~ `v0.1.4`）**：**全栈底座 + 自选观测 + 专业看盘与 ETF 穿透** —— 已完成 `market.{assets, daily_quotes, asset_constituents, sync_states}` 与 `workspace.{watchlists, watchlist_items, user_asset_meta, trade_records}` 共 8 表落地、Alembic 迁移、`AKShareProvider` 多通道同步与域名级熔断、`APScheduler` 调度器、7 组 31 端点 REST API、`MetricRegistry` 引擎，以及 241 槽分时、盘中 30s 自动刷新、自选巡检切换条、ETF/指数成分股穿透与 CYQ 筹码分布。
-2. **Slice 2（`v0.2.0` 已发布，`v0.2.1` 下一阶段）**：**财报分析与经营分红模块** —— `v0.2.0` 已落地 `market.{financial_statements, financial_metrics}`（全库累计 10 张表、8 组 35 端点、9 桶域名熔断）、`FORMULA_VERSION = 2` 多口径引擎与客观五维全景看板/原始三表钻取；`v0.2.1` 计划继续交付主营业务构成、历史分红派息/股息率反哺与申万同业横向对比。
-3. **Slice 3**：**投资复盘、驾驶舱与 MCP 接入** —— 基于 `workspace.trade_records` 扩展组合持仓账本、每日快照与收益归因，落地研究笔记与驾驶舱总览，并开放首版 `FastMCP` 投研工具。
-4. **Slice 4**：**量化实验室与实时/券商源扩展** —— 落地向量化策略回测与再平衡测算，按需接入银河 MiniQMT 等实时推送与只读持仓同步插件。
+2. **Slice 2（`v0.2.0` 已发布，`v0.2.1` 开发就绪待发版）**：**财报分析与经营分红模块** —— `v0.2.0` 已落地 `market.{financial_statements, financial_metrics}`、`FORMULA_VERSION = 2` 多口径引擎与客观五维全景看板/原始三表钻取；`v0.2.1` 补齐 `market.{revenue_breakdowns, dividends}`（全库累计 **12 张表、8 组 39 端点、9 桶域名熔断**）、主营构成/分红送配与 ETF 派息同步、近 365 天 TTM 股息率按列反哺 `daily_quotes.dividend_yield` 及全站统一标的检索弹窗（后端同步预置 `/financials/peers` 对比底座）。
+3. **Slice 2.5（下一独立 Slice，规划中）**：**多标的横向对比工作台（`/compare`）** —— 将横向对比独立升格为跨标的、跨维度 PK 页面，串联 Slice 1（归一化走势/回撤/估值分位）与 Slice 2（财报五维/派息率/FCF 收益率/`PE-股息率` 与 `PB-ROE` 象限），支持从自选表与详情页一键带入对比。
+4. **Slice 3**：**投资复盘、驾驶舱与 MCP 接入** —— 基于 `workspace.trade_records` 扩展组合持仓账本、每日快照与收益归因，落地研究笔记与驾驶舱总览，并开放首版 `FastMCP` 投研工具。
+5. **Slice 4**：**量化实验室与实时/券商源扩展** —— 落地向量化策略回测与再平衡测算，按需接入银河 MiniQMT 等实时推送与只读持仓同步插件。

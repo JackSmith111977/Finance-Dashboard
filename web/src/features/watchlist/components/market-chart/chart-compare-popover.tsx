@@ -3,8 +3,9 @@
 import { Plus, Search, X } from "lucide-react";
 import { useState } from "react";
 
-import { useAssetPeersQuery, useAssetSearchQuery, useBackendAvailability } from "../../api/hooks";
+import { useAssetPeersQuery, useBackendAvailability } from "../../api/hooks";
 import { DEMO_ASSET_SEEDS } from "../../mock-data";
+import { AssetSearchPickerModal } from "../asset-search/asset-search-picker-modal";
 
 export interface CompareTargetSpec {
   assetId: string;
@@ -44,7 +45,7 @@ interface ChartComparePopoverProps {
 }
 
 /**
- * 标的对比叠加选择器（宽基锚点 / 所属行业与同行 / 风格与避险对冲 + 全市场搜索，最多叠加 2 项）。
+ * 标的对比叠加选择器（快捷锚点 + 复用全站统一 AssetSearchPickerModal，最多叠加 2 项）。
  */
 export function ChartComparePopover({
   currentAssetId,
@@ -55,34 +56,9 @@ export function ChartComparePopover({
   onRemoveTarget,
   onClose,
 }: ChartComparePopoverProps) {
-  const [keyword, setKeyword] = useState("");
+  const [pickerOpen, setPickerOpen] = useState(false);
   const { isLiveApi } = useBackendAvailability();
-  const trimmed = keyword.trim();
-
-  const searchQuery = useAssetSearchQuery(trimmed, "ALL", isLiveApi && trimmed.length >= 1);
   const peersQuery = useAssetPeersQuery(currentAssetId, isLiveApi, 6);
-
-  const searchCandidates: CandidateItem[] = isLiveApi
-    ? (searchQuery.data?.items ?? []).slice(0, 8).map((it) => ({
-        assetId: it.asset_id,
-        kind: "asset",
-        name: it.name,
-        symbol: it.symbol,
-      }))
-    : DEMO_ASSET_SEEDS.filter(
-        (s) =>
-          trimmed.length > 0 &&
-          (s.asset.name.includes(trimmed) ||
-            s.asset.symbol.includes(trimmed) ||
-            s.asset.pinyin.toLowerCase().includes(trimmed.toLowerCase())),
-      )
-        .slice(0, 6)
-        .map((s) => ({
-          assetId: s.asset.asset_id,
-          kind: "asset",
-          name: s.asset.name,
-          symbol: s.asset.symbol,
-        }));
 
   const peerItems: CandidateItem[] = isLiveApi
     ? (peersQuery.data?.items ?? []).slice(0, 4).map((it) => ({
@@ -134,7 +110,6 @@ export function ChartComparePopover({
       return;
     }
     onAddTarget({ ...item, color: pickColor() });
-    setKeyword("");
   };
 
   const renderPresetGroup = (title: string, items: CandidateItem[]) => {
@@ -159,6 +134,8 @@ export function ChartComparePopover({
       </div>
     );
   };
+
+  const selectedIds = targets.map((t) => t.assetId);
 
   return (
     <div className="mb-2.5 space-y-2 rounded-xl border border-[var(--hairline)] bg-[var(--surface-muted)]/45 p-2.5 text-xs">
@@ -204,35 +181,46 @@ export function ChartComparePopover({
           {renderPresetGroup("所属行业与同行", industryPeersGroup)}
           {renderPresetGroup("风格与避险对冲", PRESET_HEDGE_ETFS)}
 
-          <div className="relative max-w-xs pt-0.5">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
-            <input
-              type="text"
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-              placeholder="搜索代码/简称叠加对比（最多 2 只）..."
-              className="w-full rounded-lg border border-[var(--hairline)] bg-[var(--surface)] py-1 pr-2.5 pl-8 text-xs outline-none focus:border-[var(--accent)]"
-            />
-            {trimmed.length > 0 && searchCandidates.length > 0 ? (
-              <div className="absolute right-0 left-0 z-40 mt-1 max-h-40 overflow-y-auto rounded-lg border border-[var(--hairline)] bg-[var(--surface-elevated)] p-1 shadow-lg">
-                {searchCandidates.map((cand) => (
-                  <button
-                    key={cand.assetId}
-                    type="button"
-                    onClick={() => handleAdd(cand)}
-                    className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs hover:bg-[var(--surface-muted)]"
-                  >
-                    <span className="font-medium text-[var(--text-primary)]">{cand.name}</span>
-                    <span className="font-mono-code text-[10px] text-[var(--text-muted)]">
-                      {cand.symbol}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            ) : null}
+          <div className="pt-0.5">
+            <button
+              type="button"
+              onClick={() => setPickerOpen(true)}
+              className="inline-flex items-center gap-2 rounded-lg border border-[var(--hairline)] bg-[var(--surface)] px-3 py-1.5 text-xs text-[var(--text-muted)] transition-colors hover:border-[var(--border)] hover:text-[var(--text-primary)]"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span>搜索全市场标的叠加对比（股票 / ETF / 指数）...</span>
+            </button>
           </div>
         </div>
       ) : null}
+
+      <AssetSearchPickerModal
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        placeholder="搜索叠加对比标的：代码 / 简称 / 拼音（股票、ETF、指数）"
+        hintText="↑↓ 选择 · Enter 切换叠加 · 最多 2 项"
+        excludeAssetIds={[currentAssetId]}
+        selectedAssetIds={selectedIds}
+        maxSelect={2}
+        presetSlot={
+          <div className="space-y-1.5">
+            {renderPresetGroup("宽基锚点", PRESET_BENCHMARKS)}
+            {renderPresetGroup("行业与同行", industryPeersGroup)}
+          </div>
+        }
+        onSelectCandidate={(cand) => {
+          if (selectedIds.includes(cand.asset.asset_id)) {
+            onRemoveTarget(cand.asset.asset_id);
+          } else {
+            handleAdd({
+              assetId: cand.asset.asset_id,
+              kind: "asset",
+              name: cand.asset.name,
+              symbol: cand.asset.symbol,
+            });
+          }
+        }}
+      />
     </div>
   );
 }

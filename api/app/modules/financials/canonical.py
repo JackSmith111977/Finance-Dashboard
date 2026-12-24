@@ -471,23 +471,33 @@ def parse_financial_amount(raw_val: Any) -> Decimal | None:
 
 
 def parse_report_date(raw_val: Any) -> date | None:
-    """解析 YYYY-MM-DD / YYYYMMDD / datetime 报告期或披露日。"""
+    """解析 YYYY-MM-DD / YYYYMMDD / datetime 报告期或披露日（防御 pandas NaT 泄漏）。"""
     if raw_val is None:
         return None
+    # NOTE: pandas.NaT 继承自 datetime，直接 isinstance(raw_val, datetime/date) 会误判为合法日期
+    if type(raw_val).__name__ == "NaTType":
+        return None
     if isinstance(raw_val, datetime):
-        return raw_val.date()
+        try:
+            d = raw_val.date()
+        except ValueError:
+            return None
+        return date(d.year, d.month, d.day) if 1900 <= d.year <= 2100 else None
     if isinstance(raw_val, date):
-        return raw_val
+        return (
+            date(raw_val.year, raw_val.month, raw_val.day) if 1900 <= raw_val.year <= 2100 else None
+        )
     text = str(raw_val).strip()
-    if not text or text in {"-", "--", "nan", "NaT", "None"}:
+    if not text or text.lower() in {"-", "--", "nan", "nat", "none", "null"}:
         return None
     compact = text[:10].replace("/", "-")
     if len(compact) == 8 and compact.isdigit():
         compact = f"{compact[:4]}-{compact[4:6]}-{compact[6:8]}"
     try:
-        return date.fromisoformat(compact)
+        parsed = date.fromisoformat(compact)
     except ValueError:
         return None
+    return parsed if 1900 <= parsed.year <= 2100 else None
 
 
 def infer_report_type(report_date: date) -> Literal["Q1", "H1", "Q3", "FY"]:

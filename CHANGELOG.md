@@ -8,6 +8,21 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Slice 2（`v0.2.1`）主营业务构成、历史分红送配与 TTM 股息率反哺**：
+  - 落地 `market.revenue_breakdowns`、`market.dividends` 表与 Alembic 迁移 `20261223_0006`（`UNIQUE NULLS NOT DISTINCT` 约束与索引），接入东财主营构成（`em_f10`）、巨潮→东财个股分红降级链（`cninfo -> em_f10`）与新浪 ETF 累计分红升序差分（`sina`）；
+  - 实现 `backfill_ttm_dividend_yield` 双指针 `(T - 365天, T]` 滑窗计算引擎，分红落库后按列反哺 `market.daily_quotes.dividend_yield`，点亮详情页、自选表与同业对比中的真实 TTM 股息率；
+  - 新增 4 个 REST 端点（`revenue-breakdown` / `dividends` / `operations/sync` / `financials/peers`，全站增至 8 组 39 端点）并同步 `api/openapi.json` 与 `web/src/lib/api/schema.d.ts`；后端预置 `/financials/peers` 对比接口（融合腾讯批量实时估值快照与近 365 天分红兜底），为下一独立「多标的横向对比工作台」Slice 奠定底座；
+  - 前端新增 `web/src/features/operations/` 接入 `/asset/[assetId]`「经营与分红 / 分红与跟踪」Tab，聚焦主营构成多期 100% 堆叠图与分部毛利率表、年度派现柱图与分红时间轴（各业务卡片内聚独立数据水位与刷新按钮，ETF 未分红场景提供明确金融口径说明）；
+- **全站统一标的搜索弹窗与就地新建自选分组**：
+  - 抽离通用 [asset-search-picker-modal.tsx](web/src/features/watchlist/components/asset-search/asset-search-picker-modal.tsx)（虚拟滚动、无限分页、键盘导航、全市场拼音/代码检索），供顶栏 `Ctrl+K` 与 K 线叠加对比统一复用（并预留给后续独立对比工作台），同步将 `global-search-modal.tsx` 拆瘦至 196 行；
+  - 顶栏搜索弹窗底部分组选择条新增 **`+ 新建分组`** 内联输入，支持搜索标的时一步创建新分组并自动勾选加入自选。
+
+### Fixed
+
+- **防御 `pandas.NaT` 泄漏至 PostgreSQL 日期列**：在 `parse_report_date` 与 `parse_cninfo_report_period` 中拦截 `NaTType` 并校验 `1900..2100` 年份范围，彻底避免巨潮分红空日期触发 `psycopg.DataError: date too large`。
+
 ---
 
 ## [0.2.0] - 2026-12-23

@@ -184,6 +184,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assets/{asset_id}/operations/revenue-breakdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取个股主营构成（按产品 / 行业 / 地区）及近 6 期演变序列
+         * @description 获取详情页「经营与分红」主营业务构成数据。
+         */
+        get: operations["read_revenue_breakdown_api_v1_assets__asset_id__operations_revenue_breakdown_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assets/{asset_id}/operations/dividends": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取个股分红送配或 ETF 现金分红时间轴与最新 TTM 股息率
+         * @description 获取详情页「经营与分红」历史分红与股息率数据。
+         */
+        get: operations["read_dividends_api_v1_assets__asset_id__operations_dividends_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assets/{asset_id}/operations/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 手动触发主营构成与/或分红送配后台同步
+         * @description 异步触发经营与分红同步并返回 202 Accepted。
+         */
+        post: operations["create_operations_sync_job_api_v1_assets__asset_id__operations_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assets/{asset_id}/financials/peers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取同业财务横向对比（默认库内同行或手动指定最多 4 只对标股）
+         * @description 获取详情页「同业横向对比」核心指标与就绪状态。
+         */
+        get: operations["read_financial_peers_api_v1_assets__asset_id__financials_peers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/market/overview": {
         parameters: {
             query?: never;
@@ -1011,6 +1091,129 @@ export interface components {
             total_market_cap?: string | null;
         };
         /**
+         * DividendAnnualSummary
+         * @description 按除权年份汇总的每股/每份派现总额（驱动年度派现柱图）。
+         */
+        DividendAnnualSummary: {
+            /**
+             * Year
+             * @description 除权年份
+             */
+            year: number;
+            /**
+             * Total Cash Per Share
+             * Format: decimal
+             * @description 当年累计税前派现（元/股或元/份）
+             */
+            total_cash_per_share: string;
+            /**
+             * Event Count
+             * @description 当年分红次数
+             */
+            event_count: number;
+        };
+        /**
+         * DividendEventItem
+         * @description 单次分红送配事件明细。
+         */
+        DividendEventItem: {
+            /**
+             * Report Date
+             * @description 归属报告期（ETF 可空）
+             */
+            report_date?: string | null;
+            /**
+             * Announce Date
+             * @description 方案公告日
+             */
+            announce_date?: string | null;
+            /**
+             * Record Date
+             * @description 股权登记日
+             */
+            record_date?: string | null;
+            /**
+             * Ex Dividend Date
+             * @description 除权除息日
+             */
+            ex_dividend_date?: string | null;
+            /**
+             * Pay Date
+             * @description 派息日
+             */
+            pay_date?: string | null;
+            /**
+             * Event Type
+             * @description 事件类型：CASH/BONUS/MIXED/ETF_CASH
+             * @enum {string}
+             */
+            event_type: "CASH" | "BONUS" | "MIXED" | "ETF_CASH";
+            /**
+             * Cash Dividend Per Share
+             * @description 税前每股/每份派现金额（元）
+             */
+            cash_dividend_per_share?: string | null;
+            /**
+             * Bonus Share Per 10
+             * @description 每 10 股送股数
+             */
+            bonus_share_per_10?: string | null;
+            /**
+             * Transfer Share Per 10
+             * @description 每 10 股转增数
+             */
+            transfer_share_per_10?: string | null;
+            /**
+             * Plan Desc
+             * @description 原始分红方案说明
+             */
+            plan_desc?: string | null;
+            /**
+             * Provider
+             * @description 数据源标识（cninfo/em_f10/sina）
+             */
+            provider: string;
+        };
+        /**
+         * DividendsResponse
+         * @description GET /api/v1/assets/{asset_id}/operations/dividends 响应体。
+         */
+        DividendsResponse: {
+            /**
+             * Asset Id
+             * @description 标的唯一标识
+             */
+            asset_id: string;
+            /**
+             * Asset Type
+             * @description 标的类型：STOCK / ETF
+             */
+            asset_type: string;
+            /**
+             * Cumulative Cash Per Share
+             * Format: decimal
+             * @description 历史累计税前每股/每份派现总额（元）
+             */
+            cumulative_cash_per_share: string;
+            /**
+             * Latest Ttm Dividend Yield
+             * @description 最新 TTM 股息率（小数比例）
+             */
+            latest_ttm_dividend_yield?: string | null;
+            /**
+             * Annual Summary
+             * @description 按除权年份升序的年度派现汇总
+             */
+            annual_summary?: components["schemas"]["DividendAnnualSummary"][];
+            /**
+             * Events
+             * @description 分红事件列表（按除权日/公告日降序）
+             */
+            events?: components["schemas"]["DividendEventItem"][];
+            /** @description 数据新鲜度与同步状态 */
+            freshness: components["schemas"]["FreshnessMeta"];
+        };
+        /**
          * EtfProfileDTO
          * @description 场内 ETF 官方单位净值与申赎档案（源自同花顺低频快照）。
          */
@@ -1210,6 +1413,43 @@ export interface components {
              * @description 按报告期升序排列的指标与结构快照序列（支撑零请求年份联动）
              */
             items?: components["schemas"]["FinancialMetricPoint"][];
+            /** @description 数据新鲜度与同步状态 */
+            freshness: components["schemas"]["FreshnessMeta"];
+        };
+        /**
+         * FinancialPeersResponse
+         * @description GET /api/v1/assets/{asset_id}/financials/peers 响应体。
+         */
+        FinancialPeersResponse: {
+            /**
+             * Asset Id
+             * @description 目标标的 ID
+             */
+            asset_id: string;
+            /**
+             * Industry Name
+             * @description 目标标的所属行业
+             */
+            industry_name?: string | null;
+            /**
+             * Period Scope
+             * @description 对比财务口径
+             * @enum {string}
+             */
+            period_scope: "TTM" | "FY" | "SINGLE_Q";
+            /**
+             * Is Custom Peers
+             * @description 是否为手动指定对标股
+             * @default false
+             */
+            is_custom_peers: boolean;
+            /** @description 目标标的核心对比指标 */
+            target: components["schemas"]["PeerMetricItem"];
+            /**
+             * Peers
+             * @description 同业对标股列表（≤4只）
+             */
+            peers?: components["schemas"]["PeerMetricItem"][];
             /** @description 数据新鲜度与同步状态 */
             freshness: components["schemas"]["FreshnessMeta"];
         };
@@ -1796,6 +2036,52 @@ export interface components {
             zone?: string | null;
         };
         /**
+         * OperationsSyncRequest
+         * @description POST /api/v1/assets/{asset_id}/operations/sync 请求体。
+         */
+        OperationsSyncRequest: {
+            /**
+             * Scope
+             * @description 同步范围：all / revenue_breakdown / dividends
+             * @default all
+             * @enum {string}
+             */
+            scope: "all" | "revenue_breakdown" | "dividends";
+        };
+        /**
+         * OperationsSyncResponse
+         * @description POST /api/v1/assets/{asset_id}/operations/sync 202 响应体。
+         */
+        OperationsSyncResponse: {
+            /**
+             * Asset Id
+             * @description 标的唯一标识
+             */
+            asset_id: string;
+            /**
+             * Scope
+             * @description 触发范围
+             * @enum {string}
+             */
+            scope: "all" | "revenue_breakdown" | "dividends";
+            /**
+             * Accepted
+             * @description 是否已接受后台任务
+             */
+            accepted: boolean;
+            /**
+             * Sync Status
+             * @description 任务状态
+             * @enum {string}
+             */
+            sync_status: "SYNCING" | "READY";
+            /**
+             * Retry After Sec
+             * @description 建议前端轮询间隔（秒）
+             */
+            retry_after_sec?: number | null;
+        };
+        /**
          * OrderBookLevelDTO
          * @description 五档买卖盘口单档价量（手）。
          */
@@ -1807,6 +2093,99 @@ export interface components {
             price: string;
             /** Volume */
             volume: number;
+        };
+        /**
+         * PeerMetricItem
+         * @description 同业对比表格单行指标快照。
+         */
+        PeerMetricItem: {
+            /**
+             * Asset Id
+             * @description 标的唯一标识
+             */
+            asset_id: string;
+            /**
+             * Name
+             * @description 标的名称
+             */
+            name: string;
+            /**
+             * Industry Name
+             * @description 所属行业名称
+             */
+            industry_name?: string | null;
+            /**
+             * Report Date
+             * @description 财务指标报告期
+             */
+            report_date?: string | null;
+            /**
+             * Roe
+             * @description 归母净资产收益率（小数比例）
+             */
+            roe?: string | null;
+            /**
+             * Gross Margin
+             * @description 毛利率（小数比例）
+             */
+            gross_margin?: string | null;
+            /**
+             * Net Margin
+             * @description 净利率（小数比例）
+             */
+            net_margin?: string | null;
+            /**
+             * Revenue Yoy
+             * @description 营收同比增速（小数比例）
+             */
+            revenue_yoy?: string | null;
+            /**
+             * Parent Net Profit Yoy
+             * @description 归母净利同比增速（小数比例）
+             */
+            parent_net_profit_yoy?: string | null;
+            /**
+             * Ocf To Net Profit
+             * @description 净现比（小数比例）
+             */
+            ocf_to_net_profit?: string | null;
+            /**
+             * Debt To Asset
+             * @description 资产负债率（小数比例）
+             */
+            debt_to_asset?: string | null;
+            /**
+             * Pe Ttm
+             * @description 滚动市盈率 PE(TTM)
+             */
+            pe_ttm?: string | null;
+            /**
+             * Pb
+             * @description 市净率 PB
+             */
+            pb?: string | null;
+            /**
+             * Dividend Yield
+             * @description 最新 TTM 股息率（小数）
+             */
+            dividend_yield?: string | null;
+            /**
+             * Total Market Cap
+             * @description 总市值（元）
+             */
+            total_market_cap?: string | null;
+            /**
+             * Health Score
+             * @description 后端兼容体检分（0~100）
+             */
+            health_score?: number | null;
+            /**
+             * Sync Status
+             * @description 该标的财报就绪状态
+             * @default READY
+             * @enum {string}
+             */
+            sync_status: "READY" | "SYNCING" | "EMPTY";
         };
         /**
          * PriceLevelDTO
@@ -1900,6 +2279,93 @@ export interface components {
             fund_shares?: string | null;
             /** Fund Scale */
             fund_scale?: string | null;
+        };
+        /**
+         * RevenueBreakdownItem
+         * @description 单期主营构成单项明细。
+         */
+        RevenueBreakdownItem: {
+            /**
+             * Item Name
+             * @description 项目名称（产品/行业/地区）
+             */
+            item_name: string;
+            /**
+             * Revenue
+             * @description 主营收入（元）
+             */
+            revenue?: string | null;
+            /**
+             * Revenue Ratio
+             * @description 收入占比（小数比例）
+             */
+            revenue_ratio?: string | null;
+            /**
+             * Cost
+             * @description 主营成本（元）
+             */
+            cost?: string | null;
+            /**
+             * Gross Margin
+             * @description 毛利率（小数比例）
+             */
+            gross_margin?: string | null;
+        };
+        /**
+         * RevenueBreakdownPeriodSeries
+         * @description 用于前端多期堆叠占比图的单期汇总切片。
+         */
+        RevenueBreakdownPeriodSeries: {
+            /**
+             * Report Date
+             * Format: date
+             * @description 报告期截止日
+             */
+            report_date: string;
+            /**
+             * Items
+             * @description 该期主营构成（按收入降序，最多保留前 5 大项加「其他」汇总）
+             */
+            items?: components["schemas"]["RevenueBreakdownItem"][];
+        };
+        /**
+         * RevenueBreakdownResponse
+         * @description GET /api/v1/assets/{asset_id}/operations/revenue-breakdown 响应体。
+         */
+        RevenueBreakdownResponse: {
+            /**
+             * Asset Id
+             * @description 标的唯一标识
+             */
+            asset_id: string;
+            /**
+             * Category Type
+             * @description 分类维度
+             * @enum {string}
+             */
+            category_type: "PRODUCT" | "INDUSTRY" | "REGION";
+            /**
+             * Selected Report Date
+             * @description 当前展示报告期
+             */
+            selected_report_date?: string | null;
+            /**
+             * Available Dates
+             * @description 可选历史报告期（降序）
+             */
+            available_dates?: string[];
+            /**
+             * Items
+             * @description 当期完整明细
+             */
+            items?: components["schemas"]["RevenueBreakdownItem"][];
+            /**
+             * History Series
+             * @description 近 6 期构成演变序列（升序，零额外请求驱动堆叠图）
+             */
+            history_series?: components["schemas"]["RevenueBreakdownPeriodSeries"][];
+            /** @description 数据新鲜度与同步状态 */
+            freshness: components["schemas"]["FreshnessMeta"];
         };
         /**
          * RiskFlag
@@ -2912,6 +3378,147 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FinancialSyncResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_revenue_breakdown_api_v1_assets__asset_id__operations_revenue_breakdown_get: {
+        parameters: {
+            query?: {
+                /** @description 分类维度：PRODUCT / INDUSTRY / REGION */
+                category_type?: "PRODUCT" | "INDUSTRY" | "REGION";
+                /** @description 指定报告期（不传默认最新一期） */
+                report_date?: string | null;
+            };
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevenueBreakdownResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_dividends_api_v1_assets__asset_id__operations_dividends_get: {
+        parameters: {
+            query?: {
+                /** @description 最多返回的分红事件条数 */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DividendsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_operations_sync_job_api_v1_assets__asset_id__operations_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["OperationsSyncRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsSyncResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_financial_peers_api_v1_assets__asset_id__financials_peers_get: {
+        parameters: {
+            query?: {
+                /** @description 逗号分隔的对标股 asset_id（最多 4 只） */
+                peer_asset_ids?: string | null;
+                /** @description 对比财务口径：TTM / FY / SINGLE_Q */
+                period_scope?: "TTM" | "FY" | "SINGLE_Q";
+            };
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinancialPeersResponse"];
                 };
             };
             /** @description Validation Error */

@@ -1,6 +1,6 @@
 # 财报分析与经营分红 — 多源同步与韧性策略（Data Sync）
 
-> **更新日期**：2026-12-18 ｜ **状态**：已实现（`v0.2.0`；`v0.2.1` 主营与分红通道预留）
+> **更新日期**：2026-12-24 ｜ **状态**：已实现（`v0.2.0` 三表降级 + `v0.2.1` 主营构成、分红同步与股息率反哺）
 > **所属模块**：[财报分析与经营分红总览](README.md) ｜ **关联规范**：[data-model.md](data-model.md)、[自选模块同步规范](../watchlist/data-sync.md)
 
 ---
@@ -12,8 +12,8 @@
 | 业务域 | `data_type` | 优先级通道（自动降级链） | 数据特性与适配要点 |
 |---|---|---|---|
 | **资产负债 / 利润 / 现金流** | `FINANCIAL_STATEMENT` | ① **`em_f10`**（主：`emweb` Ajax 分页直调）<br>② **`sina`**（备 1：`stock_financial_report_sina`）<br>③ **`ths`**（备 2：`stock_*_sheet_ths`） | ① 原生含 `NOTICE_DATE`（披露日）与 `ORG_TYPE`（模板），直调分页避开 AKShare 全史死循环；<br>② 单次拿全史（1.5s），缺披露日；<br>③ 单次拿全史（1.3s），需归一化中文亿/万单位 |
-| **主营构成**（`v0.2.1`） | `REVENUE_BREAKDOWN` | ① **`em_f10`**（`stock_zygc_em`） | 一次拉取近多期按产品/行业/地区明细 |
-| **分红送配**（`v0.2.1`） | `DIVIDEND` | 个股：① **`cninfo`**（`stock_dividend_cninfo`）→ ② **`em_f10`**（`stock_fhps_detail_em`）<br>ETF：① **`sina`**（`fund_etf_dividend_sina`） | 巨潮权威除权日/派息日 + 东财补充报告期，统一折算每股/份税前派现 |
+| **主营构成**（`v0.2.1`） | `REVENUE_BREAKDOWN` | ① **`em_f10`**（`stock_zygc_em`） | 一次拉取近多期按产品/行业/地区明细（`收入比例`/`毛利率` 原生 0~1 小数） |
+| **分红送配**（`v0.2.1`） | `DIVIDEND` | 个股：① **`cninfo`**（`stock_dividend_cninfo`）→ ② **`em_f10`**（`stock_fhps_detail_em`）<br>ETF：① **`sina`**（`fund_etf_dividend_sina`） | 巨潮中文报告期规范化与 `10 派 N -> N/10` 折算，内置 `pandas.NaT` 日期防御；ETF 对新浪 `累计分红` 按日期升序差分提取单次派息；落库后自动按 `(T-365天, T]` 双指针滑窗反哺 `market.daily_quotes.dividend_yield` |
 
 ### 2. 域名级熔断与限流桶扩展（`api/app/core/resilience.py`）
 
@@ -21,10 +21,10 @@
 
 | 域名标识 (`domain`) | 并发上限 | 请求间隔 (`pacing`) | 初始熔断冷却 | 说明 |
 |---|---|---|---|---|
-| `em_f10`（新增） | `2` | `0.35s ~ 0.70s` | `300s` | 东财 F10 财报分页与主营构成 |
-| `sina`（复用） | `4` | `0.12s ~ 0.30s` | `600s` | 新浪三表备源与 ETF 分红 |
-| `ths`（新增） | `1` | `0.80s ~ 1.40s` | `600s` | 同花顺三表终极兜底 |
-| `cninfo`（新增，`v0.2.1`） | `2` | `0.30s ~ 0.60s` | `300s` | 巨潮资讯个股分红送配 |
+| `em_f10`（已落地） | `2` | `0.35s ~ 0.70s` | `300s` | 东财 F10 财报分页、主营构成与分红备源 |
+| `sina`（复用） | `4` | `0.12s ~ 0.30s` | `600s` | 新浪三表备源与 ETF 累计分红差分 |
+| `ths`（已落地） | `1` | `0.80s ~ 1.40s` | `600s` | 同花顺三表终极兜底 |
+| `cninfo`（已落地） | `2` | `0.30s ~ 0.60s` | `300s` | 巨潮资讯个股分红送配主源 |
 
 ---
 
@@ -35,8 +35,8 @@
 1. **拉取深度与耗时控制**：
    - **首次 Lazy Fetch（`mode=incremental`）**：东财主源按 5 期/页仅拉近 **8 年（约 32 期）** 报表，配合合并请求可在 **3~5s** 内完成单股三表同步与全口径派生重算。
    - **按需全历史（`mode=full_history`）**：仅当用户点击前端三表底部「拉取全部上市历史」或手动深度同步时执行一次，完成后在 `source_meta` 记录全史已完成标记。
-2. **智能复检冷却策略（`evaluate_financial_sync_need`）**：
-   - **并发与自愈**：接入 `SingleflightCoordinator`（键 `FINANCIAL_STATEMENT:{asset_id}`），复用 `STALE_RUNNING_TIMEOUT_SEC = 180`（3 分钟僵尸 `RUNNING` 自动回收）。
+2. **智能复检冷却策略（`evaluate_financial_sync_need` / `evaluate_operations_sync_need`）**：
+   - **并发与自愈**：接入 `SingleflightCoordinator`（键 `FINANCIAL_STATEMENT` / `REVENUE_BREAKDOWN` / `DIVIDEND` + `asset_id`），复用 `STALE_RUNNING_TIMEOUT_SEC = 180`（3 分钟僵尸 `RUNNING` 自动回收）。
    - **非财报披露窗零请求**：若本地已有财报且距 `last_success_at < 7 天`，或者非披露月份（5/6/9/11/12 月）且已覆盖上一个法定报告期，直接返回 `READY`；
    - **财报披露窗增量复检**：处于披露窗口（1~4 月、7~8 月、10 月）且距 `last_success_at >= 24 小时`，后台异步发起单页增量检查（`em_f10` 仅 1 次 HTTP 请求，无新期立即结束）。
    - **L2 失败退避**：全通道失败按 `300s -> 900s -> 3600s -> 21600s` 冷却并向前端返回 `sync_status = DEFERRED`（有本地旧数据时同步返回可用旧值并标 `is_stale = true`）。

@@ -1,6 +1,6 @@
 # 财报分析与经营分红 — 前端交互与图表规格（UI Spec）
 
-> **更新日期**：2026-12-19 ｜ **状态**：已实现（`v0.2.0` 客观五维全景看板；`v0.2.1`「经营与分红」预留）
+> **更新日期**：2026-12-24 ｜ **状态**：已实现（`v0.2.0` 客观五维全景看板 + `v0.2.1`「经营与分红 / 分红与跟踪」Tab）
 > **所属模块**：[财报分析与经营分红总览](README.md) ｜ **关联契约**：[api-contract.md](api-contract.md)
 
 ---
@@ -66,8 +66,13 @@
 
 ---
 
-## 三、 `v0.2.1` 视图与离线 Demo 约束
+## 三、 `v0.2.1`「经营与分红 / 分红与跟踪」Tab 与全站统一检索（已实现）
 
-1. **「经营与分红」Tab（`operations`）**：个股展示按产品/行业/地区切换的主营构成堆叠柱与毛利率明细表 + 历年分红时间轴与 TTM 股息率；ETF 整合 `fund_etf_dividend_sina` 分红节点与成分股信息。
-2. **同行横向对比**：默认加载本地库内同行业标的，支持手动搜索添加 2~4 只对标股（按需单只 Lazy Fetch）。
-3. **加载与演示回退**：复用 `ShimmerBlock` / `SyncStatusPill`（`SYNCING` 按 `3000ms` 轮询直至 `READY`）；离线 Demo 模式内置 `600519.SSE`（一般工商）与 `600036.SSE`（银行）完整 `v2` 结构化模拟数据。
+- **前端目录**（`web/src/features/operations/`，严格满足 `.tsx <= 400` / 非 mock `.ts <= 300` / 零 `any`）：
+  - `api/operations-api.ts` & `api/hooks.ts`：复用 `apiFetch` 封装主营构成、分红送配、同步与对比底座接口，同步中按 `3000ms` 自动轮询。
+  - `mock-operations.ts`：离线 Demo 数据（个股主营/分红 + ETF 分红）。
+  - `components/operations-tab-workspace.tsx`：挂载至 `asset-detail-workspace.tsx` 的 `operations` Tab，按 `STOCK` / `ETF` 动态编排（去除冗余顶栏卡片，由各业务卡片自带数据水位与独立刷新按钮）。
+  - `components/revenue-breakdown-card.tsx` + `revenue-breakdown-options.ts`：产品/行业/地区与报告期切换、独立刷新按钮、近 6 期 100% 堆叠柱（单期自动降级横向条形图）与收入/占比/成本/毛利率明细表。
+  - `components/dividends-card.tsx` + `dividends-options.ts`：累计每股/份派现、最新 TTM 股息率（365 天除权滑窗反哺）、年度派现柱图与分红送配时间轴明细表（ETF 模式下衔接既有 `AssetConstituentsCard` 成分穿透，对未实施现金分红的 ETF 给出明确口径说明）。
+- **多标的横向对比独立规划**：后端已就绪 `/api/v1/assets/{asset_id}/financials/peers` 底座（含批量实时估值快照与分红兜底），前端对比界面不再硬塞单股 Tab，而是作为下一独立 Slice 建设 `/compare` 多标的 PK 工作台（覆盖收益回撤、估值象限、财报五维与分红回报）。
+- **加载与演示回退**：复用 `ShimmerBlock` / `SyncStatusPill` / `TopLoadingBar` / `InlineSpinner`；离线 Demo 模式内置 `600519.SSE`（一般工商）、`600036.SSE`（银行）与 `510300.SSE`（ETF）完整模拟数据。

@@ -1,6 +1,6 @@
 # 财报分析与经营分红 — 数据结构与约束规范（Data Model）
 
-> **更新日期**：2026-12-23 ｜ **状态**：已实现（`v0.2.0`；`v0.2.1` 两表预留）
+> **更新日期**：2026-12-24 ｜ **状态**：已实现（`v0.2.0` + `v0.2.1` 全 4 表落地，最新迁移 `20261223_0006`）
 > **所属模块**：[财报分析与经营分红总览](README.md) ｜ **适用目录**：`api/app/modules/financials`
 
 ---
@@ -13,8 +13,8 @@
 |---|---|---|---|
 | **`v0.2.0`**（新建） | `market.financial_statements` | `PK (asset_id, report_date)` | 财报事实底表（1 期 1 行合并三表核心锚点 + 规范化三表 `JSONB`） |
 | **`v0.2.0`**（新建） | `market.financial_metrics` | `PK (asset_id, period_scope, report_date)` | 多口径衍生指标、会计核查与兼容评分缓存（`FY` / `SINGLE_Q` / `TTM` / `CUMULATIVE`） |
-| **`v0.2.1`**（预留） | `market.revenue_breakdowns` | `PK id` / `UQ (asset_id, report_date, category_type, item_name)` | 个股主营构成（按产品 / 行业 / 地区） |
-| **`v0.2.1`**（预留） | `market.dividends` | `PK id` / `UQ (asset_id, ex_dividend_date, report_date, event_type)` | 个股分红送配与 ETF 分红（反哺 TTM 股息率） |
+| **`v0.2.1`**（已落地） | `market.revenue_breakdowns` | `PK id` / `UQ (asset_id, report_date, category_type, item_name)` | 个股主营构成（按产品 / 行业 / 地区） |
+| **`v0.2.1`**（已落地） | `market.dividends` | `PK id` / `UQ (asset_id, ex_dividend_date, report_date, event_type)` | 个股分红送配与 ETF 分红（反哺 TTM 股息率） |
 | **已有表**（锚点） | `market.assets` | `PK asset_id` | 同步财报后按真实模板自动回写 `report_template` |
 | **已有表**（扩展） | `market.sync_states` | `PK (target_key, data_type)` | `data_type` 扩展 `FINANCIAL_STATEMENT` / `REVENUE_BREAKDOWN` / `DIVIDEND` |
 | **已有表**（反哺） | `market.daily_quotes` | `PK (asset_id, trade_date)` | `v0.2.1` 由 `dividends` 计算并按列回填 `dividend_yield` |
@@ -106,9 +106,9 @@
 
 ---
 
-## 四、 `v0.2.1` 预留表与现有表变更
+## 四、 `v0.2.1` 经营分红表（迁移 `20261223_0006` 已落地）与现有表变更
 
-### 1. `market.revenue_breakdowns`（主营构成，`v0.2.1` 迁移）
+### 1. `market.revenue_breakdowns`（主营构成，`v0.2.1` 已落地）
 
 | 字段名 | 类型 | 约束 | 说明 |
 |---|---|---|---|
@@ -124,7 +124,7 @@
 
 - **约束与索引**：`UNIQUE (asset_id, report_date, category_type, item_name)`、`IDX (asset_id, report_date DESC, category_type)`。
 
-### 2. `market.dividends`（分红送配与 ETF 派息，`v0.2.1` 迁移）
+### 2. `market.dividends`（分红送配与 ETF 派息，`v0.2.1` 已落地）
 
 | 字段名 | 类型 | 约束 | 说明 |
 |---|---|---|---|

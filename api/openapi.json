@@ -615,6 +615,280 @@
         }
       }
     },
+    "/api/v1/assets/{asset_id}/operations/revenue-breakdown": {
+      "get": {
+        "tags": [
+          "financials"
+        ],
+        "summary": "获取个股主营构成（按产品 / 行业 / 地区）及近 6 期演变序列",
+        "description": "获取详情页「经营与分红」主营业务构成数据。",
+        "operationId": "read_revenue_breakdown_api_v1_assets__asset_id__operations_revenue_breakdown_get",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Asset Id"
+            }
+          },
+          {
+            "name": "category_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "PRODUCT",
+                "INDUSTRY",
+                "REGION"
+              ],
+              "type": "string",
+              "description": "分类维度：PRODUCT / INDUSTRY / REGION",
+              "default": "PRODUCT",
+              "title": "Category Type"
+            },
+            "description": "分类维度：PRODUCT / INDUSTRY / REGION"
+          },
+          {
+            "name": "report_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "指定报告期（不传默认最新一期）",
+              "title": "Report Date"
+            },
+            "description": "指定报告期（不传默认最新一期）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevenueBreakdownResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assets/{asset_id}/operations/dividends": {
+      "get": {
+        "tags": [
+          "financials"
+        ],
+        "summary": "获取个股分红送配或 ETF 现金分红时间轴与最新 TTM 股息率",
+        "description": "获取详情页「经营与分红」历史分红与股息率数据。",
+        "operationId": "read_dividends_api_v1_assets__asset_id__operations_dividends_get",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Asset Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "最多返回的分红事件条数",
+              "default": 30,
+              "title": "Limit"
+            },
+            "description": "最多返回的分红事件条数"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DividendsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assets/{asset_id}/operations/sync": {
+      "post": {
+        "tags": [
+          "financials"
+        ],
+        "summary": "手动触发主营构成与/或分红送配后台同步",
+        "description": "异步触发经营与分红同步并返回 202 Accepted。",
+        "operationId": "create_operations_sync_job_api_v1_assets__asset_id__operations_sync_post",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Asset Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/OperationsSyncRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsSyncResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assets/{asset_id}/financials/peers": {
+      "get": {
+        "tags": [
+          "financials"
+        ],
+        "summary": "获取同业财务横向对比（默认库内同行或手动指定最多 4 只对标股）",
+        "description": "获取详情页「同业横向对比」核心指标与就绪状态。",
+        "operationId": "read_financial_peers_api_v1_assets__asset_id__financials_peers_get",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Asset Id"
+            }
+          },
+          {
+            "name": "peer_asset_ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "逗号分隔的对标股 asset_id（最多 4 只）",
+              "title": "Peer Asset Ids"
+            },
+            "description": "逗号分隔的对标股 asset_id（最多 4 只）"
+          },
+          {
+            "name": "period_scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "TTM",
+                "FY",
+                "SINGLE_Q"
+              ],
+              "type": "string",
+              "description": "对比财务口径：TTM / FY / SINGLE_Q",
+              "default": "TTM",
+              "title": "Period Scope"
+            },
+            "description": "对比财务口径：TTM / FY / SINGLE_Q"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialPeersResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/market/overview": {
       "get": {
         "tags": [
@@ -2999,6 +3273,239 @@
         "title": "DailyQuoteDTO",
         "description": "最新日线行情与估值快照模型。"
       },
+      "DividendAnnualSummary": {
+        "properties": {
+          "year": {
+            "type": "integer",
+            "title": "Year",
+            "description": "除权年份"
+          },
+          "total_cash_per_share": {
+            "type": "string",
+            "format": "decimal",
+            "title": "Total Cash Per Share",
+            "description": "当年累计税前派现（元/股或元/份）"
+          },
+          "event_count": {
+            "type": "integer",
+            "title": "Event Count",
+            "description": "当年分红次数"
+          }
+        },
+        "type": "object",
+        "required": [
+          "year",
+          "total_cash_per_share",
+          "event_count"
+        ],
+        "title": "DividendAnnualSummary",
+        "description": "按除权年份汇总的每股/每份派现总额（驱动年度派现柱图）。"
+      },
+      "DividendEventItem": {
+        "properties": {
+          "report_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Date",
+            "description": "归属报告期（ETF 可空）"
+          },
+          "announce_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Announce Date",
+            "description": "方案公告日"
+          },
+          "record_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Date",
+            "description": "股权登记日"
+          },
+          "ex_dividend_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ex Dividend Date",
+            "description": "除权除息日"
+          },
+          "pay_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pay Date",
+            "description": "派息日"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "CASH",
+              "BONUS",
+              "MIXED",
+              "ETF_CASH"
+            ],
+            "title": "Event Type",
+            "description": "事件类型：CASH/BONUS/MIXED/ETF_CASH"
+          },
+          "cash_dividend_per_share": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Dividend Per Share",
+            "description": "税前每股/每份派现金额（元）"
+          },
+          "bonus_share_per_10": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bonus Share Per 10",
+            "description": "每 10 股送股数"
+          },
+          "transfer_share_per_10": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transfer Share Per 10",
+            "description": "每 10 股转增数"
+          },
+          "plan_desc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Desc",
+            "description": "原始分红方案说明"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider",
+            "description": "数据源标识（cninfo/em_f10/sina）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_type",
+          "provider"
+        ],
+        "title": "DividendEventItem",
+        "description": "单次分红送配事件明细。"
+      },
+      "DividendsResponse": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id",
+            "description": "标的唯一标识"
+          },
+          "asset_type": {
+            "type": "string",
+            "title": "Asset Type",
+            "description": "标的类型：STOCK / ETF"
+          },
+          "cumulative_cash_per_share": {
+            "type": "string",
+            "format": "decimal",
+            "title": "Cumulative Cash Per Share",
+            "description": "历史累计税前每股/每份派现总额（元）"
+          },
+          "latest_ttm_dividend_yield": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Ttm Dividend Yield",
+            "description": "最新 TTM 股息率（小数比例）"
+          },
+          "annual_summary": {
+            "items": {
+              "$ref": "#/components/schemas/DividendAnnualSummary"
+            },
+            "type": "array",
+            "title": "Annual Summary",
+            "description": "按除权年份升序的年度派现汇总"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/DividendEventItem"
+            },
+            "type": "array",
+            "title": "Events",
+            "description": "分红事件列表（按除权日/公告日降序）"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessMeta",
+            "description": "数据新鲜度与同步状态"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asset_id",
+          "asset_type",
+          "cumulative_cash_per_share",
+          "freshness"
+        ],
+        "title": "DividendsResponse",
+        "description": "GET /api/v1/assets/{asset_id}/operations/dividends 响应体。"
+      },
       "EtfProfileDTO": {
         "properties": {
           "unit_nav": {
@@ -3507,6 +4014,68 @@
         ],
         "title": "FinancialMetricsResponse",
         "description": "GET /assets/{asset_id}/financials/metrics 响应模型。"
+      },
+      "FinancialPeersResponse": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id",
+            "description": "目标标的 ID"
+          },
+          "industry_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Industry Name",
+            "description": "目标标的所属行业"
+          },
+          "period_scope": {
+            "type": "string",
+            "enum": [
+              "TTM",
+              "FY",
+              "SINGLE_Q"
+            ],
+            "title": "Period Scope",
+            "description": "对比财务口径"
+          },
+          "is_custom_peers": {
+            "type": "boolean",
+            "title": "Is Custom Peers",
+            "description": "是否为手动指定对标股",
+            "default": false
+          },
+          "target": {
+            "$ref": "#/components/schemas/PeerMetricItem",
+            "description": "目标标的核心对比指标"
+          },
+          "peers": {
+            "items": {
+              "$ref": "#/components/schemas/PeerMetricItem"
+            },
+            "type": "array",
+            "title": "Peers",
+            "description": "同业对标股列表（≤4只）"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessMeta",
+            "description": "数据新鲜度与同步状态"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asset_id",
+          "period_scope",
+          "target",
+          "freshness"
+        ],
+        "title": "FinancialPeersResponse",
+        "description": "GET /api/v1/assets/{asset_id}/financials/peers 响应体。"
       },
       "FinancialStatementsResponse": {
         "properties": {
@@ -4694,6 +5263,78 @@
         "title": "MetricValueDTO",
         "description": "单项指标计算结果视图模型。"
       },
+      "OperationsSyncRequest": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "all",
+              "revenue_breakdown",
+              "dividends"
+            ],
+            "title": "Scope",
+            "description": "同步范围：all / revenue_breakdown / dividends",
+            "default": "all"
+          }
+        },
+        "type": "object",
+        "title": "OperationsSyncRequest",
+        "description": "POST /api/v1/assets/{asset_id}/operations/sync 请求体。"
+      },
+      "OperationsSyncResponse": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id",
+            "description": "标的唯一标识"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "all",
+              "revenue_breakdown",
+              "dividends"
+            ],
+            "title": "Scope",
+            "description": "触发范围"
+          },
+          "accepted": {
+            "type": "boolean",
+            "title": "Accepted",
+            "description": "是否已接受后台任务"
+          },
+          "sync_status": {
+            "type": "string",
+            "enum": [
+              "SYNCING",
+              "READY"
+            ],
+            "title": "Sync Status",
+            "description": "任务状态"
+          },
+          "retry_after_sec": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Sec",
+            "description": "建议前端轮询间隔（秒）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asset_id",
+          "scope",
+          "accepted",
+          "sync_status"
+        ],
+        "title": "OperationsSyncResponse",
+        "description": "POST /api/v1/assets/{asset_id}/operations/sync 202 响应体。"
+      },
       "OrderBookLevelDTO": {
         "properties": {
           "price": {
@@ -4713,6 +5354,218 @@
         ],
         "title": "OrderBookLevelDTO",
         "description": "五档买卖盘口单档价量（手）。"
+      },
+      "PeerMetricItem": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id",
+            "description": "标的唯一标识"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "标的名称"
+          },
+          "industry_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Industry Name",
+            "description": "所属行业名称"
+          },
+          "report_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Date",
+            "description": "财务指标报告期"
+          },
+          "roe": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roe",
+            "description": "归母净资产收益率（小数比例）"
+          },
+          "gross_margin": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Margin",
+            "description": "毛利率（小数比例）"
+          },
+          "net_margin": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Margin",
+            "description": "净利率（小数比例）"
+          },
+          "revenue_yoy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revenue Yoy",
+            "description": "营收同比增速（小数比例）"
+          },
+          "parent_net_profit_yoy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Net Profit Yoy",
+            "description": "归母净利同比增速（小数比例）"
+          },
+          "ocf_to_net_profit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ocf To Net Profit",
+            "description": "净现比（小数比例）"
+          },
+          "debt_to_asset": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debt To Asset",
+            "description": "资产负债率（小数比例）"
+          },
+          "pe_ttm": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pe Ttm",
+            "description": "滚动市盈率 PE(TTM)"
+          },
+          "pb": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pb",
+            "description": "市净率 PB"
+          },
+          "dividend_yield": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dividend Yield",
+            "description": "最新 TTM 股息率（小数）"
+          },
+          "total_market_cap": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Market Cap",
+            "description": "总市值（元）"
+          },
+          "health_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Health Score",
+            "description": "后端兼容体检分（0~100）"
+          },
+          "sync_status": {
+            "type": "string",
+            "enum": [
+              "READY",
+              "SYNCING",
+              "EMPTY"
+            ],
+            "title": "Sync Status",
+            "description": "该标的财报就绪状态",
+            "default": "READY"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asset_id",
+          "name"
+        ],
+        "title": "PeerMetricItem",
+        "description": "同业对比表格单行指标快照。"
       },
       "PriceLevelDTO": {
         "properties": {
@@ -5000,6 +5853,166 @@
         "type": "object",
         "title": "RealtimeSnapshotDTO",
         "description": "分钟级实时盘口快照与盘面衍生字段（源自 qt.gtimg.cn）。"
+      },
+      "RevenueBreakdownItem": {
+        "properties": {
+          "item_name": {
+            "type": "string",
+            "title": "Item Name",
+            "description": "项目名称（产品/行业/地区）"
+          },
+          "revenue": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revenue",
+            "description": "主营收入（元）"
+          },
+          "revenue_ratio": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revenue Ratio",
+            "description": "收入占比（小数比例）"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost",
+            "description": "主营成本（元）"
+          },
+          "gross_margin": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "decimal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Margin",
+            "description": "毛利率（小数比例）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "item_name"
+        ],
+        "title": "RevenueBreakdownItem",
+        "description": "单期主营构成单项明细。"
+      },
+      "RevenueBreakdownPeriodSeries": {
+        "properties": {
+          "report_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Report Date",
+            "description": "报告期截止日"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RevenueBreakdownItem"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "该期主营构成（按收入降序，最多保留前 5 大项加「其他」汇总）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "report_date"
+        ],
+        "title": "RevenueBreakdownPeriodSeries",
+        "description": "用于前端多期堆叠占比图的单期汇总切片。"
+      },
+      "RevenueBreakdownResponse": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id",
+            "description": "标的唯一标识"
+          },
+          "category_type": {
+            "type": "string",
+            "enum": [
+              "PRODUCT",
+              "INDUSTRY",
+              "REGION"
+            ],
+            "title": "Category Type",
+            "description": "分类维度"
+          },
+          "selected_report_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Report Date",
+            "description": "当前展示报告期"
+          },
+          "available_dates": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Available Dates",
+            "description": "可选历史报告期（降序）"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RevenueBreakdownItem"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "当期完整明细"
+          },
+          "history_series": {
+            "items": {
+              "$ref": "#/components/schemas/RevenueBreakdownPeriodSeries"
+            },
+            "type": "array",
+            "title": "History Series",
+            "description": "近 6 期构成演变序列（升序，零额外请求驱动堆叠图）"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessMeta",
+            "description": "数据新鲜度与同步状态"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asset_id",
+          "category_type",
+          "freshness"
+        ],
+        "title": "RevenueBreakdownResponse",
+        "description": "GET /api/v1/assets/{asset_id}/operations/revenue-breakdown 响应体。"
       },
       "RiskFlag": {
         "properties": {

@@ -1,6 +1,6 @@
 # 财报分析与经营分红 — API 接口契约（API Contract）
 
-> **更新日期**：2026-12-23 ｜ **状态**：已实现（`v0.2.0` 核心 4 端点；`v0.2.1` 3 端点预留）
+> **更新日期**：2026-12-24 ｜ **状态**：已实现（`v0.2.0` 核心 4 端点 + `v0.2.1` 经营分红与同业 4 端点，共计 8 端点）
 > **所属模块**：[财报分析与经营分红总览](README.md) ｜ **关联规范**：[data-model.md](data-model.md)、[calculations.md](calculations.md)、[data-sync.md](data-sync.md)
 
 ---
@@ -85,10 +85,11 @@
 
 ---
 
-## 三、 `v0.2.1` 预留端点（3 个）
+## 三、 `v0.2.1` 经营与分红、同业对比端点（4 个，已实现）
 
 | 方法与路径 | 核心参数 | 核心响应字段 |
 |---|---|---|
-| `GET /api/v1/assets/{asset_id}/operations/revenue-breakdown` | `category_type` (`PRODUCT\|INDUSTRY\|REGION`), `report_date?` | `available_dates`, `items[{item_name, revenue, revenue_ratio, cost, gross_margin}]`, `freshness` |
-| `GET /api/v1/assets/{asset_id}/operations/dividends` | `limit=30` | `cumulative_cash_per_share`, `latest_ttm_dividend_yield`, `events[{report_date, ex_dividend_date, pay_date, event_type, cash_dividend_per_share, bonus_share_per_10, transfer_share_per_10, plan_desc}]`, `freshness` |
-| `GET /api/v1/assets/{asset_id}/financials/peers` | `peer_asset_ids?` (逗号分隔, 上限 4 只), `period_scope=TTM` | `industry_name`, `target`, `peers[]`（含 `asset_id, name, roe, gross_margin, revenue_yoy, ocf_to_net_profit, pe_ttm, pb, dividend_yield, health_score`）, `freshness` |
+| `GET /api/v1/assets/{asset_id}/operations/revenue-breakdown` | `category_type` (`PRODUCT\|INDUSTRY\|REGION`), `report_date?` | `selected_report_date`, `available_dates`, `items[{item_name, revenue, revenue_ratio, cost, gross_margin}]`, `history_series[]`（近 6 期前 5 大项+其他，零额外请求驱动 100% 堆叠图）, `freshness` |
+| `GET /api/v1/assets/{asset_id}/operations/dividends` | `limit=30`（`1..100`；兼容 `STOCK` 与 `ETF`） | `asset_type`, `cumulative_cash_per_share`, `latest_ttm_dividend_yield`, `annual_summary[{year, total_cash_per_share, event_count}]`, `events[{report_date, announce_date, record_date, ex_dividend_date, pay_date, event_type, cash_dividend_per_share, bonus_share_per_10, transfer_share_per_10, plan_desc, provider}]`, `freshness` |
+| `POST /api/v1/assets/{asset_id}/operations/sync` | Body `{ scope: "all" \| "revenue_breakdown" \| "dividends" }` | `202 Accepted`：`{ asset_id, scope, accepted, sync_status, retry_after_sec }` |
+| `GET /api/v1/assets/{asset_id}/financials/peers` | `peer_asset_ids?` (逗号分隔, 上限 4 只), `period_scope=TTM` (`TTM\|FY\|SINGLE_Q`) | `industry_name`, `period_scope`, `is_custom_peers`, `target`, `peers[]`（含 `asset_id, name, industry_name, report_date, roe, gross_margin, net_margin, revenue_yoy, parent_net_profit_yoy, ocf_to_net_profit, debt_to_asset, pe_ttm, pb, dividend_yield, total_market_cap, health_score, sync_status`；融合腾讯批量实时估值快照与近 365 天分红兜底，作为独立「多标的对比工作台」Slice 复用底座）, `freshness` |

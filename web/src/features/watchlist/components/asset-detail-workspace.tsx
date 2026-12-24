@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, BellRing, Layers, NotebookPen } from "lucide-react";
+import { ArrowLeft, BellRing, NotebookPen } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
@@ -48,6 +48,7 @@ import {
 } from "../mock-data";
 import { type TradeRecordInput, useWatchlistDemoStore } from "../use-watchlist-demo-store";
 import { FinancialsTabWorkspace } from "../../financials/components/financials-tab-workspace";
+import { OperationsTabWorkspace } from "../../operations/components/operations-tab-workspace";
 import { AssetConstituentsCard } from "./asset-detail/asset-constituents-card";
 import { AssetWatchlistSwitcher } from "./asset-detail/asset-watchlist-switcher";
 import { AssetDetailHeader, type DetailTab } from "./asset-detail-header";
@@ -676,6 +677,7 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
             queryClient.invalidateQueries({ queryKey: ["asset-trades", assetId] }),
             queryClient.invalidateQueries({ queryKey: ["asset-constituents", assetId] }),
             queryClient.invalidateQueries({ queryKey: ["asset-financials", assetId] }),
+            queryClient.invalidateQueries({ queryKey: ["asset-operations", assetId] }),
           ]);
         }}
         onOpenMetaDrawer={() => setDrawerOpen(true)}
@@ -700,16 +702,13 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
           isLiveApi={isLiveApi}
         />
       ) : null}
-      {resolvedTab === "operations"
-        ? renderPlaceholderCard(
-            isEtf ? "ETF 分红与成分跟踪" : "主营构成与历史分红（含 TTM 股息率派生）",
-            "Slice 2 规划",
-            isEtf
-              ? "将接入场内 ETF 累计分红节点、跟踪指数偏离度、规模份额变动与十大重仓成分。"
-              : "将接入主营业务产品/地区构成、历年分红送配方案，并反哺自选表的历史每日 TTM 股息率字段。",
-            <Layers className="h-4 w-4" />,
-          )
-        : null}
+      {resolvedTab === "operations" ? (
+        <OperationsTabWorkspace
+          assetId={assetId}
+          assetType={asset.asset_type}
+          isLiveApi={isLiveApi}
+        />
+      ) : null}
       {resolvedTab === "notes"
         ? renderPlaceholderCard(
             "长篇投研笔记与买卖点复盘",
