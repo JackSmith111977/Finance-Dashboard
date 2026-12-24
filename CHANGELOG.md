@@ -8,6 +8,12 @@
 
 ## [Unreleased]
 
+---
+
+## [0.2.1] - 2026-12-24
+
+> **Slice 2 经营与分红、TTM 股息率反哺与全站统一检索（`v0.2.1`）**：落地 `market.revenue_breakdowns`、`market.dividends` 两表及多源主营/分红同步，实现近 365 天除权滑窗按列反哺 `daily_quotes.dividend_yield`，交付详情页「经营与分红 / 分红与跟踪」Tab 与全站统一标的搜索弹窗（支持就地 `+ 新建分组` 加自选），并预置 `/financials/peers` 对比底座供下一独立对比工作台 Slice 复用。
+
 ### Added
 
 - **Slice 2（`v0.2.1`）主营业务构成、历史分红送配与 TTM 股息率反哺**：

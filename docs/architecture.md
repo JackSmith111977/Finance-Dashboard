@@ -169,7 +169,7 @@ V1 采用代码内模块注册（不提前造复杂动态沙箱或远程插件�
 ## 八、 垂直切片演进路线（迭代规划）
 
 1. **Slice 1（已发布 `v0.1.0` ~ `v0.1.4`）**：**全栈底座 + 自选观测 + 专业看盘与 ETF 穿透** —— 已完成 `market.{assets, daily_quotes, asset_constituents, sync_states}` 与 `workspace.{watchlists, watchlist_items, user_asset_meta, trade_records}` 共 8 表落地、Alembic 迁移、`AKShareProvider` 多通道同步与域名级熔断、`APScheduler` 调度器、7 组 31 端点 REST API、`MetricRegistry` 引擎，以及 241 槽分时、盘中 30s 自动刷新、自选巡检切换条、ETF/指数成分股穿透与 CYQ 筹码分布。
-2. **Slice 2（`v0.2.0` 已发布，`v0.2.1` 开发就绪待发版）**：**财报分析与经营分红模块** —— `v0.2.0` 已落地 `market.{financial_statements, financial_metrics}`、`FORMULA_VERSION = 2` 多口径引擎与客观五维全景看板/原始三表钻取；`v0.2.1` 补齐 `market.{revenue_breakdowns, dividends}`（全库累计 **12 张表、8 组 39 端点、9 桶域名熔断**）、主营构成/分红送配与 ETF 派息同步、近 365 天 TTM 股息率按列反哺 `daily_quotes.dividend_yield` 及全站统一标的检索弹窗（后端同步预置 `/financials/peers` 对比底座）。
+2. **Slice 2（已发布 `v0.2.0` ~ `v0.2.1`）**：**财报分析与经营分红模块** —— `v0.2.0` 已落地 `market.{financial_statements, financial_metrics}`、`FORMULA_VERSION = 2` 多口径引擎与客观五维全景看板/原始三表钻取；`v0.2.1` 补齐 `market.{revenue_breakdowns, dividends}`（全库累计 **12 张表、8 组 39 端点、9 桶域名熔断**）、主营构成/分红送配与 ETF 派息同步、近 365 天 TTM 股息率按列反哺 `daily_quotes.dividend_yield` 及全站统一标的检索弹窗（后端同步预置 `/financials/peers` 对比底座）。
 3. **Slice 2.5（下一独立 Slice，规划中）**：**多标的横向对比工作台（`/compare`）** —— 将横向对比独立升格为跨标的、跨维度 PK 页面，串联 Slice 1（归一化走势/回撤/估值分位）与 Slice 2（财报五维/派息率/FCF 收益率/`PE-股息率` 与 `PB-ROE` 象限），支持从自选表与详情页一键带入对比。
 4. **Slice 3**：**投资复盘、驾驶舱与 MCP 接入** —— 基于 `workspace.trade_records` 扩展组合持仓账本、每日快照与收益归因，落地研究笔记与驾驶舱总览，并开放首版 `FastMCP` 投研工具。
 5. **Slice 4**：**量化实验室与实时/券商源扩展** —— 落地向量化策略回测与再平衡测算，按需接入银河 MiniQMT 等实时推送与只读持仓同步插件。
