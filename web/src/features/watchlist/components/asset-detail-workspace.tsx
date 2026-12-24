@@ -3,7 +3,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, BellRing, NotebookPen } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+
+import { useFloatingContextStore } from "@/components/layout/floating-context-store";
 
 import {
   LoadingSpinnerRing,
@@ -106,10 +108,15 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<DetailTab>("market");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [headerAnchorEl, setHeaderAnchorEl] = useState<HTMLDivElement | null>(null);
   const [tradeModal, setTradeModal] = useState<TradeModalState>({
     open: false,
     editing: null,
   });
+
+  const setFloatingAsset = useFloatingContextStore((s) => s.setAsset);
+  const setFloatingVisible = useFloatingContextStore((s) => s.setVisible);
+  const clearFloatingContext = useFloatingContextStore((s) => s.clear);
 
   const demoSeed = findAssetSeed(assetId);
   const liveDetail = useMemo(
@@ -153,6 +160,58 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
     if (!isLiveApi || isEtfAsset || !liveValuationKlineQuery.data) return null;
     return adaptKlineToValuationPoints(liveValuationKlineQuery.data);
   }, [isEtfAsset, isLiveApi, liveValuationKlineQuery.data]);
+
+  const floatingAssetMeta = liveDetail?.asset ?? (!isLiveApi ? demoSeed?.asset : null) ?? null;
+  const floatingQuoteMeta = liveDetail?.quote ?? (!isLiveApi ? demoSeed?.quote : null) ?? null;
+
+  useEffect(() => {
+    if (!floatingAssetMeta || !floatingQuoteMeta) {
+      setFloatingAsset(null);
+      return;
+    }
+    setFloatingAsset({
+      assetId: floatingAssetMeta.asset_id,
+      symbol: floatingAssetMeta.symbol,
+      name: floatingAssetMeta.name,
+      priceText: formatAssetPrice(floatingQuoteMeta.close, floatingAssetMeta.asset_type),
+      changePctText: formatSignedPct(floatingQuoteMeta.change_pct),
+      changePctNum:
+        floatingQuoteMeta.change_pct !== null && floatingQuoteMeta.change_pct !== undefined
+          ? Number(floatingQuoteMeta.change_pct)
+          : null,
+    });
+  }, [floatingAssetMeta, floatingQuoteMeta, setFloatingAsset]);
+
+  useEffect(() => {
+    return () => {
+      clearFloatingContext();
+    };
+  }, [clearFloatingContext]);
+
+  useEffect(() => {
+    if (!headerAnchorEl) {
+      setFloatingVisible(false);
+      return;
+    }
+    const scrollRoot = document.querySelector<HTMLElement>('[data-app-scroll-container="true"]');
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        setFloatingVisible(!entry.isIntersecting);
+      },
+      {
+        root: scrollRoot ?? null,
+        rootMargin: "-64px 0px 0px 0px",
+        threshold: 0,
+      },
+    );
+    observer.observe(headerAnchorEl);
+    return () => {
+      observer.disconnect();
+      setFloatingVisible(false);
+    };
+  }, [headerAnchorEl, setFloatingVisible]);
 
   if (isLiveApi && detailQuery.isLoading) {
     return (
@@ -467,11 +526,13 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
               latestQuote={quote}
               externalPoints={liveValuationPoints}
               isLiveApi={isLiveApi}
-              isLoading={
+              isLoading={isLiveApi && liveValuationKlineQuery.isLoading}
+              isFetching={isLiveApi && liveValuationKlineQuery.isFetching}
+              isSyncing={
                 isLiveApi &&
-                (liveValuationKlineQuery.isLoading || liveValuationKlineQuery.isFetching)
+                (resolved.freshness?.sync_status === "SYNCING" ||
+                  liveValuationKlineQuery.data?.freshness?.sync_status === "SYNCING")
               }
-              isSyncing={isLiveApi && resolved.freshness?.sync_status === "SYNCING"}
             />
           ) : (
             <div className="h-[480px] lg:absolute lg:inset-0 lg:h-auto">
@@ -642,56 +703,60 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
         </div>
       ) : null}
 
-      <AssetDetailHeader
-        asset={asset}
-        quote={quote}
-        realtimeSnapshot={resolved.realtime_snapshot}
-        etfProfile={resolved.etf_profile}
-        peZone={metrics.pe_ttm_pct_5y?.zone}
-        groups={groups}
-        memberGroupIds={memberGroupIds}
-        tradeCount={assetTrades.length}
-        tabOptions={tabOptions}
-        resolvedTab={resolvedTab}
-        isRefreshing={
-          isLiveApi &&
-          (detailQuery.isFetching ||
-            liveValuationKlineQuery.isFetching ||
-            liveTradesQuery.isFetching)
-        }
-        isLiveApi={isLiveApi}
-        isTradingSession={isTradingSession}
-        autoRefreshEnabled={autoRefreshEnabled}
-        asOfTime={resolved.realtime_snapshot?.as_of_time ?? resolved.freshness?.as_of_time ?? null}
-        onChangeTab={setActiveTab}
-        onSaveGroups={(ids) => {
-          void handleSaveGroups(ids);
-        }}
-        onToggleAutoRefresh={() => setAutoRefreshEnabled((v) => !v)}
-        onRefresh={() => {
-          if (!isLiveApi) return;
-          void Promise.all([
-            queryClient.invalidateQueries({ queryKey: ["asset-detail", assetId] }),
-            queryClient.invalidateQueries({ queryKey: ["asset-kline", assetId] }),
-            queryClient.invalidateQueries({ queryKey: ["asset-intraday", assetId] }),
-            queryClient.invalidateQueries({ queryKey: ["asset-trades", assetId] }),
-            queryClient.invalidateQueries({ queryKey: ["asset-constituents", assetId] }),
-            queryClient.invalidateQueries({ queryKey: ["asset-financials", assetId] }),
-            queryClient.invalidateQueries({ queryKey: ["asset-operations", assetId] }),
-          ]);
-        }}
-        onOpenMetaDrawer={() => setDrawerOpen(true)}
-        onOpenAddTrade={() => openNewTradeModal()}
-        topNavExtra={
-          <AssetWatchlistSwitcher
-            currentAssetId={assetId}
-            groups={groups}
-            memberGroupIds={memberGroupIds}
-            isLiveApi={isLiveApi}
-            disabledShortcuts={drawerOpen || tradeModal.open}
-          />
-        }
-      />
+      <div ref={setHeaderAnchorEl}>
+        <AssetDetailHeader
+          asset={asset}
+          quote={quote}
+          realtimeSnapshot={resolved.realtime_snapshot}
+          etfProfile={resolved.etf_profile}
+          peZone={metrics.pe_ttm_pct_5y?.zone}
+          groups={groups}
+          memberGroupIds={memberGroupIds}
+          tradeCount={assetTrades.length}
+          tabOptions={tabOptions}
+          resolvedTab={resolvedTab}
+          isRefreshing={
+            isLiveApi &&
+            (detailQuery.isFetching ||
+              liveValuationKlineQuery.isFetching ||
+              liveTradesQuery.isFetching)
+          }
+          isLiveApi={isLiveApi}
+          isTradingSession={isTradingSession}
+          autoRefreshEnabled={autoRefreshEnabled}
+          asOfTime={
+            resolved.realtime_snapshot?.as_of_time ?? resolved.freshness?.as_of_time ?? null
+          }
+          onChangeTab={setActiveTab}
+          onSaveGroups={(ids) => {
+            void handleSaveGroups(ids);
+          }}
+          onToggleAutoRefresh={() => setAutoRefreshEnabled((v) => !v)}
+          onRefresh={() => {
+            if (!isLiveApi) return;
+            void Promise.all([
+              queryClient.invalidateQueries({ queryKey: ["asset-detail", assetId] }),
+              queryClient.invalidateQueries({ queryKey: ["asset-kline", assetId] }),
+              queryClient.invalidateQueries({ queryKey: ["asset-intraday", assetId] }),
+              queryClient.invalidateQueries({ queryKey: ["asset-trades", assetId] }),
+              queryClient.invalidateQueries({ queryKey: ["asset-constituents", assetId] }),
+              queryClient.invalidateQueries({ queryKey: ["asset-financials", assetId] }),
+              queryClient.invalidateQueries({ queryKey: ["asset-operations", assetId] }),
+            ]);
+          }}
+          onOpenMetaDrawer={() => setDrawerOpen(true)}
+          onOpenAddTrade={() => openNewTradeModal()}
+          topNavExtra={
+            <AssetWatchlistSwitcher
+              currentAssetId={assetId}
+              groups={groups}
+              memberGroupIds={memberGroupIds}
+              isLiveApi={isLiveApi}
+              disabledShortcuts={drawerOpen || tradeModal.open}
+            />
+          }
+        />
+      </div>
 
       {resolvedTab === "market" ? renderMarketSection : null}
       {resolvedTab === "financials" ? (

@@ -14,7 +14,7 @@
 | `/data-ops` | 数据中心运维页（页面 3） | 同步水位、9 域名熔断与重置、定时排程、运行/失败任务监控与结构化日志检索 |
 
 - **左侧导航栏**：固定视口高度、支持展开/折叠切换（折叠触发键置于导航栏纵向居中箭头，不占用页头）；子页面独立滚动时导航栏固定不动。
-- **去页头与浮动搜索胶囊**：取消传统顶栏页头，顶部以轻量悬浮胶囊替代；搜索栏初始为长胶囊，随页面向下滚动平滑收缩为左上角圆形触发键。
+- **去页头与浮动毛玻璃胶囊体系**：取消传统顶栏页头；**右上角**统一收纳全局控件（搜标的胶囊 + 亮/暗主题圆钮），搜索栏初始为长胶囊，随页面下滚向右平滑收缩为圆形 `[🔍]` 按钮；**左上角**作为动态上下文毛玻璃胶囊区（`floating-context-store.ts`），在标的详情页向下滚过顶部大抬头时平滑渐显「标的名称 · 代码 · 现价 · 涨跌幅」毛玻璃胶囊（点击平滑回顶，滚回顶部无缝收起）。
 - **全站统一标的搜索弹窗（`asset-search/{asset-search-picker-modal.tsx, use-asset-search-list.ts, watchlist-group-picker-bar.tsx}` + `global-search-modal.tsx`）**：
   - 匹配本地代码 / 简称 / 拼音；支持空搜索词浏览全部分类（`ALL / STOCK / ETF / INDEX`）全量 A 股/ETF/指数清单；
   - 列表采用**固定行高（`48px`）虚拟列表 + 无限滚动加载**（`useInfiniteAssetSearchQuery`，每页 `60` 条按 `offset` 拉取，在线模式零 Mock 回退），并供顶栏 `Ctrl+K` 与 K 线叠加对比弹窗统一复用；
@@ -52,7 +52,7 @@
 
 ### 1. 顶部身份抬头与状态重置隔离（`app/asset/[assetId]/page.tsx`、`asset-detail-header.tsx`）
 - **切股零残留隔离**：路由容器使用 `<AssetDetailWorkspace key={decodedAssetId} />`，确保每次切换标的完整重置图表缩放/平移/浮卡、估值分位带及局部编辑状态，且在线模式下严禁图表或估值带回退渲染 Demo 假数据。
-- **加载反馈**：顶部使用双轨丝滑进度条（`TopLoadingBar`），主图（`interactive-market-chart.tsx`）与历史估值分位带（`valuation-band-chart.tsx`）在异步拉取期间保留基础框架/骨架并在中央展示轻量动态环形圆圈（`LoadingSpinnerRing`）。
+- **加载反馈**：顶部使用双轨丝滑进度条（`TopLoadingBar`），主图（`interactive-market-chart.tsx`）与历史估值分位带（`valuation-band-chart.tsx`）在异步拉取或后台历史估值同步期间（`include_valuation=true` 返回 `sync_status = "SYNCING"` 且自动 3 秒轮询，不误缓存 `READY`）保留基础框架/骨架并在中央展示轻量动态环形圆圈（`LoadingSpinnerRing`），待历史估值样本落库后自动无缝绘制；已有曲线盘中刷新仅在卡片顶部展示 `TopLoadingBar`。
 - **三段式紧凑抬头布局（`asset-detail-header.tsx`）**：
   - **顶行（身份与快捷操作）**：左侧为返回自选链接、**自选快捷巡检切换条**（`asset-watchlist-switcher.tsx`，展示当前序号，支持 `‹ 上一只 / 下一只 ›`、下拉切分组/快速选股以及 `[` / `Alt+↑`、`]` / `Alt+↓` 快捷键秒切；所选分组通过 `use-watchlist-demo-store.ts` 的 `detailSwitcherGroupId` 跨路由持久化并与 `/watchlist` 分组联动）、标的名称 / 交易所代码 / 类型 / 行业 / 财报模板标签；右上角集中排列快捷操作按钮（分组归属下拉菜单、观测锚点与提醒抽屉入口、`记一笔买卖 (N)`（`STOCK / ETF` 可见，`INDEX` 隐藏）、在线模式下的「盘中实时 / 自动已停 / 休市待机」自动刷新开关、手动强制刷新按钮）。
   - **中行（现价与 5 列指标矩阵，`asset-header-metrics.tsx`）**：左侧展示大号现价、涨跌额、涨跌幅徽章及按 A 股交易时段动态区分的最新交易日/币种口径（盘中显示 `盘中实时 · 交易日 YYYY-MM-DD · 更新于 HH:mm`，休市显示 `已收盘 · 交易日 YYYY-MM-DD`）；右侧自适应 5 列网格按 `asset_type` 自适应——**`STOCK / INDEX`** 呈现今开、最高、最低、成交额、总市值、流通市值、量比、振幅、涨/跌停价（指数隐藏）及 PE-TTM（含历史分位红绿灯标签）；**`ETF`** 优先展示 **IOPV 实时估值**、**折溢价率**（正红负绿）、**基金规模**、**基金总份额**、**官方单位净值**（含净值日涨跌）、今开/最高/最低、成交额、量比、振幅与 **申购 / 赎回** 状态。

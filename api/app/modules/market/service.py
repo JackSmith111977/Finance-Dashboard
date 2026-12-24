@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.database import SessionLocal
 from app.core.exceptions import NotFoundError, ValidationAppError
 from app.core.resilience import UpstreamError
 from app.core.schemas import FreshnessMeta
@@ -42,11 +43,14 @@ from app.modules.market.schemas import (
     MarketOverviewResponse,
 )
 from app.modules.sync.executor import (
+    STALE_RUNNING_TIMEOUT_SEC,
     AssetTypeLiteral,
     evaluate_daily_sync_need,
+    get_l2_cooldown_remaining_sec,
     probe_market_latest_trade_date,
     schedule_asset_daily_sync,
     singleflight,
+    sync_asset_valuation,
     warmup_batch_spot_cache,
     warmup_intraday_cache,
 )
@@ -456,6 +460,8 @@ def get_asset_kline(
         ).where(DailyQuote.asset_id == asset_id)
     ).one()
     row_count = int(fp_row[0] or 0)
+    pe_count = int(fp_row[2] or 0)
+    pb_count = int(fp_row[3] or 0)
     if row_count == 0:
         return AssetKlineResponse(
             asset_id=asset_id,
@@ -467,9 +473,48 @@ def get_asset_kline(
                 as_of=None,
                 is_stale=False,
                 sync_status="SYNCING",
-                retry_after_sec=5,
+                retry_after_sec=3,
             ),
         )
+
+    effective_valuation = include_valuation and period == "1D"
+    valuation_syncing = False
+    if effective_valuation and asset.asset_type in {"STOCK", "INDEX"}:
+        missing_valuation = pe_count == 0 and pb_count == 0
+        in_flight = singleflight.is_in_flight(
+            (asset_id, "DAILY_QUOTE")
+        ) or singleflight.is_in_flight((asset_id, "VALUATION"))
+        if in_flight and missing_valuation:
+            valuation_syncing = True
+        elif missing_valuation and settings.enable_live_sync:
+            now_utc = datetime.now(UTC)
+            val_state = db.get(SyncState, (asset_id, "VALUATION"))
+            val_running_fresh = (
+                val_state is not None
+                and val_state.status == "RUNNING"
+                and val_state.last_attempt_at is not None
+                and (
+                    now_utc
+                    - (
+                        val_state.last_attempt_at.replace(tzinfo=UTC)
+                        if val_state.last_attempt_at.tzinfo is None
+                        else val_state.last_attempt_at
+                    )
+                ).total_seconds()
+                < STALE_RUNNING_TIMEOUT_SEC
+            )
+            if val_running_fresh:
+                valuation_syncing = True
+            elif get_l2_cooldown_remaining_sec(val_state, now_utc) == 0 and (
+                val_state is None or val_state.status != "SUCCESS"
+            ):
+
+                def _bg_val_sync() -> None:
+                    with SessionLocal() as bg_db:
+                        sync_asset_valuation(bg_db, akshare_provider, asset_id, force=False)
+
+                singleflight.submit_dedup((asset_id, "VALUATION"), _bg_val_sync)
+                valuation_syncing = True
 
     virtual_today = None
     if include_intraday and asset.asset_type in {"STOCK", "ETF", "INDEX"}:
@@ -532,7 +577,7 @@ def get_asset_kline(
         str(fp_row[4]),
         virtual_fp,
     )
-    cached_resp = _kline_lru_cache.get(cache_key)
+    cached_resp = None if valuation_syncing else _kline_lru_cache.get(cache_key)
     if cached_resp is not None:
         return cached_resp
 
@@ -560,7 +605,6 @@ def get_asset_kline(
             records.append(v_rec)
 
     adjusted = adjust_daily_quotes(records, adjust, anchor_adj_factor=anchor_factor)
-    effective_valuation = include_valuation and period == "1D"
     bars_dto = resample_kline_bars(adjusted, period, include_valuation=effective_valuation)
 
     bars_out = [
@@ -596,10 +640,12 @@ def get_asset_kline(
             as_of=as_of_date,
             as_of_time=virtual_today[1] if virtual_today is not None else None,
             is_stale=False,
-            sync_status="READY",
+            sync_status="SYNCING" if valuation_syncing else "READY",
+            retry_after_sec=3 if valuation_syncing else None,
         ),
     )
-    _kline_lru_cache.set(cache_key, response)
+    if not valuation_syncing:
+        _kline_lru_cache.set(cache_key, response)
     return response
 
 

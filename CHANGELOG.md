@@ -8,6 +8,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- **右上角全局搜索收口与左上角动态标的毛玻璃胶囊**：将全局搜标的胶囊移至右上角与亮/暗主题圆钮并列（下滚向右平滑缩圆）；左上角升级为动态上下文毛玻璃胶囊（[floating-context-store.ts](web/src/components/layout/floating-context-store.ts)），在标的详情页滚过顶部大抬头后平滑渐显「标的名称 · 代码 · 现价 · 涨跌幅」（点击一键平滑回顶，滚回顶部自动收起）。
+
+### Fixed
+
+- **修复历史估值分位带首次加载误显「暂无有效样本」**：后端 `get_asset_kline(include_valuation=true)` 感知 `DAILY_QUOTE`/`VALUATION` 后台同步状态并按需触发估值补采，在估值落库前返回 `sync_status = "SYNCING"` 且不污染 LRU 缓存；前端同步联动 3 秒自动轮询并在缺少历史序列时展示居中加载环，同步完成后自动无缝绘制分位带。
+
 ---
 
 ## [0.2.1] - 2026-12-24

@@ -40,6 +40,7 @@ interface ValuationBandChartProps {
   externalPoints?: ValuationPoint[] | null;
   isLiveApi?: boolean;
   isLoading?: boolean;
+  isFetching?: boolean;
   isSyncing?: boolean;
 }
 
@@ -84,6 +85,7 @@ export function ValuationBandChart({
   externalPoints,
   isLiveApi = false,
   isLoading = false,
+  isFetching = false,
   isSyncing = false,
 }: ValuationBandChartProps) {
   const chartTheme = useChartTheme();
@@ -156,12 +158,14 @@ export function ValuationBandChart({
     };
   }, [latestVal, metricKey, points]);
 
-  const showSpinner = isLiveApi && (isLoading || (isSyncing && !series));
+  // 仅有 0~1 个实时快照点且后台仍在同步历史估值时，应展示与 K 线一致的居中加载态而非孤立点/空态
+  const hasHistorySeries = series !== null && series.valid.length >= 2;
+  const showSpinner = isLiveApi && (isLoading || (isSyncing && !hasHistorySeries));
 
-  if (!series) {
+  if (!series || showSpinner) {
     return (
       <div className="surface-card relative flex h-full flex-col justify-between p-5">
-        <TopLoadingBar active={Boolean(isLoading || isSyncing)} />
+        <TopLoadingBar active={Boolean(isLoading || isFetching || isSyncing)} />
 
         <div>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -267,7 +271,7 @@ export function ValuationBandChart({
 
   return (
     <div className="surface-card relative flex flex-col justify-between p-5">
-      <TopLoadingBar active={Boolean(isLoading || isSyncing)} />
+      <TopLoadingBar active={Boolean(isLoading || isFetching || isSyncing)} />
 
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">

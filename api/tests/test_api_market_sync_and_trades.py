@@ -1215,3 +1215,90 @@ def test_intraday_endpoint_filters_1d_to_latest_day_and_preserves_5d() -> None:
     finally:
         intraday_cache.clear()
         db.close()
+
+
+def test_kline_valuation_reports_syncing_while_valuation_pending(monkeypatch) -> None:
+    """日线已落库但历史估值仍在同步时，include_valuation=true 应返回 SYNCING 且不误缓存 READY。"""
+    from app.core.config import settings
+    from app.modules.market import service as market_service
+
+    db = create_sqlite_test_session()
+    try:
+        db.add(
+            Asset(
+                asset_id="000858.SZSE",
+                market="CN",
+                exchange="SZSE",
+                symbol="000858",
+                name="五粮液",
+                asset_type="STOCK",
+                is_active=True,
+            )
+        )
+        db.add_all(
+            [
+                DailyQuote(
+                    asset_id="000858.SZSE",
+                    trade_date=date(2026, 3, 2),
+                    open=Decimal("120.00"),
+                    high=Decimal("122.00"),
+                    low=Decimal("119.00"),
+                    close=Decimal("121.00"),
+                    adj_factor=Decimal("1.0"),
+                ),
+                DailyQuote(
+                    asset_id="000858.SZSE",
+                    trade_date=date(2026, 3, 3),
+                    open=Decimal("121.00"),
+                    high=Decimal("123.00"),
+                    low=Decimal("120.50"),
+                    close=Decimal("122.50"),
+                    adj_factor=Decimal("1.0"),
+                ),
+                SyncState(
+                    target_key="000858.SZSE",
+                    data_type="VALUATION",
+                    provider="akshare",
+                    status="RUNNING",
+                    retry_count=0,
+                    last_attempt_at=datetime.now(UTC) - timedelta(seconds=10),
+                ),
+            ]
+        )
+        db.commit()
+
+        app = build_test_app_with_db(db)
+        monkeypatch.setattr(settings, "enable_live_sync", True)
+        monkeypatch.setattr(market_service, "warmup_batch_spot_cache", lambda *a, **kw: {})
+        monkeypatch.setattr(market_service, "warmup_intraday_cache", lambda *a, **kw: None)
+        resp_syncing = asgi_request(
+            app,
+            "GET",
+            "/api/v1/market/assets/000858.SZSE/kline?period=1D&adjust=none&include_valuation=true&include_intraday=false",
+        )
+        assert resp_syncing.status_code == 200
+        body_syncing = resp_syncing.json()
+        assert body_syncing["freshness"]["sync_status"] == "SYNCING"
+        assert body_syncing["freshness"]["retry_after_sec"] == 3
+
+        # 估值回填完成后，立刻变为 READY 且带出估值字段
+        for q in db.query(DailyQuote).filter(DailyQuote.asset_id == "000858.SZSE").all():
+            q.pe_ttm = Decimal("15.20")
+            q.pb = Decimal("3.40")
+        val_state = db.get(SyncState, ("000858.SZSE", "VALUATION"))
+        assert val_state is not None
+        val_state.status = "SUCCESS"
+        db.commit()
+
+        resp_ready = asgi_request(
+            app,
+            "GET",
+            "/api/v1/market/assets/000858.SZSE/kline?period=1D&adjust=none&include_valuation=true&include_intraday=false",
+        )
+        assert resp_ready.status_code == 200
+        body_ready = resp_ready.json()
+        assert body_ready["freshness"]["sync_status"] == "READY"
+        assert len(body_ready["bars"]) == 2
+        assert body_ready["bars"][-1]["pe_ttm"] == "15.2000"
+    finally:
+        db.close()
