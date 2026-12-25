@@ -1,6 +1,6 @@
 # 综合个人金融看板 — 总体架构设计（Thin Architecture）
 
-> **更新日期**：2026-12-24 ｜ **适用项目**：`apps/finance-dashboard/`
+> **更新日期**：2026-12-25 ｜ **适用项目**：`apps/finance-dashboard/`
 > **核心原则**：**薄总体 + 垂直切片（Just Enough Architecture + Vertical Slice）** —— 先冻结跨模块不变量、接口边界与骨架，再按业务模块逐个垂直打穿落地；**单一后端真相源**（FastAPI 唯一持有数据与业务逻辑，Next.js 专注前端渲染与轻量 BFF 代理）。
 > **架构图规范**：项目内所有架构图、模块关系图与流程设计图**统一采用 draw.io 绘制**（禁止使用 ASCII 绘图），`.drawio` 可编辑源文件与导出的高分辨率 `.png` 分别存放在全局 `docs/diagrams/` 或模块 `docs/modules/<module>/diagrams/`，并在 Markdown 文档中直接嵌入 `.png` 图片。
 
@@ -39,17 +39,18 @@
 前端采用 **左侧主导航 + 顶部全局搜索框（直达任意标的详情页）** 布局，围绕 **“发现 → 研究 → 验证 → 复盘”** 投资闭环组织页面：
 
 ```text
-├── /                         # 1. 驾驶舱 (Dashboard)：市场温度、资产全貌、持仓偏离与异动提醒
-├── /watchlist                # 2. 自选观测 (Watchlist & Screener)：自定义分组、估值红绿灯、条件选股器
-├── /asset/[assetId]          # 3. 标的研究 (Asset Detail)：按 AssetType 动态切换 Tab
-│   ├── 概览与行情估值        #    K 线（Lightweight/KLineChart）、估值历史分位、关键指标卡片
+├── /                         # 1. 驾驶舱 (Dashboard)：宏观宽基估值温度计、股债性价比 ERP、风格比价、市场宽度历史与组合总览
+├── /watchlist                # 2. 自选观测 (Watchlist & Screener)：自定义分组、行业轮动热力图（规划动量/拥挤度）、条件选股器
+├── /compare                  # 3. 对比工作台 (Compare，规划中)：2~5 只个股/ETF/宽基横向 PK（叠加与 2×2 并排 K 线、象限、成分重合度）
+├── /asset/[assetId]          # 4. 标的研究 (Asset Detail)：按 AssetType 动态切换 Tab
+│   ├── 概览与行情估值        #    K 线、估值历史分位、关键指标卡片（ETF 规划份额资金流与跟踪指数估值映射）
 │   ├── 财报分析              #    个股专属（顶部客观速览与勾稽核查 → 五维全景看板：盈利/成长/现金流/资产偿债/营运效率 → 原始三表）
 │   ├── 经营与分红 / 分红跟踪 #    主营业务构成（产品/行业/地区）、历年分红与 TTM 股息率反哺（ETF 衔接成分股穿透）
-│   └── 研究笔记              #    绑定该标的的投资逻辑、目标价与触发条件
-├── /quant                    # 4. 量化实验室 (Quant Lab)：策略参数表单、历史回测、相关性与再平衡模拟
-├── /portfolio                # 5. 投资复盘 (Portfolio & Review)：持仓账本、交易流水、收益归因与 IPS 纪律
-├── /settings                 # 6. 系统配置 (Settings)：外观排版、分析/排雷阈值、AI/MCP 权限、数据源与插件
-└── /data-ops                 # 7. 数据中心 (Data Ops，侧栏底部)：同步任务状态、限流监控、手动刷新与缓存管理
+│   └── 研究笔记              #    绑定标的的投资逻辑、硬公告/政策事件锚定 K 线与报告打印/Markdown 导出（Slice 3）
+├── /quant                    # 5. 量化实验室 (Quant Lab)：日线/波段结构因子统计检验（IC/分组回测）、策略回测与再平衡模拟
+├── /portfolio                # 6. 投资复盘 (Portfolio & Review)：持仓账本、交易流水、收益归因、IPS 纪律与 A4 打印/Markdown 导出
+├── /settings                 # 7. 系统配置 (Settings)：外观排版、分析/排雷阈值、AI/MCP 权限、数据源与插件
+└── /data-ops                 # 8. 数据中心 (Data Ops，侧栏底部)：同步任务状态、限流监控、手动刷新与缓存管理
 ```
 
 ### 配置驱动 UI 与图表联动约定
@@ -170,6 +171,9 @@ V1 采用代码内模块注册（不提前造复杂动态沙箱或远程插件�
 
 1. **Slice 1（已发布 `v0.1.0` ~ `v0.1.4`）**：**全栈底座 + 自选观测 + 专业看盘与 ETF 穿透** —— 已完成 `market.{assets, daily_quotes, asset_constituents, sync_states}` 与 `workspace.{watchlists, watchlist_items, user_asset_meta, trade_records}` 共 8 表落地、Alembic 迁移、`AKShareProvider` 多通道同步与域名级熔断、`APScheduler` 调度器、7 组 31 端点 REST API、`MetricRegistry` 引擎，以及 241 槽分时、盘中 30s 自动刷新、自选巡检切换条、ETF/指数成分股穿透与 CYQ 筹码分布。
 2. **Slice 2（已发布 `v0.2.0` ~ `v0.2.1`）**：**财报分析与经营分红模块** —— `v0.2.0` 已落地 `market.{financial_statements, financial_metrics}`、`FORMULA_VERSION = 2` 多口径引擎与客观五维全景看板/原始三表钻取；`v0.2.1` 补齐 `market.{revenue_breakdowns, dividends}`（全库累计 **12 张表、8 组 39 端点、9 桶域名熔断**）、主营构成/分红送配与 ETF 派息同步、近 365 天 TTM 股息率按列反哺 `daily_quotes.dividend_yield` 及全站统一标的检索弹窗（后端同步预置 `/financials/peers` 对比底座）。
-3. **Slice 2.5（下一独立 Slice，规划中）**：**多标的横向对比工作台（`/compare`）** —— 将横向对比独立升格为跨标的、跨维度 PK 页面，串联 Slice 1（归一化走势/回撤/估值分位）与 Slice 2（财报五维/派息率/FCF 收益率/`PE-股息率` 与 `PB-ROE` 象限），支持从自选表与详情页一键带入对比。
-4. **Slice 3**：**投资复盘、驾驶舱与 MCP 接入** —— 基于 `workspace.trade_records` 扩展组合持仓账本、每日快照与收益归因，落地研究笔记与驾驶舱总览，并开放首版 `FastMCP` 投研工具。
-5. **Slice 4**：**量化实验室与实时/券商源扩展** —— 落地向量化策略回测与再平衡测算，按需接入银河 MiniQMT 等实时推送与只读持仓同步插件。
+3. **Slice 2.5（下一独立 Slice，规划中）**：**多标的横向对比工作台（`/compare`）与 ETF 深度研究** —— 独立 `/compare` 支持 2~5 只个股/ETF/宽基跨维度 PK（含同轴叠加与 2×2 并排 K 线形态对照、收益回撤与相关性、`PE-股息率` / `PB-ROE` 象限、财报五维、派息率/FCF 收益率及 ETF 同类比选与成分重合度）；ETF 详情页同步规划日度份额资金流双轴图与跟踪指数估值分位映射。
+4. **Slice 3（规划中）**：**宏观宽基驾驶舱、行业轮动、组合复盘与 AI 投研副驾驶** —— 驾驶舱落地股债性价比（ERP）、宽基估值温度计、风格比价与市场宽度历史；自选行业热力图补充多周期动量与拥挤度；基于 `workspace.trade_records` 落地持仓账本、收益归因、研究笔记与硬公告/政策事件锚定 K 线（巨潮官方公告、宏观指标与财联社/财新按需检索），配套轻量 `@media print` 报告打印与 Markdown 导出；后端沉淀统一 Tool 层同时服务 **`FastMCP`** 与 **页面内嵌 BYOK AI Agent**（支持自配 OpenAI 兼容 API Key，写操作须人工确认）。
+5. **Slice 4（规划中）**：**量化实验室（日线因子检验）、合规源与海外市场拓展** —— 落地日线/波段级短线结构因子（动量、RS、换手拥挤度、CYQ、市场宽度、ETF 净申赎、融资融券）统计检验（IC/分组回测）、策略回测与再平衡测算；按需接入 MiniQMT 等合规只读/实时源，并按“先港股通、后美股”分步补齐多市场交易日历/时区、非自然财年与单季财报、多币种汇率表及 SEC EDGAR 等海外数据源。
+6. **横切体验规划（待排期）**：**全站金融与统计指标百科系统** —— 将现有财报局部词典（`glossary.ts`）升格为全站共享词典与 Portal 防裁切 `<GlossaryTip />`，为全站所有行情、估值、ETF、技术/筹码与财务指标提供「通俗解释 / 公式 / 系统口径 / 常见误区」一键查阅，并在 `/settings` 提供开关以兼顾新手友好与极简看盘体验。
+
+> **规划非目标边界（长期约束）**：不做高频 L2 / 分钟级打板与 6~9 宫格实时盯盘终端；不做 7×24 泛新闻/股吧舆情与碎片化产业链高频爬虫（交由 `FastMCP + AI` 按需调研沉淀笔记）；不做重型自定义打印排版编辑器与未经回测验证的主观买卖点信号。
