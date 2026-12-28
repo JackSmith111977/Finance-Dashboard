@@ -132,7 +132,11 @@ export function FinancialProfitSection({
       {/* 顶部客观指标带 */}
       <div className="mb-4 grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
         {!isFinancial ? (
-          <ObjectiveKpiTile label="毛利率" value={formatRatioPct(activePoint?.gross_margin)} />
+          <ObjectiveKpiTile
+            label="毛利率"
+            metricKey="gross_margin"
+            value={formatRatioPct(activePoint?.gross_margin)}
+          />
         ) : null}
         <ObjectiveKpiTile
           label="归母净利率"

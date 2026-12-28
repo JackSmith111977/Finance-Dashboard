@@ -4,6 +4,7 @@ import { Check, Download, RotateCcw, Trash2, Upload } from "lucide-react";
 import { useState } from "react";
 
 import { SegmentedControl, type SegmentedOption } from "@/components/ui/segmented-control";
+import { GlossaryPreferenceCard } from "@/features/settings/glossary-preference-card";
 import { formatSignedPercent, getTrendColorClass } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
@@ -262,6 +263,9 @@ export default function SettingsPage() {
           </div>
         </div>
       </section>
+
+      {/* 2.5 投研辅助 · 指标百科提示 */}
+      <GlossaryPreferenceCard />
 
       {/* 3. 局部颜色覆盖 */}
       <section className="surface-card space-y-4" style={{ padding: "var(--card-padding)" }}>

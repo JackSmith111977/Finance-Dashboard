@@ -4,6 +4,7 @@ import { PieChart, RefreshCw } from "lucide-react";
 import { useMemo } from "react";
 
 import { EChartsCanvas } from "@/components/charts/echarts-canvas";
+import { GlossaryTip } from "@/components/ui/glossary-tip";
 import {
   LoadingSpinnerRing,
   ShimmerBlock,
@@ -177,7 +178,12 @@ export function RevenueBreakdownCard({
                   <th className="px-3 py-2.5 text-right">主营收入</th>
                   <th className="px-3 py-2.5 text-right">收入占比</th>
                   <th className="px-3 py-2.5 text-right">主营成本</th>
-                  <th className="px-3 py-2.5 text-right">毛利率</th>
+                  <th className="px-3 py-2.5 text-right">
+                    <span className="inline-flex items-center justify-end">
+                      毛利率
+                      <GlossaryTip termKey="gross_margin" size="xs" />
+                    </span>
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--hairline)]">

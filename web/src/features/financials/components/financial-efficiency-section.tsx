@@ -139,6 +139,7 @@ export function FinancialEfficiencySection({
             />
             <ObjectiveKpiTile
               label="合同负债 / 营收"
+              metricKey="contract_liab_to_revenue"
               value={contractRatio !== null ? formatRatioPct(contractRatio, { decimals: 1 }) : "—"}
             />
           </div>

@@ -10,6 +10,10 @@
 
 ### Added
 
+- **全站金融与统计指标百科系统（新手友好工程）**：
+  - 建立 5 大投研领域（行情盘面与盘口 / 估值与统计分位 / ETF 与成分穿透 / 技术指标与筹码 / 财报五维与分红）共 66 条结构化百科词典（[web/src/lib/glossary/](web/src/lib/glossary/index.ts)），每条包含「一句话大白话 + 计算公式 + MeowFin 实测口径与误区提示」，并统一替换财报模块原纯 CSS 提示为单一事实来源；
+  - 新增基于 React Portal 自动避让视口边界的 `<GlossaryTip />` 浮卡（悬停 180ms 预览、点击固定/取消固定、点外部或 `Esc` 关闭，点击自动阻断冒泡不影响表头排序）与左侧导航栏「指标百科」总览检索弹窗（[glossary-browser-modal.tsx](web/src/components/ui/glossary-browser-modal.tsx)）；
+  - 在 `/settings` 新增「投研辅助 · 指标百科提示」全局开关（`showGlossaryTips`，默认开启，进阶用户可一键隐藏全站行内 `?` 图标）；遵循视觉克制原则，在自选表列头、市场温度条、个股/ETF 抬头指标、成分股穿透、K 线复权/对数/对比 HUD/盘口/筹码/副图、估值分位带、财报五维与经营分红页面精准挂载非自解释指标提示。
 - **右上角全局搜索收口与左上角动态标的毛玻璃胶囊**：将全局搜标的胶囊移至右上角与亮/暗主题圆钮并列（下滚向右平滑缩圆）；左上角升级为动态上下文毛玻璃胶囊（[floating-context-store.ts](web/src/components/layout/floating-context-store.ts)），在标的详情页滚过顶部大抬头后平滑渐显「标的名称 · 代码 · 现价 · 涨跌幅」（点击一键平滑回顶，滚回顶部自动收起）。
 
 ### Fixed

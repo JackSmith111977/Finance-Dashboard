@@ -3,7 +3,9 @@
 import { ArrowDown, ArrowUp, ArrowUpDown, BellRing, SlidersHorizontal, Trash2 } from "lucide-react";
 import Link from "next/link";
 
+import { GlossaryTip } from "@/components/ui/glossary-tip";
 import { ShimmerBlock } from "@/components/ui/loading-feedback";
+import { WATCHLIST_METRIC_TO_GLOSSARY } from "@/lib/glossary";
 import { cn } from "@/lib/utils";
 
 import { getAssetTypeLabel } from "../../format";
@@ -66,34 +68,41 @@ export function WatchlistTable({
               <th className="px-4 py-2.5">标的</th>
 
               {fittedColumns.map((col) => {
+                const glossaryKey = WATCHLIST_METRIC_TO_GLOSSARY[col.id];
                 if (!col.sortable) {
                   return (
                     <th
                       key={col.id}
                       className="w-20 px-2 py-2.5 text-center whitespace-nowrap sm:w-24"
                     >
-                      {col.label}
+                      <span className="inline-flex items-center justify-center">
+                        {col.label}
+                        {glossaryKey ? <GlossaryTip termKey={glossaryKey} size="xs" /> : null}
+                      </span>
                     </th>
                   );
                 }
                 return (
                   <th key={col.id} className="px-2.5 py-2.5 text-right whitespace-nowrap">
-                    <button
-                      type="button"
-                      onClick={() => onToggleSort(col.id)}
-                      className="inline-flex items-center justify-end gap-1 hover:text-[var(--text-primary)]"
-                    >
-                      <span>{col.label}</span>
-                      {sortBy === col.id ? (
-                        sortOrder === "asc" ? (
-                          <ArrowUp className="h-3 w-3 text-[var(--text-primary)]" />
+                    <div className="inline-flex items-center justify-end">
+                      <button
+                        type="button"
+                        onClick={() => onToggleSort(col.id)}
+                        className="inline-flex items-center justify-end gap-1 hover:text-[var(--text-primary)]"
+                      >
+                        <span>{col.label}</span>
+                        {sortBy === col.id ? (
+                          sortOrder === "asc" ? (
+                            <ArrowUp className="h-3 w-3 text-[var(--text-primary)]" />
+                          ) : (
+                            <ArrowDown className="h-3 w-3 text-[var(--text-primary)]" />
+                          )
                         ) : (
-                          <ArrowDown className="h-3 w-3 text-[var(--text-primary)]" />
-                        )
-                      ) : (
-                        <ArrowUpDown className="h-3 w-3 opacity-40" />
-                      )}
-                    </button>
+                          <ArrowUpDown className="h-3 w-3 opacity-40" />
+                        )}
+                      </button>
+                      {glossaryKey ? <GlossaryTip termKey={glossaryKey} size="xs" /> : null}
+                    </div>
                   </th>
                 );
               })}

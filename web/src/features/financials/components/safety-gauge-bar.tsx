@@ -79,10 +79,12 @@ export function BalanceSolvencyStrip({
         <ObjectiveKpiTile label="总资产" value={formatCnAmount(bal?.total_assets, 1)} />
         <ObjectiveKpiTile
           label="资产负债率"
+          metricKey="debt_to_asset"
           value={formatRatioPct(activePoint?.debt_to_asset, { decimals: 1 })}
         />
         <ObjectiveKpiTile
           label="商誉 / 净资产"
+          metricKey="goodwill_to_equity"
           value={formatRatioPct(activePoint?.goodwill_to_equity, { decimals: 2 })}
         />
         <ObjectiveKpiTile
@@ -98,6 +100,7 @@ export function BalanceSolvencyStrip({
     <div className="mb-4 grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
       <ObjectiveKpiTile
         label="流动比率"
+        metricKey="current_ratio"
         value={formatMultiple(activePoint?.current_ratio)}
         sub={
           ibRatio !== null ? `有息负债率 ${formatRatioPct(ibRatio, { decimals: 1 })}` : undefined
@@ -121,6 +124,7 @@ export function BalanceSolvencyStrip({
       />
       <ObjectiveKpiTile
         label="商誉 / 净资产"
+        metricKey="goodwill_to_equity"
         value={formatRatioPct(activePoint?.goodwill_to_equity, { decimals: 2 })}
       />
     </div>

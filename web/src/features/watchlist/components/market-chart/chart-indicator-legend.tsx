@@ -2,6 +2,7 @@
 
 import { Plus, X } from "lucide-react";
 
+import { GlossaryTip } from "@/components/ui/glossary-tip";
 import { cn } from "@/lib/utils";
 
 export interface TechnicalLineLegendItem {
@@ -71,6 +72,8 @@ function LegendItemButton({ item, decimals }: { item: TechnicalLineLegendItem; d
         </span>
       </button>
 
+      {item.id === "boll" ? <GlossaryTip termKey="boll" size="xs" className="mr-1.5 ml-0" /> : null}
+
       {item.onRemove ? (
         <button
           type="button"
@@ -108,8 +111,9 @@ export function ChartIndicatorLegend({
     <>
       {indicatorItems.length > 0 ? (
         <div className="flex flex-wrap items-center gap-1.5 lg:flex-col lg:items-stretch">
-          <div className="hidden px-1 pb-0.5 text-[10px] font-medium tracking-wider text-[var(--text-muted)] lg:block">
-            技术线
+          <div className="hidden items-center px-1 pb-0.5 text-[10px] font-medium tracking-wider text-[var(--text-muted)] lg:flex">
+            <span>技术线</span>
+            <GlossaryTip termKey="ma_lines" size="xs" />
           </div>
           {indicatorItems.map((item) => (
             <LegendItemButton key={item.id} item={item} decimals={decimals} />

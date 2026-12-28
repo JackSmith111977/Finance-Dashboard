@@ -5,6 +5,7 @@ import { ArrowDownUp, Layers, RefreshCw, Search } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
+import { GlossaryTip } from "@/components/ui/glossary-tip";
 import { LoadingSpinnerRing, ShimmerBlock } from "@/components/ui/loading-feedback";
 import { ApiError, fetchAssetConstituentsApi } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
@@ -172,8 +173,9 @@ export function AssetConstituentsCard({
             <Layers className="h-4 w-4 text-[var(--text-secondary)]" />
             <h2 className="text-[15px] font-semibold">{title}</h2>
             {data.source_label ? (
-              <span className="rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+              <span className="inline-flex items-center rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
                 {data.source_label}
+                {isEtf ? <GlossaryTip termKey="etf_pcf" size="xs" /> : null}
               </span>
             ) : null}
             {data.as_of_date ? (
@@ -191,11 +193,12 @@ export function AssetConstituentsCard({
               {data.total_count > data.items.length ? `（展示前 ${data.items.length} 只）` : ""}
             </span>
             {data.top_10_weight ? (
-              <span>
-                前十大集中度 CR10{" "}
+              <span className="inline-flex items-center">
+                前十大集中度 CR10&nbsp;
                 <strong className="font-semibold text-[var(--text-primary)]">
                   {formatPercentile(data.top_10_weight, 1)}
                 </strong>
+                <GlossaryTip termKey="cr10" size="xs" />
               </span>
             ) : null}
           </div>
@@ -299,7 +302,12 @@ export function AssetConstituentsCard({
               <th className="px-3 py-2 font-medium">权重</th>
               <th className="px-3 py-2 text-right font-medium">现价</th>
               <th className="px-3 py-2 text-right font-medium">涨跌幅</th>
-              <th className="px-3 py-2 text-right font-medium">拉动贡献</th>
+              <th className="px-3 py-2 text-right font-medium">
+                <span className="inline-flex items-center justify-end">
+                  拉动贡献
+                  <GlossaryTip termKey="constituent_contribution" size="xs" />
+                </span>
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--hairline)]">

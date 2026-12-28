@@ -2,6 +2,7 @@
 
 import { X } from "lucide-react";
 
+import { GlossaryTip } from "@/components/ui/glossary-tip";
 import { InlineSpinner } from "@/components/ui/loading-feedback";
 import { cn } from "@/lib/utils";
 
@@ -78,21 +79,26 @@ export function ChartCompareHud({
                   {compVal !== null ? formatSignedPct(compVal, true, 2) : "--"}
                 </span>
                 {alpha !== null ? (
-                  <span className="text-[var(--text-muted)]">
-                    Alpha{" "}
+                  <span className="inline-flex items-center text-[var(--text-muted)]">
+                    Alpha&nbsp;
                     <strong className={getDeltaTextClass(alpha)}>
                       {formatSignedPct(alpha, true, 2)}
                     </strong>
+                    <GlossaryTip termKey="alpha_spread" size="xs" />
                   </span>
                 ) : null}
                 {corr !== null ? (
-                  <span className="text-[var(--text-muted)]" title="当前窗口收益序列皮尔逊相关系数">
+                  <span
+                    className="inline-flex items-center text-[var(--text-muted)]"
+                    title="当前窗口收益序列皮尔逊相关系数"
+                  >
                     r={corr.toFixed(2)}
                     {corrHint ? (
                       <span className="py-0.2 ml-1 rounded bg-[var(--surface-muted)] px-1 text-[9px] text-[var(--text-secondary)]">
                         {corrHint}
                       </span>
                     ) : null}
+                    <GlossaryTip termKey="pearson_corr" size="xs" />
                   </span>
                 ) : null}
               </>

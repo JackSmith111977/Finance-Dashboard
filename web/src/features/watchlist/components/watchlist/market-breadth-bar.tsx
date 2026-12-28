@@ -1,5 +1,6 @@
 "use client";
 
+import { GlossaryTip } from "@/components/ui/glossary-tip";
 import { ShimmerBlock } from "@/components/ui/loading-feedback";
 import { cn } from "@/lib/utils";
 
@@ -93,6 +94,8 @@ export function MarketBreadthBar({ overview, isLoading, isRefetching }: MarketBr
             活跃 {formatDecimal(activityNum * 100, 1)}%
           </span>
         ) : null}
+
+        <GlossaryTip termKey="market_breadth" size="xs" className="ml-0" />
       </div>
 
       {/* 5 档结构分布条 */}

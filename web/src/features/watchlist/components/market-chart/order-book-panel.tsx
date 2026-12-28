@@ -2,6 +2,7 @@
 
 import { Clock } from "lucide-react";
 
+import { GlossaryTip } from "@/components/ui/glossary-tip";
 import { cn } from "@/lib/utils";
 
 import { formatDecimal, formatSignedPct, getDeltaTextClass } from "../../format";
@@ -148,7 +149,10 @@ export function OrderBookPanel({ snapshot, prevClose, decimals }: OrderBookPanel
           {/* 委比 / 委差 */}
           <div className="mt-1 grid grid-cols-2 gap-1 rounded-lg border border-[var(--hairline)] bg-[var(--surface-muted)]/45 px-2 py-1.5 text-[10px]">
             <div>
-              <div className="text-[var(--text-muted)]">委比</div>
+              <div className="flex items-center text-[var(--text-muted)]">
+                <span>委比</span>
+                <GlossaryTip termKey="bid_ask_ratio" size="xs" />
+              </div>
               <div
                 className={cn(
                   "num-tabular font-semibold",
@@ -161,7 +165,10 @@ export function OrderBookPanel({ snapshot, prevClose, decimals }: OrderBookPanel
               </div>
             </div>
             <div className="text-right">
-              <div className="text-[var(--text-muted)]">委差</div>
+              <div className="flex items-center justify-end text-[var(--text-muted)]">
+                <span>委差</span>
+                <GlossaryTip termKey="bid_ask_diff" size="xs" />
+              </div>
               <div
                 className={cn(
                   "num-tabular font-semibold",
@@ -179,7 +186,10 @@ export function OrderBookPanel({ snapshot, prevClose, decimals }: OrderBookPanel
           {outerVol !== null || innerVol !== null ? (
             <div className="space-y-1 px-0.5 text-[10px]">
               <div className="num-tabular flex items-center justify-between">
-                <span className="text-[var(--up)]">外 {formatLots(outerVol)}</span>
+                <span className="inline-flex items-center text-[var(--up)]">
+                  外 {formatLots(outerVol)}
+                  <GlossaryTip termKey="outer_inner_vol" size="xs" />
+                </span>
                 <span className="text-[var(--down)]">内 {formatLots(innerVol)}</span>
               </div>
               <div className="flex h-1.5 overflow-hidden rounded-full bg-[var(--surface-muted)]">
@@ -188,7 +198,10 @@ export function OrderBookPanel({ snapshot, prevClose, decimals }: OrderBookPanel
               </div>
               {snapshot?.volume_ratio ? (
                 <div className="num-tabular flex items-center justify-between text-[var(--text-muted)]">
-                  <span>量比</span>
+                  <span className="inline-flex items-center">
+                    量比
+                    <GlossaryTip termKey="volume_ratio" size="xs" />
+                  </span>
                   <span className="font-medium text-[var(--text-primary)]">
                     {formatDecimal(snapshot.volume_ratio, 2)}
                   </span>

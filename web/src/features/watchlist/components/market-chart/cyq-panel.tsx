@@ -1,5 +1,6 @@
 "use client";
 
+import { GlossaryTip } from "@/components/ui/glossary-tip";
 import type { ChartThemeConfig } from "@/lib/charts/use-chart-theme";
 import { cn } from "@/lib/utils";
 
@@ -66,8 +67,9 @@ export function CyqPanel({
   return (
     <div className="space-y-2 text-[11px]">
       <div className="flex items-center justify-between gap-1 px-0.5">
-        <span className="num-tabular font-mono-code text-[10px] text-[var(--text-muted)]">
+        <span className="num-tabular font-mono-code inline-flex items-center text-[10px] text-[var(--text-muted)]">
           {cyq.tradeDate}
+          <GlossaryTip termKey="cyq" size="xs" />
         </span>
         <button
           type="button"
@@ -159,7 +161,10 @@ export function CyqPanel({
 
       <div className="space-y-1.5 px-0.5">
         <div className="flex items-center justify-between">
-          <span className="text-[var(--text-muted)]">获利比例</span>
+          <span className="inline-flex items-center text-[var(--text-muted)]">
+            获利比例
+            <GlossaryTip termKey="cyq_profit_ratio" size="xs" />
+          </span>
           <span
             className="num-tabular font-semibold"
             style={{ color: profitPct >= 50 ? chartTheme.upColor : chartTheme.downColor }}
@@ -184,7 +189,10 @@ export function CyqPanel({
         </div>
 
         <div className="num-tabular flex items-center justify-between pt-0.5">
-          <span className="text-[var(--text-muted)]">平均成本</span>
+          <span className="inline-flex items-center text-[var(--text-muted)]">
+            平均成本
+            <GlossaryTip termKey="cyq_avg_cost" size="xs" />
+          </span>
           <span className="font-medium text-amber-600 dark:text-amber-400">
             {cyq.avgCost.toFixed(decimals)}
           </span>
@@ -204,7 +212,10 @@ export function CyqPanel({
             </span>
           </div>
           <div className="num-tabular flex items-center justify-between">
-            <span className="text-[var(--text-muted)]">90% 集中度</span>
+            <span className="inline-flex items-center text-[var(--text-muted)]">
+              90% 集中度
+              <GlossaryTip termKey="cyq_concentration" size="xs" />
+            </span>
             <span className="font-medium text-[var(--text-primary)]">
               {(cyq.concentration90 * 100).toFixed(1)}%
             </span>

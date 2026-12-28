@@ -4,6 +4,7 @@ import { Coins, RefreshCw } from "lucide-react";
 import { useMemo } from "react";
 
 import { EChartsCanvas } from "@/components/charts/echarts-canvas";
+import { GlossaryTip } from "@/components/ui/glossary-tip";
 import {
   LoadingSpinnerRing,
   ShimmerBlock,
@@ -94,8 +95,9 @@ export function DividendsCard({
           </span>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+              <h3 className="flex items-center text-sm font-semibold text-[var(--text-primary)]">
                 {isEtf ? "ETF 历史现金分红与 TTM 股息率" : "历年分红送配与 TTM 股息率"}
+                {isEtf ? <GlossaryTip termKey="etf_dividend_rollover" size="xs" /> : null}
               </h3>
               {data?.freshness.as_of ? (
                 <span className="num-tabular rounded-full border border-[var(--hairline)] bg-[var(--surface-muted)] px-2 py-0.5 text-[10px] text-[var(--text-muted)]">
@@ -120,7 +122,10 @@ export function DividendsCard({
                 </div>
               </div>
               <div className="rounded-xl border border-[var(--hairline)] bg-[var(--surface-muted)]/35 px-3 py-1.5">
-                <div className="text-[10px] text-[var(--text-muted)]">最新 TTM 股息率</div>
+                <div className="flex items-center text-[10px] text-[var(--text-muted)]">
+                  <span>最新 TTM 股息率</span>
+                  <GlossaryTip termKey="ttm_dividend_yield" size="xs" />
+                </div>
                 <div className="num-tabular text-sm font-semibold text-[var(--text-primary)]">
                   {formatRatioPct(data.latest_ttm_dividend_yield)}
                 </div>

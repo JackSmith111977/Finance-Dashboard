@@ -2,7 +2,9 @@
 
 import { ChevronDown, ChevronUp } from "lucide-react";
 
+import { GlossaryTip } from "@/components/ui/glossary-tip";
 import type { ChartThemeConfig } from "@/lib/charts/use-chart-theme";
+import type { GlossaryTermKey } from "@/lib/glossary";
 import { cn } from "@/lib/utils";
 
 import type { KlineBar } from "../../mock-data";
@@ -38,6 +40,13 @@ const SUBPANE_BUTTONS: Array<{ value: Exclude<SubpaneIndicator, "NONE">; label: 
   { value: "KDJ", label: "KDJ" },
   { value: "TURNOVER", label: "换手率" },
 ];
+
+const SUBPANE_GLOSSARY: Partial<Record<SubpaneIndicator, GlossaryTermKey>> = {
+  MACD: "macd",
+  RSI: "rsi",
+  KDJ: "kdj",
+  TURNOVER: "turnover_rate",
+};
 
 function buildPath(
   values: Array<number | null>,
@@ -143,8 +152,11 @@ export function ChartSubpaneCanvas({
           ) : (
             <>
               <div className="font-mono-code mb-1 flex flex-wrap items-center gap-2 px-1 text-[11px]">
-                <span className="font-sans font-semibold text-[var(--text-secondary)]">
+                <span className="inline-flex items-center font-sans font-semibold text-[var(--text-secondary)]">
                   {indicator === "TURNOVER" ? "换手率" : indicator}
+                  {SUBPANE_GLOSSARY[indicator] ? (
+                    <GlossaryTip termKey={SUBPANE_GLOSSARY[indicator]!} size="xs" />
+                  ) : null}
                 </span>
                 {indicator === "MACD" ? (
                   <>

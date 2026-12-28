@@ -2,6 +2,7 @@
 
 import { GitCompareArrows, Ruler } from "lucide-react";
 
+import { GlossaryTip } from "@/components/ui/glossary-tip";
 import { SegmentedControl, type SegmentedOption } from "@/components/ui/segmented-control";
 import { cn } from "@/lib/utils";
 
@@ -78,12 +79,15 @@ export function ChartToolbar({
           onChange={onChangeMode}
         />
         {!isIntraday && !isMinuteKline && !isIndex ? (
-          <SegmentedControl
-            size="sm"
-            options={ADJUST_OPTIONS}
-            value={adjust}
-            onChange={onChangeAdjust}
-          />
+          <div className="inline-flex items-center">
+            <SegmentedControl
+              size="sm"
+              options={ADJUST_OPTIONS}
+              value={adjust}
+              onChange={onChangeAdjust}
+            />
+            <GlossaryTip termKey="adjust_mode" size="xs" />
+          </div>
         ) : null}
       </div>
 
@@ -107,19 +111,22 @@ export function ChartToolbar({
 
         {!isIntraday ? (
           <>
-            <button
-              type="button"
-              onClick={onToggleScaleMode}
-              title="切换线性 / 对数价格坐标轴"
-              className={cn(
-                "rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
-                scaleMode === "log"
-                  ? "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300"
-                  : "border-[var(--hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)]",
-              )}
-            >
-              {scaleMode === "log" ? "对数坐标" : "线性坐标"}
-            </button>
+            <div className="inline-flex items-center">
+              <button
+                type="button"
+                onClick={onToggleScaleMode}
+                title="切换线性 / 对数价格坐标轴"
+                className={cn(
+                  "rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
+                  scaleMode === "log"
+                    ? "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                    : "border-[var(--hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)]",
+                )}
+              >
+                {scaleMode === "log" ? "对数坐标" : "线性坐标"}
+              </button>
+              <GlossaryTip termKey="log_scale" size="xs" />
+            </div>
 
             <button
               type="button"

@@ -1,5 +1,7 @@
 "use client";
 
+import { GlossaryTip } from "@/components/ui/glossary-tip";
+import type { GlossaryTermKey } from "@/lib/glossary";
 import { cn } from "@/lib/utils";
 
 import {
@@ -62,21 +64,30 @@ export function AssetHeaderMetrics({
     return (
       <div className="num-tabular grid flex-1 grid-cols-2 gap-x-5 gap-y-2.5 text-xs sm:grid-cols-3 md:grid-cols-5 lg:max-w-[680px]">
         <div className="space-y-0.5">
-          <div className="text-[11px] text-[var(--text-muted)]">IOPV 实时估值</div>
+          <div className="flex items-center text-[11px] text-[var(--text-muted)]">
+            <span>IOPV 实时估值</span>
+            <GlossaryTip termKey="iopv" size="xs" />
+          </div>
           <div className="font-semibold text-[var(--text-primary)]">
             {realtimeSnapshot?.iopv ? formatAssetPrice(realtimeSnapshot.iopv, "ETF") : "--"}
           </div>
         </div>
 
         <div className="space-y-0.5">
-          <div className="text-[11px] text-[var(--text-muted)]">折溢价率</div>
+          <div className="flex items-center text-[11px] text-[var(--text-muted)]">
+            <span>折溢价率</span>
+            <GlossaryTip termKey="premium_rate" size="xs" />
+          </div>
           <div className={cn("font-semibold", getDeltaTextClass(premiumNum))}>
             {premiumNum !== null ? formatSignedPct(premiumNum, true, 2) : "--"}
           </div>
         </div>
 
         <div className="space-y-0.5">
-          <div className="text-[11px] text-[var(--text-muted)]">基金规模</div>
+          <div className="flex items-center text-[11px] text-[var(--text-muted)]">
+            <span>基金规模</span>
+            <GlossaryTip termKey="fund_scale_shares" size="xs" />
+          </div>
           <div className="font-semibold text-[var(--text-primary)]">
             {realtimeSnapshot?.fund_scale
               ? formatCompactAmount(realtimeSnapshot.fund_scale)
@@ -94,7 +105,10 @@ export function AssetHeaderMetrics({
         </div>
 
         <div className="space-y-0.5">
-          <div className="text-[11px] text-[var(--text-muted)]">官方单位净值</div>
+          <div className="flex items-center text-[11px] text-[var(--text-muted)]">
+            <span>官方单位净值</span>
+            <GlossaryTip termKey="unit_nav" size="xs" />
+          </div>
           <div className="flex items-baseline gap-1 font-semibold text-[var(--text-primary)]">
             <span>{etfProfile?.unit_nav ? formatDecimal(etfProfile.unit_nav, 4) : "--"}</span>
             {etfProfile?.nav_change_pct ? (
@@ -125,7 +139,10 @@ export function AssetHeaderMetrics({
 
         {realtimeSnapshot?.volume_ratio ? (
           <div className="space-y-0.5">
-            <div className="text-[11px] text-[var(--text-muted)]">量比</div>
+            <div className="flex items-center text-[11px] text-[var(--text-muted)]">
+              <span>量比</span>
+              <GlossaryTip termKey="volume_ratio" size="xs" />
+            </div>
             <div className="font-semibold text-[var(--text-primary)]">
               {formatDecimal(realtimeSnapshot.volume_ratio, 2)}
             </div>
@@ -134,7 +151,10 @@ export function AssetHeaderMetrics({
 
         {realtimeSnapshot?.amplitude ? (
           <div className="space-y-0.5">
-            <div className="text-[11px] text-[var(--text-muted)]">振幅</div>
+            <div className="flex items-center text-[11px] text-[var(--text-muted)]">
+              <span>振幅</span>
+              <GlossaryTip termKey="amplitude" size="xs" />
+            </div>
             <div className="font-semibold text-[var(--text-primary)]">
               {formatSignedPct(realtimeSnapshot.amplitude, false, 2)}
             </div>
@@ -170,31 +190,50 @@ export function AssetHeaderMetrics({
 
   return (
     <div className="num-tabular grid flex-1 grid-cols-2 gap-x-5 gap-y-2.5 text-xs sm:grid-cols-3 md:grid-cols-5 lg:max-w-[680px]">
-      {[
-        { label: "今开", val: formatAssetPrice(quote.open, asset.asset_type) },
-        { label: "最高", val: formatAssetPrice(quote.high, asset.asset_type) },
-        { label: "最低", val: formatAssetPrice(quote.low, asset.asset_type) },
-        { label: "成交额", val: formatCompactAmount(quote.amount) },
-        quote.total_market_cap
-          ? { label: "总市值", val: formatCompactAmount(quote.total_market_cap) }
-          : null,
-        realtimeSnapshot?.circulating_market_cap
-          ? {
-              label: "流通市值",
-              val: formatCompactAmount(realtimeSnapshot.circulating_market_cap),
-            }
-          : null,
-        realtimeSnapshot?.volume_ratio
-          ? { label: "量比", val: formatDecimal(realtimeSnapshot.volume_ratio, 2) }
-          : null,
-        realtimeSnapshot?.amplitude
-          ? { label: "振幅", val: formatSignedPct(realtimeSnapshot.amplitude, false, 2) }
-          : null,
-      ]
-        .filter((item): item is { label: string; val: string } => Boolean(item))
+      {(
+        [
+          { label: "今开", val: formatAssetPrice(quote.open, asset.asset_type) },
+          { label: "最高", val: formatAssetPrice(quote.high, asset.asset_type) },
+          { label: "最低", val: formatAssetPrice(quote.low, asset.asset_type) },
+          { label: "成交额", val: formatCompactAmount(quote.amount) },
+          quote.total_market_cap
+            ? {
+                label: "总市值",
+                val: formatCompactAmount(quote.total_market_cap),
+                termKey: "market_cap" as GlossaryTermKey,
+              }
+            : null,
+          realtimeSnapshot?.circulating_market_cap
+            ? {
+                label: "流通市值",
+                val: formatCompactAmount(realtimeSnapshot.circulating_market_cap),
+              }
+            : null,
+          realtimeSnapshot?.volume_ratio
+            ? {
+                label: "量比",
+                val: formatDecimal(realtimeSnapshot.volume_ratio, 2),
+                termKey: "volume_ratio" as GlossaryTermKey,
+              }
+            : null,
+          realtimeSnapshot?.amplitude
+            ? {
+                label: "振幅",
+                val: formatSignedPct(realtimeSnapshot.amplitude, false, 2),
+                termKey: "amplitude" as GlossaryTermKey,
+              }
+            : null,
+        ] as Array<{ label: string; val: string; termKey?: GlossaryTermKey } | null>
+      )
+        .filter((item): item is { label: string; val: string; termKey?: GlossaryTermKey } =>
+          Boolean(item),
+        )
         .map((item) => (
           <div key={item.label} className="space-y-0.5">
-            <div className="text-[11px] text-[var(--text-muted)]">{item.label}</div>
+            <div className="flex items-center text-[11px] text-[var(--text-muted)]">
+              <span>{item.label}</span>
+              {item.termKey ? <GlossaryTip termKey={item.termKey} size="xs" /> : null}
+            </div>
             <div className="font-semibold text-[var(--text-primary)]">{item.val}</div>
           </div>
         ))}
@@ -218,7 +257,10 @@ export function AssetHeaderMetrics({
       ) : null}
       {quote.pe_ttm ? (
         <div className="space-y-0.5">
-          <div className="text-[11px] text-[var(--text-muted)]">PE-TTM</div>
+          <div className="flex items-center text-[11px] text-[var(--text-muted)]">
+            <span>PE-TTM</span>
+            <GlossaryTip termKey="pe_ttm" size="xs" />
+          </div>
           <div className="flex items-center gap-1 font-semibold text-[var(--text-primary)]">
             <span>{formatDecimal(quote.pe_ttm, 2)}x</span>
             {peZoneMeta ? (

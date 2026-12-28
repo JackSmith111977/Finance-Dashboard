@@ -21,6 +21,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { MeowFinLogo } from "@/components/brand/meowfin-logo";
+import { SidebarGlossaryTrigger } from "@/components/ui/glossary-browser-modal";
 import { GlobalSearchModal } from "@/features/watchlist/components/global-search-modal";
 import { getDeltaBadgeClass, getDeltaTextClass } from "@/features/watchlist/format";
 import { fetchHealth } from "@/lib/api/client";
@@ -177,6 +178,7 @@ export function AppShell({ children }: AppShellProps) {
 
           <div className="space-y-3 border-t border-[var(--hairline)] pt-3">
             <nav className="space-y-1">
+              <SidebarGlossaryTrigger tabIndex={sidebarCollapsed ? -1 : undefined} />
               {SYSTEM_NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const active = pathname === item.href;

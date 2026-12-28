@@ -29,6 +29,7 @@ interface PreferencesState {
   density: UiDensity;
   fontPreset: FontPreset;
   sidebarCollapsed: boolean;
+  showGlossaryTips: boolean;
   customOverrides: PaletteOverrides;
   customSkins: SkinDefinition[];
   setSkinId: (skinId: string) => void;
@@ -38,6 +39,7 @@ interface PreferencesState {
   setFontPreset: (preset: FontPreset) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
   toggleSidebar: () => void;
+  setShowGlossaryTips: (show: boolean) => void;
   setCustomOverride: (key: keyof PaletteOverrides, value: string | undefined) => void;
   clearCustomOverrides: () => void;
   upsertCustomSkin: (skin: SkinDefinition) => void;
@@ -52,6 +54,7 @@ const DEFAULT_PREFERENCES = {
   density: "comfortable" as UiDensity,
   fontPreset: "inter-tight" as FontPreset,
   sidebarCollapsed: false,
+  showGlossaryTips: true,
   customOverrides: {} as PaletteOverrides,
   customSkins: [] as SkinDefinition[],
 };
@@ -72,6 +75,7 @@ export const usePreferencesStore = create<PreferencesState>()(
       setFontPreset: (fontPreset) => set({ fontPreset }),
       setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
       toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
+      setShowGlossaryTips: (showGlossaryTips) => set({ showGlossaryTips }),
       setCustomOverride: (key, value) =>
         set((state) => {
           const next = { ...state.customOverrides };

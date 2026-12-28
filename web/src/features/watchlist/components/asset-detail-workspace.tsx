@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { useFloatingContextStore } from "@/components/layout/floating-context-store";
 
+import { GlossaryTip } from "@/components/ui/glossary-tip";
 import {
   LoadingSpinnerRing,
   ShimmerBlock,
@@ -15,6 +16,7 @@ import {
 } from "@/components/ui/loading-feedback";
 import type { SegmentedOption } from "@/components/ui/segmented-control";
 import { ApiError } from "@/lib/api/client";
+import { WATCHLIST_METRIC_TO_GLOSSARY } from "@/lib/glossary";
 import { cn } from "@/lib/utils";
 
 import {
@@ -562,6 +564,7 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
             <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-2">
               {perfItems.map(({ def, item }) => {
                 const val = item?.value ?? null;
+                const glossaryKey = WATCHLIST_METRIC_TO_GLOSSARY[def.id];
                 const formatted =
                   def.id === "pos_52w" ? formatPercentile(val, 1) : formatSignedPct(val);
                 return (
@@ -569,7 +572,10 @@ export function AssetDetailWorkspace({ assetId }: AssetDetailWorkspaceProps) {
                     key={def.id}
                     className="rounded-lg border border-[var(--hairline)] bg-[var(--surface-muted)]/70 px-3 py-2"
                   >
-                    <div className="text-[11px] text-[var(--text-muted)]">{def.name}</div>
+                    <div className="flex items-center text-[11px] text-[var(--text-muted)]">
+                      <span>{def.name}</span>
+                      {glossaryKey ? <GlossaryTip termKey={glossaryKey} size="xs" /> : null}
+                    </div>
                     <div
                       className={cn(
                         "num-tabular mt-0.5 text-sm font-semibold",

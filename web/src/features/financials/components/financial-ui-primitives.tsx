@@ -1,10 +1,11 @@
 "use client";
 
-import { HelpCircle, Info } from "lucide-react";
+import { Info } from "lucide-react";
 
+import { GlossaryTip } from "@/components/ui/glossary-tip";
 import { cn } from "@/lib/utils";
 
-import { METRIC_GLOSSARY } from "../glossary";
+import type { FinancialGlossaryKey } from "../glossary";
 import type { InsightResult } from "../insights";
 
 const DOT_COLOR: Record<InsightResult["tone"], string> = {
@@ -53,34 +54,10 @@ export function InsightBanner({
 }
 
 /**
- * 财务指标口径公式悬浮提示（纯 CSS hover/focus 展开，零外部弹窗依赖）。
+ * 财务指标口径公式悬浮提示（统一代理至全站 Portal 百科组件 GlossaryTip）。
  */
-export function MetricHelpTip({ metricKey }: { metricKey: keyof typeof METRIC_GLOSSARY }) {
-  const entry = METRIC_GLOSSARY[metricKey];
-  if (!entry) return null;
-
-  return (
-    <span className="group relative inline-flex items-center align-middle">
-      <button
-        type="button"
-        aria-label={`查看 ${entry.title} 口径说明`}
-        className="ml-1 inline-flex h-4 w-4 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] focus:outline-none"
-      >
-        <HelpCircle className="h-3.5 w-3.5" />
-      </button>
-      <span
-        role="tooltip"
-        className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-2 hidden w-64 -translate-x-1/2 rounded-[var(--radius-card)] border border-[var(--hairline)] bg-[var(--surface-elevated)] p-3 text-left text-[11px] leading-relaxed text-[var(--text-secondary)] shadow-[var(--shadow-floating)] group-focus-within:block group-hover:block"
-      >
-        <span className="block font-semibold text-[var(--text-primary)]">{entry.title}</span>
-        <span className="mt-1 block text-[var(--text-muted)]">公式：{entry.formula}</span>
-        <span className="mt-0.5 block font-medium text-sky-600 dark:text-sky-400">
-          口径：{entry.reference}
-        </span>
-        <span className="mt-1 block">{entry.meaning}</span>
-      </span>
-    </span>
-  );
+export function MetricHelpTip({ metricKey }: { metricKey: FinancialGlossaryKey }) {
+  return <GlossaryTip termKey={metricKey} size="sm" />;
 }
 
 /**
@@ -95,7 +72,7 @@ export function ObjectiveKpiTile({
   label: string;
   value: string;
   sub?: string | null;
-  metricKey?: keyof typeof METRIC_GLOSSARY;
+  metricKey?: FinancialGlossaryKey;
 }) {
   return (
     <div className="rounded-[var(--radius-card)] border border-[var(--hairline)] bg-[var(--surface-muted)]/35 px-3 py-2.5">

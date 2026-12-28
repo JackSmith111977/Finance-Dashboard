@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 
+import { GlossaryTip } from "@/components/ui/glossary-tip";
 import { LoadingSpinnerRing, TopLoadingBar } from "@/components/ui/loading-feedback";
 import { SegmentedControl, type SegmentedOption } from "@/components/ui/segmented-control";
 import { useChartTheme } from "@/lib/charts/use-chart-theme";
@@ -276,7 +277,10 @@ export function ValuationBandChart({
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-[15px] font-semibold">历史估值分位带</h2>
+            <h2 className="flex items-center text-[15px] font-semibold">
+              历史估值分位带
+              <GlossaryTip termKey="valuation_band" size="xs" />
+            </h2>
             <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
               有效样本自 {series.valid[0].date} 起
               {series.current !== null && series.current <= 0
@@ -303,8 +307,9 @@ export function ValuationBandChart({
         {/* 估值核心数字 + 分位进度尺 */}
         <div className="mt-4 grid grid-cols-3 gap-3 rounded-lg border border-[var(--hairline)] bg-[var(--surface-muted)] p-3">
           <div>
-            <div className="text-[11px] text-[var(--text-muted)]">
-              当前 {metricKey === "pe_ttm" ? "PE-TTM" : "PB"}
+            <div className="flex items-center text-[11px] text-[var(--text-muted)]">
+              <span>当前 {metricKey === "pe_ttm" ? "PE-TTM" : "PB"}</span>
+              <GlossaryTip termKey={metricKey === "pe_ttm" ? "pe_ttm" : "pb"} size="xs" />
             </div>
             <div className="mt-0.5 flex items-center gap-1.5">
               <span className="num-tabular text-lg font-semibold">
@@ -318,7 +323,10 @@ export function ValuationBandChart({
             </div>
           </div>
           <div>
-            <div className="text-[11px] text-[var(--text-muted)]">窗口历史分位</div>
+            <div className="flex items-center text-[11px] text-[var(--text-muted)]">
+              <span>窗口历史分位</span>
+              <GlossaryTip termKey="valuation_percentile" size="xs" />
+            </div>
             <div className="mt-0.5 flex items-center gap-2">
               <span className="num-tabular text-lg font-semibold">
                 {series.pct !== null ? formatPercentile(series.pct, 1) : "--"}
