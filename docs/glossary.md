@@ -1,6 +1,6 @@
 # 全站金融与统计指标百科系统规范（Glossary）
 
-> **更新日期**：2026-12-28 ｜ **状态**：已实现（`v0.2.2` 待发版）
+> **更新日期**：2026-12-28 ｜ **状态**：已发布（`v0.2.2`）
 > **关联文档**：[UI/UX 规范](ui-ux-design.md) ｜ [自选计算规范](modules/watchlist/calculations.md) ｜ [财报计算规范](modules/financials/calculations.md)
 
 ---
