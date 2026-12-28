@@ -18,6 +18,14 @@
 
 ### Fixed
 
+- **修复 ETF 复权因子「累计分红误当单次分红」及 4 项除权/统计计算口径缺陷**：
+  - `compute_etf_adj_factors`（[normalizers.py](api/app/plugins/providers/normalizers.py)）严格区分单次分红与新浪 `累计分红` 字段，对累计序列按日期升序相邻差分后再反推复权因子，彻底消除有分红 ETF（如上证 50ETF `510050`）在除权日出现假暴涨与复权因子滚雪球失真；`sync_asset_daily_quotes` 与 `POST /api/v1/sync/trigger` 新增通用 `full_refresh` 参数并在 `/data-ops` 提供按需全量历史重刷（支持关注池与指定单标的原地校准复权因子与送转股息率，不删旧行）；
+  - 盘中虚拟当日行 `synthesize_virtual_today_from_spot`（[helpers.py](api/app/modules/market/helpers.py)）改为优先使用交易所权威除权昨收 `spot.prev_close` 并自动推导除权日临时复权因子，修复除权日盘中假暴跌与市值/估值错缩；
+  - `compute_ttm_dividend_yield_series`（[operations_sync.py](api/app/modules/financials/operations_sync.py)）增加送转股累计股本稀释折算，消除跨 10 送/转 10 窗口 TTM 股息率翻倍失真；`compute_amplitude_1d` 改为前复权除权安全口径；
+  - 前端复权 K 线区间测距 `calcRangeMeasureStats`（[technical-indicators.ts](web/src/features/watchlist/components/market-chart/technical-indicators.ts)）在前/后复权模式下改用复权典型价成交量加权均价，确保均价与复权 K 线处于同一坐标系。
+- **修复无分红 ETF 与空财报同步永久卡「加载中」死循环**：调整 `evaluate_operations_sync_need` 与 `evaluate_financial_sync_need` 判定顺序，优先检查 `SyncState.status == "SUCCESS"` 冷却窗（空结果采用 24h 复检冷却），杜绝无分红 ETF / 次新股反复触发 3 秒 `SYNCING` 轮询死循环。
+- **修复首页市场温度条显示「涨 0 平 0 跌 0」并升级三级极速通道**：针对乐咕接口改版失效，将全市场涨平跌升级为 **`cls` 财联社（0.26s 主源，含涨跌停）→ `em_push2 ulist`（0.27s 备源）→ `legulegu`（兜底）** 三级降级链，新增最近 24h 有效快照保底与异常态「暂不可用 · 重试」提示，并纳入开机补偿与盘后定时预热调度。
+- **显著提升财报与分红接口同步及响应速度**：财报首次增量窗口调整为近 20 期（5 年完整年报+季报）并改为 `bs / is / cf` 三表并发抓取（同步优化 `em_f10` 并发度与单次超时，首次同步从 25–35s 压至 ~4–5s）；`backfill_ttm_dividend_yield` 改为 PostgreSQL 单条批量 `UPDATE ... FROM (VALUES ...)` 消除数千次逐日 DB 往返；后台重同步池扩充至 `heavy_workers = 6`；前端财报看板移除冗余 `/summary` 首屏并发查询并将同步轮询间隔缩短至 `1.5s`。
 - **修复历史估值分位带首次加载误显「暂无有效样本」**：后端 `get_asset_kline(include_valuation=true)` 感知 `DAILY_QUOTE`/`VALUATION` 后台同步状态并按需触发估值补采，在估值落库前返回 `sync_status = "SYNCING"` 且不污染 LRU 缓存；前端同步联动 3 秒自动轮询并在缺少历史序列时展示居中加载环，同步完成后自动无缝绘制分位带。
 
 ---

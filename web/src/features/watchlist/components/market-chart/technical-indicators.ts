@@ -39,6 +39,7 @@ export interface RangeMeasureStats {
   amplitudePct: number;
   maxDrawdownPct: number;
   vwap: number | null;
+  isAdjustedVwap: boolean;
   totalVolume: number;
   totalAmount: number;
   totalTurnoverPct: number | null;
@@ -47,14 +48,10 @@ export interface RangeMeasureStats {
 /** 简单移动平均（SMA）。 */
 export function calcMA(values: number[], period: number): Array<number | null> {
   if (period <= 0) return values.map(() => null);
-  let rollingSum = 0;
+  let sum = 0;
   return values.map((val, idx) => {
-    rollingSum += val;
-    if (idx >= period) {
-      rollingSum -= values[idx - period];
-    }
-    if (idx + 1 < period) return null;
-    return rollingSum / period;
+    sum += val - (idx >= period ? values[idx - period] : 0);
+    return idx + 1 < period ? null : sum / period;
   });
 }
 
@@ -63,9 +60,7 @@ export function calcEMA(values: number[], period: number): number[] {
   if (values.length === 0) return [];
   const k = 2 / (period + 1);
   const out: number[] = [values[0]];
-  for (let i = 1; i < values.length; i += 1) {
-    out.push(values[i] * k + out[i - 1] * (1 - k));
-  }
+  for (let i = 1; i < values.length; i += 1) out.push(values[i] * k + out[i - 1] * (1 - k));
   return out;
 }
 
@@ -215,11 +210,12 @@ export function intradayBarsToKlineBars(
   });
 }
 
-/** 计算区间统计（测距）核心指标：涨跌幅、最大回撤、振幅、成交均价与累计换手。 */
+/** 计算区间统计（测距）核心指标：涨跌幅、最大回撤、振幅、同坐标系均价与累计换手。 */
 export function calcRangeMeasureStats(
   bars: KlineBar[],
   rawStartIdx: number,
   rawEndIdx: number,
+  options?: { isAdjustedPrice?: boolean },
 ): RangeMeasureStats | null {
   if (bars.length === 0) return null;
   const startIdx = Math.max(0, Math.min(bars.length - 1, Math.min(rawStartIdx, rawEndIdx)));
@@ -227,6 +223,7 @@ export function calcRangeMeasureStats(
   const slice = bars.slice(startIdx, endIdx + 1);
   if (slice.length === 0) return null;
 
+  const isAdjustedPrice = Boolean(options?.isAdjustedPrice);
   const first = slice[0];
   const last = slice[slice.length - 1];
   const basePrice = first.prev_close > 0 ? first.prev_close : first.open;
@@ -240,6 +237,8 @@ export function calcRangeMeasureStats(
   let maxDrawdownPct = 0;
   let totalVolume = 0;
   let totalAmount = 0;
+  let weightedTypicalSum = 0;
+  let typicalSum = 0;
   let turnoverSum = 0;
   let hasTurnover = false;
 
@@ -250,6 +249,11 @@ export function calcRangeMeasureStats(
     if (peakClose > 0) {
       const dd = (b.close - peakClose) / peakClose;
       if (dd < maxDrawdownPct) maxDrawdownPct = dd;
+    }
+    const typical = (b.high + b.low + b.close) / 3;
+    typicalSum += typical;
+    if (b.volume > 0) {
+      weightedTypicalSum += typical * b.volume;
     }
     totalVolume += b.volume;
     totalAmount += b.amount;
@@ -264,7 +268,15 @@ export function calcRangeMeasureStats(
   }
 
   const amplitudePct = basePrice > 0 ? (highPrice - lowPrice) / basePrice : 0;
-  const vwap = totalVolume > 0 && totalAmount > 0 ? totalAmount / totalVolume : null;
+  const typicalVwap =
+    totalVolume > 0 ? weightedTypicalSum / totalVolume : typicalSum / slice.length;
+  const rawVwap = totalVolume > 0 && totalAmount > 0 ? totalAmount / totalVolume : null;
+  // 前/后复权模式下未复权 amount/volume 会脱离复权坐标系，改用复权典型价成交量加权均价
+  const vwap = isAdjustedPrice
+    ? typicalVwap
+    : rawVwap !== null && rawVwap >= lowPrice * 0.99 && rawVwap <= highPrice * 1.01
+      ? rawVwap
+      : typicalVwap;
 
   return {
     startIdx,
@@ -281,6 +293,7 @@ export function calcRangeMeasureStats(
     amplitudePct,
     maxDrawdownPct,
     vwap,
+    isAdjustedVwap: isAdjustedPrice,
     totalVolume,
     totalAmount,
     totalTurnoverPct: hasTurnover ? turnoverSum : null,

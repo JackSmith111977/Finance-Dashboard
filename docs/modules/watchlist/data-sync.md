@@ -1,11 +1,15 @@
 # 自选观测 — 数据同步、分时与韧性控制规范（Data Sync）
 
-> **更新日期**：2026-12-17 ｜ **状态**：已落地
+> **更新日期**：2026-12-28 ｜ **状态**：已落地
 > **所属模块**：[自选观测总览](README.md) ｜ **依赖**：[data-model.md](data-model.md)、[calculations.md](calculations.md)
 
 ![数据同步与韧性控制架构图](diagrams/watchlist-sync-resilience.png)
 
 > 可编辑源文件：[watchlist-sync-resilience.drawio](diagrams/watchlist-sync-resilience.drawio)
+
+![全市场广度三级降级与除权校准流水线](diagrams/market-breadth-and-adj-pipeline.png)
+
+> 可编辑源文件：[market-breadth-and-adj-pipeline.drawio](diagrams/market-breadth-and-adj-pipeline.drawio)
 
 ![首屏请求并发模型](diagrams/watchlist-request-concurrency.png)
 
@@ -25,11 +29,11 @@
 |---|---|---|---|
 | **A 股目录** | `stock_info_a_code_name` | — | 约 5,583 只（耗时 ~43s），仅启动冷启或每日 16:00 刷新 1 次；退市代码置 `is_active = FALSE` |
 | **ETF / 指数目录** | `fund_etf_category_sina` / `index_zh_spot_sina` | `em_push2` *(受限)* | 单次 1.0~1.5s；整表缓存复用，禁止高频轮询 |
-| **全市场涨平跌** | `stock_market_activity_legu`（`legulegu`） | — | 单次 ~1.4s 返回全 A 股上涨 / 平盘 / 下跌家数与统计日期；写入 `CN_MARKET:OVERVIEW_SNAPSHOT` 缓存 |
+| **全市场涨平跌** | `cls`（`x-quote.cls.cn` 财联社盘面情绪直调） | ① `em_push2 ulist`（`f104/f105/f106`）<br>② `stock_market_activity_legu`（`legulegu`） | 三级降级：`cls`（~0.26s，含涨平跌/涨跌停/活跃度）→ `em_push2`（~0.27s）→ `legulegu`；命中后写入 `CN_MARKET:OVERVIEW_SNAPSHOT` 并双写 `MARKET_BREADTH_LAST_VALID_KEY`（24h 保底防 `0/0/0` 覆写），三源全败仅写 `15s` 短缓存并标 `is_stale=true` 允许前端重试 |
 | **批量实时快照（盘中）** | `qt.gtimg.cn/q=<sym,...>`（`tx`，单次 ≤ 50 只） | — | 归一化为 `SPOT:{asset_id}` 独立缓存（按交易时段动态 TTL，盘中 25s；失败写 30s 空缓存防穿透）；提供开/高/低/现价、昨收、涨跌幅、成交量/额、换手率、PE-TTM、PB、总市值；离线单测注入 Mock AKShare 时默认跳过真实外网请求 |
 | **两市总成交额** | `qt.gtimg.cn` 批量快照（`000001.SSE` + `399001.SZSE` 当日 `amount` 求和，`tx`） | `stock_zh_a_hist_tx` 近 15 日切片求和（`tx`）→ `index_zh_daily_em`（`em_push2`） | 仅当沪深快照 `trade_date` 一致且 `amount` 均非空时采用实时值，否则回退日线求和；完整概览快照沿用交易时段 TTL，局部降级仅缓存 60s |
 | **个股日线 + 复权** | `stock_zh_a_hist_sina`（`""` + `"hfq-factor"`） | `stock_zh_a_hist_tx` / `stock_zh_a_hist_em` | 上市首日至今；剔除 `hfq-factor` 末尾 `1900-01-01` 哨兵后前向填充；**严禁存东财算术 `qfq`/`hfq`（防负价）** |
-| **ETF 日线 + 复权** | `fund_etf_hist_sina` + `fund_etf_dividend_sina` | `fund_etf_hist_em` | 基金上市至今；依分红节点与除息前日收盘反推等比 `adj_factor` |
+| **ETF 日线 + 复权** | `fund_etf_hist_sina` + `fund_etf_dividend_sina` | `fund_etf_hist_em` | 基金上市至今；严格区分单次分红与新浪 `累计分红`（先按日期升序一阶差分提取单次派息，再依除息前日收盘反推等比 `adj_factor`） |
 | **指数日线** | `index_zh_daily_sina` | `index_zh_daily_tx` | 2002 至今；新浪指数无 `amount` 列时以 `NULL` 落库，两市总成交额另由全市场快照独立供给 |
 | **个股日度估值** | `stock_value_em`（`datacenter-web`） | — | **2018-01-02 至今逐日真数据**；本地无日线时不请求估值接口，不混百度双周点；`dividend_yield` 留待 Slice 2 统一派生 |
 | **指数历史估值** | `stock_index_pe_lg` / `pb_lg` + `index_value_csindex` | — | 乐咕覆盖核心 12 宽基历史（2005 起月频）；中证含股息率但仅给近 20 日，需每日增量累积入库 |
@@ -46,11 +50,11 @@
 | 触发路径 | 触发时机与节律 | 同步逻辑与前端等待策略 |
 |---|---|---|
 | **① 目录日刷** | 首次启动库空时异步初始化；每日 `16:00` | 更新全市场 `market.assets`，不扫单只个股行情 |
-| **② 关注池定时 + 开机补拉** | `APScheduler` 工作日 `16:05` 收盘同步 + `16:45` 二次补拉（均 `coalesce`、`max_instances=1`）；服务启动 `+5s` 异步漏拉补偿 | 范围 = `watchlist_items` ∪ `user_asset_meta` ∪ `trade_records` ∪ 核心基准指数；首次拉全历史，日常拉 `[watermark_date - 3天, today]`；定时任务强制刷新最新交易日探测（`force_refresh=true`），`16:45` 补拉兜底上游延迟收盘或 `16:05` 失败漏拉 |
+| **② 关注池定时 + 开机补拉** | `APScheduler` 工作日 `16:05` 收盘同步 + `16:45` 二次补拉（均 `coalesce`、`max_instances=1`）；服务启动 `+5s` 异步漏拉补偿 | 范围 = `watchlist_items` ∪ `user_asset_meta` ∪ `trade_records` ∪ 核心基准指数；首次拉全历史，日常拉 `[watermark_date - 3天, today]`；定时任务与开机补偿同步预热全市场广度快照（`sync_market_overview_snapshot`）并强制刷新最新交易日探测（`force_refresh=true`），`16:45` 补拉兜底上游延迟收盘或 `16:05` 失败漏拉 |
 | **③ 陌生标的与列表预热 Lazy Fetch** | 访问未入库详情页、自选滞后行、缺失分时缩略图或冷启动大盘概览时触发 | 全部按 `(target_key, data_type)` 走进程内 **Singleflight 双池**（快池 / 重池，详见第三章）：陌生标的日线短等 `4.5s` 直出；批量实时快照列表与大盘短等 `2.5s`、详情页与 K 线短等 `2.0s`；大盘全市场概览快照短等 `4.5s`；分时预热提交后台不阻塞首包。日线滞后判定由 `evaluate_daily_sync_need` 统一管控（见下方与第二章：对近期已 `SUCCESS` 标的施加 `300s` 重检冷却防 ETF 盘后日线延迟/停牌陷入 `SYNCING` 死循环，对 `> 180s` 僵尸 `RUNNING` 态自动自愈）。超时或符合条件的滞后日线/分时缩略图转后台异步完成并返回 `sync_status: "SYNCING"`（列表与大盘 `retry_after_sec: 2`，详情与 K 线空库 `5`）由前端自动轮询；无日线标的不强查估值接口 |
-| **④ 手动同步** | 用户点击刷新或 `/data-ops` 触发 | 支持单标 / 分组 / 全关注池后台运行；支持 `force = true` 跳过标的级退避 |
+| **④ 手动同步与按需全量校准** | 用户点击刷新或 `/data-ops` 触发 | 支持单标 / 分组 / 全关注池后台运行；`force = true` 跳过标的级退避；`full_refresh = true`（支持单标与全关注池+本地已缓存 ETF）执行全历史原地 `UPSERT` 重算复权因子、次日 `prev_close/change_pct` 与 TTM 股息率（**不删除历史行、保留估值列**、自动清空 K 线缓存），用于计算口径升级后按需校准历史数据 |
 
-- **除权除息断层自动修复**：增量回看最近 3 天时，比对新浪 `hfq-factor` 最新节点与库内最新 `adj_factor`；若发生分红/送转变动，不重拉 OHLCV，仅按最新因子表批量 `UPDATE` 该标的 `adj_factor` 列（ETF 依据 `fund_etf_dividend_sina` 同理重算）。
+- **除权除息断层自动修复**：增量回看最近 3 天时，比对新浪 `hfq-factor` 最新节点与库内最新 `adj_factor`；若发生分红/送转变动，按最新因子表批量 `UPDATE` 该标的 `adj_factor` 列，并同步按重算后的因子修复次日 `prev_close` 与 `change_pct`（消除除权日假涨跌；ETF 依据 `fund_etf_dividend_sina` 差分后同理重算）。
 
 ---
 
@@ -58,7 +62,7 @@
 
 工作日交易时段（`09:15～11:35` / `12:55～15:05`）的盘中数据**全部驻留后端内存 TTL 缓存，严禁写入 `market.daily_quotes`**：
 
-- **盘中虚拟当日行融合**：优先读取批量实时快照 `SPOT:{asset_id}`（盘中 TTL **25 秒**）在内存拼装「虚拟当日行」，未命中时回退当日分时缓存推导；快照 `trade_date` 不晚于库内最新日线时自动让位（正式日线落库后不再拼装）。虚拟行喂给 `MetricRegistry` 与 `AlertEvaluator`，实时计算当日涨跌、目标价偏离与提醒命中；估值与市值按 `现价 / 昨收` 比例缩放库内最近 EOD 值以保持口径连续。盘后 `16:05` 统一由正式收盘日线落库、`16:45` 二次补拉兜底。界面需明确区分「盘中实时 · 更新于 HH:MM」与「已收盘 · YYYY-MM-DD」。
+- **盘中虚拟当日行融合**：优先读取批量实时快照 `SPOT:{asset_id}`（盘中 TTL **25 秒**）在内存拼装「虚拟当日行」，未命中时回退当日分时缓存推导；快照 `trade_date` 不晚于库内最新日线时自动让位（正式日线落库后不再拼装）。虚拟行**优先采信交易所下发的 `spot.prev_close`**；若盘中发生除权除息导致 `spot.prev_close` 与库内前日收盘显著偏离，自动在内存推导盘中虚拟复权因子 `virtual_adj_factor = prev_adj × prev_close_db / spot.prev_close`，并按除权校准比缩放估值/市值（杜绝除权日盘中假暴跌与 PE/市值腰斩）。虚拟行喂给 `MetricRegistry` 与 `AlertEvaluator`，实时计算当日涨跌、目标价偏离与提醒命中。盘后 `16:05` 统一由正式收盘日线落库、`16:45` 二次补拉兜底。界面需明确区分「盘中实时 · 更新于 HH:MM」与「已收盘 · YYYY-MM-DD」。
 - **分时能力边界**：
 
 | 能力项 | V1 实现程度 | 技术与缓存约定 |
@@ -103,23 +107,27 @@
    - **成功重检冷却（`300s`）**：若库内日线水位落后于大盘最新交易日，但 `sync_states.status == "SUCCESS"` 且距最近成功/检查时间不足 `300s`（常见于盘后新浪 ETF 日线更新慢于指数或个股停牌），返回 `"COOLDOWN"`，不再重复入重池，也不会返回 `SYNCING` 触发前端死循环；
    - **僵尸 `RUNNING` 自愈（`180s`）**：结合 `SingleflightCoordinator.is_in_flight((asset_id, "DAILY_QUOTE"))` 核验内存执行态；若进程异常重启残留的 `RUNNING` 记录在内存中无对应 `Future` 且已超过 `180s`，自动判定为僵尸态并恢复 `"SHOULD_SYNC"` 调度。
 
-### 3. 域名级三态熔断器（Circuit Breaker）
+### 3. 域名级三态熔断器（Circuit Breaker，10 桶隔离）
 
-按上游域名独立维护熔断桶（`sina` / `em_datacenter` / `tx` / `em_push2` / `csindex` / `legulegu`），互不牵连：
+按上游域名独立维护 **10 个熔断桶**（`sina` / `tx` / `cls` / `em_f10` / `em_datacenter` / `cninfo` / `csindex` / `legulegu` / `ths` / `em_push2`），互不牵连：
 
 - **`CLOSED`（正常）**：每桶按域名容忍度施加**差异并发**（`BoundedSemaphore`）+ **令牌桶错峰 pacing**（首次调用免等；预约下一发车槽后在锁外睡眠，不占用并发槽）：
 
-| 域名桶 | 并发上限 | 发车间隔（随机区间） | 主要承载 |
-|---|---|---|---|
-| `sina` | `4` | `0.12s ~ 0.30s` | 个股 / ETF / 指数日线、复权因子、1m 分时 |
-| `tx` | `3` | `0.15s ~ 0.35s` | `qt.gtimg.cn` 批量实时快照、两市成交额日线 |
-| `legulegu` | `2` | `0.20s ~ 0.45s` | 全市场涨平跌 |
-| `em_datacenter` | `2` | `0.30s ~ 0.60s` | 个股日度估值 |
-| `csindex` | `2` | `0.30s ~ 0.60s` | 指数历史估值 |
-| `em_push2` | `1`（严格串行） | `0.80s ~ 1.50s` | 东财备源（日线 / 分时 / 成交额） |
+| 域名桶 | 并发上限 | 发车间隔（随机区间） | 初始熔断冷却 | 主要承载 |
+|---|---|---|---|---|
+| `sina` | `4` | `0.12s ~ 0.30s` | `600s` | 个股 / ETF / 指数日线、复权因子、1m 分时、财报备源、ETF 分红 |
+| `tx` | `3` | `0.15s ~ 0.35s` | `300s` | `qt.gtimg.cn` 批量实时快照、两市成交额日线 |
+| `cls` | `3` | `0.15s ~ 0.30s` | `180s` | 财联社全市场涨平跌/涨跌停/活跃度主源 |
+| `em_f10` | `3` | `0.15s ~ 0.30s` | `300s` | 东财 F10 财报三表、主营构成、分红备源（单请求超时 `7s`） |
+| `em_datacenter` | `2` | `0.30s ~ 0.60s` | `300s` | 个股日度估值 |
+| `cninfo` | `2` | `0.30s ~ 0.60s` | `300s` | 巨潮资讯个股分红送配主源 |
+| `csindex` | `2` | `0.30s ~ 0.60s` | `300s` | 指数历史估值与成分权重 |
+| `legulegu` | `2` | `0.20s ~ 0.45s` | `300s` | 宽基指数历史估值与全市场广度终极兜底 |
+| `ths` | `1`（严格串行） | `0.80s ~ 1.40s` | `600s` | 同花顺行业热力图与财报三表终极兜底 |
+| `em_push2` | `1`（严格串行） | `0.80s ~ 1.50s` | `900s` | 东财备源（日线 / 分时 / 广度 `ulist` 备源 / 成交额） |
 
   未在表中注册的域名回退为并发 `1` + `0.8s ~ 1.5s` 默认区间。
-- **`OPEN`（熔断冷却）**：`1 次 RATE_LIMITED` 或 `连续 5 次 TRANSIENT / UPSTREAM_REJECT` 立即打开。首次冷却：`sina` 10 分钟、`em_push2` 15 分钟、其余域名 5 分钟；半开试探失败冷却翻倍，上限 60 分钟。
+- **`OPEN`（熔断冷却）**：`1 次 RATE_LIMITED` 或 `连续 5 次 TRANSIENT / UPSTREAM_REJECT` 立即打开。首次冷却按上表分桶生效（`cls` 3 分钟、`sina/ths` 10 分钟、`em_push2` 15 分钟、其余 5 分钟）；半开试探失败冷却翻倍，上限 60 分钟。
 - **`HALF_OPEN`（半开试探）**：冷却期满仅放行 **1 个试探请求**；成功恢复 `CLOSED`，失败重回 `OPEN`。
 
 ### 4. 三级回退机制（保障页面永不白屏）
@@ -159,7 +167,7 @@
 | 线程池 | 线程数 | 承载任务（`data_type`） | 等待策略 |
 |---|---|---|---|
 | **快池 `_fast_executor`** | `8` | `BATCH_SPOT`、`OVERVIEW_SNAPSHOT`、`INTRADAY` | 批量快照：列表 / 大盘短等 `2.5s`、详情与 K 线短等 `2.0s`；全市场概览短等 `4.5s`；分时提交后台预热不阻塞首包 |
-| **重池 `_heavy_executor`** | `3` | `DAILY_QUOTE`（日线 + 估值增量补齐）、`ASSET_LIST`、手动同步 `WATCHED_POOL` | 陌生标的日线短等 `4.5s`，其余仅后台提交 |
+| **重池 `_heavy_executor`** | `6` | `DAILY_QUOTE`（日线 + 估值增量/全量校准）、`FINANCIAL_STATEMENT`、`REVENUE_BREAKDOWN`、`DIVIDEND`、`ASSET_LIST`、`WATCHED_POOL` | 陌生标的日线短等 `4.5s`，其余后台并发执行避免队头阻塞 |
 
 - **批量快照单飞键**：按缺失标的排序后拼接的 `(<asset_id,...>, BATCH_SPOT)`，同一批标的并发请求只发一次上游调用。
 - **失败防穿透**：批量快照失败或标的未返回时写入 `SPOT:{asset_id}` 空缓存（TTL `30s`），避免并发请求反复击穿上游。

@@ -720,3 +720,153 @@ def test_parse_tx_realtime_quotes_order_book_and_index_guard() -> None:
     assert sh["asks"] == []
     assert sh["bid_ask_ratio"] is None
     assert sh["amplitude"] == Decimal("0.015100")
+
+
+def test_cls_and_em_ulist_market_breadth_fallback_and_last_valid_guard() -> None:
+    """校验财联社与东财 ulist 全市场广度解析、cls->em_push2 自动降级及最近有效快照保底。"""
+    from app.core.resilience import BreakerRegistry
+    from app.plugins.providers import (
+        MARKET_OVERVIEW_CACHE_KEY,
+        AKShareProvider,
+        IntradayCache,
+        normalize_market_activity_cls,
+        normalize_market_breadth_em_ulist,
+    )
+
+    cls_parsed = normalize_market_activity_cls(
+        {
+            "data": {
+                "up_down_dis": {
+                    "rise_num": 1907,
+                    "flat_num": 178,
+                    "fall_num": 3140,
+                    "up_num": 53,
+                    "down_num": 59,
+                }
+            }
+        }
+    )
+    assert cls_parsed is not None
+    assert cls_parsed["up_count"] == 1907
+    assert cls_parsed["flat_count"] == 178
+    assert cls_parsed["down_count"] == 3140
+    assert cls_parsed["limit_up_count"] == 53
+    assert cls_parsed["limit_down_count"] == 59
+
+    em_parsed = normalize_market_breadth_em_ulist(
+        {
+            "data": {
+                "diff": [
+                    {"f12": "000001", "f104": 881, "f105": 1381, "f106": 93},
+                    {"f12": "399001", "f104": 1043, "f105": 1804, "f106": 90},
+                    {"f12": "899050", "f104": 123, "f105": 215, "f106": 22},
+                ]
+            }
+        }
+    )
+    assert em_parsed is not None
+    assert em_parsed["up_count"] == 2047
+    assert em_parsed["down_count"] == 3400
+    assert em_parsed["flat_count"] == 205
+
+    class _MockAK:
+        def stock_market_activity_legu(self):
+            raise ValueError("No tables found")
+
+        def stock_zh_a_hist_tx(self, symbol: str, **_kwargs):
+            return [{"date": "2026-12-28", "amount": 500000000000}]
+
+    mode = {"cls_fail": True, "em_fail": False}
+
+    def _json_get(url: str) -> dict[str, object]:
+        if "cls.cn" in url:
+            if mode["cls_fail"]:
+                raise TimeoutError("cls timeout")
+            return {
+                "data": {
+                    "up_down_dis": {
+                        "rise_num": 3000,
+                        "flat_num": 100,
+                        "fall_num": 2000,
+                        "up_num": 66,
+                        "down_num": 10,
+                    }
+                }
+            }
+        if mode["em_fail"]:
+            raise TimeoutError("em timeout")
+        return {
+            "data": {
+                "diff": [
+                    {"f12": "000001", "f104": 1000, "f105": 500, "f106": 50},
+                ]
+            }
+        }
+
+    cache = IntradayCache(default_ttl_sec=60)
+    breakers = BreakerRegistry(sleep_fn=lambda _s: None, apply_request_jitter=False)
+    provider = AKShareProvider(
+        breakers=breakers,
+        cache=cache,
+        akshare_module=_MockAK(),
+        json_http_get=_json_get,
+    )
+
+    # 1. cls 失败自动降级到 em_push2 ulist
+    snap1 = provider.fetch_market_overview_snapshot(use_cache=True)
+    assert snap1["up_count"] == 1000
+    assert snap1["down_count"] == 500
+    assert snap1["breadth_stale"] is False
+    assert snap1["breadth_unavailable"] is False
+
+    # 2. 随后三源全部失败时，应复用最近 24h 有效快照保底并标注 breadth_stale=True，而非返回 0/0/0
+    cache.invalidate(MARKET_OVERVIEW_CACHE_KEY)
+    mode["em_fail"] = True
+    snap2 = provider.fetch_market_overview_snapshot(use_cache=True)
+    assert snap2["up_count"] == 1000
+    assert snap2["down_count"] == 500
+    assert snap2["breadth_stale"] is True
+    assert snap2["breadth_unavailable"] is False
+
+
+def test_etf_adj_factors_cumulative_dividend_diff_no_snowball() -> None:
+    """回归：新浪 ETF 累计分红必须按日期升序差分，严禁把历史累计值当单次分红叠乘。"""
+    from app.modules.market.kline_engine import DailyQuoteRecord
+    from app.plugins.providers import compute_etf_adj_factors, derive_missing_daily_changes
+
+    bars = [
+        {"date": "2025-12-16", "close": "2.800"},
+        {"date": "2025-12-17", "close": "2.720"},
+        {"date": "2026-12-01", "close": "2.965"},
+        {"date": "2026-12-02", "close": "2.909"},
+    ]
+    # 模拟 510050 新浪累计分红：前次累计 0.797，本次累计 0.849（当次真实派现仅 0.052）
+    div_rows = [
+        {"日期": "2025-12-17", "累计分红": "0.797"},
+        {"日期": "2026-12-02", "累计分红": "0.849"},
+    ]
+    factors = compute_etf_adj_factors(bars, div_rows)
+    f_prev = factors[date(2026, 12, 1)]
+    f_curr = factors[date(2026, 12, 2)]
+    # 2026-12-02 因子跳变比应精确为 2.965 / (2.965 - 0.052) ≈ 1.017851，而非 2.965 / 2.116 ≈ 1.4012
+    ratio = f_curr / f_prev
+    assert Decimal("1.017") < ratio < Decimal("1.019")
+
+    records = derive_missing_daily_changes(
+        [
+            DailyQuoteRecord(
+                trade_date=date(2026, 12, 1),
+                close=Decimal("2.9650"),
+                adj_factor=f_prev,
+            ),
+            DailyQuoteRecord(
+                trade_date=date(2026, 12, 2),
+                close=Decimal("2.9090"),
+                adj_factor=f_curr,
+            ),
+        ]
+    )
+    # 真实除权昨收约 2.9130，当日涨跌幅约 -0.14%（而非错误的 +37.48%）
+    assert records[1].pre_close == Decimal("2.9130")
+    assert records[1].pct_change is not None
+    assert abs(records[1].pct_change - Decimal("-0.001373")) < Decimal("0.0005")

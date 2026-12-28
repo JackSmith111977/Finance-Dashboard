@@ -1,6 +1,6 @@
 # 自选观测 — API 接口契约（API Contract）
 
-> **更新日期**：2026-12-17 ｜ **状态**：已落地
+> **更新日期**：2026-12-28 ｜ **状态**：已落地
 > **所属模块**：[自选观测总览](README.md) ｜ **关联规范**：[data-model.md](data-model.md)、[calculations.md](calculations.md)、[data-sync.md](data-sync.md)
 
 ---
@@ -179,8 +179,8 @@
 
 | 方法与路径 | 用途 | 请求与响应契约 |
 |---|---|---|
-| `POST /api/v1/sync/trigger` | 手动触发异步同步 | Body：`{ scope: "ASSET\|WATCHLIST\|WATCHED_POOL\|ASSET_LIST", target_id?, force?: false }`。返回 `202 Accepted` `{ job_id, queued_count, skipped_cooldown_count }`；`force=true` 跳过标的级 `sync_states` 退避，仍受域名级硬熔断约束。 |
-| `GET /api/v1/sync/status` | 查询同步水位、任务与熔断状态 | 返回 `{ market_latest_trade_date, breakers, recent_failures, running_jobs, recent_completed, scheduled_jobs }`：`breakers` 含 6 域名桶状态与冷却秒数；`running_jobs` 含 `{ target_key, asset_name, data_type, provider, status(RUNNING\|IDLE), elapsed_sec }`；`recent_failures` 含 `{ asset_name, cooldown_remaining_sec, retry_count, error_message }`；另附 `recent_completed`（近期完成水位）与 APScheduler `scheduled_jobs` 下次触发时间。 |
+| `POST /api/v1/sync/trigger` | 手动触发异步同步与按需全量校准 | Body：`{ scope: "ASSET\|WATCHLIST\|WATCHED_POOL\|ASSET_LIST", target_id?, force?: false, full_refresh?: false }`。返回 `202 Accepted` `{ job_id, queued_count, skipped_cooldown_count }`；`force=true` 跳过标的级 `sync_states` 退避（仍受域名级硬熔断约束）；`full_refresh=true` 仅用于 `ASSET` / `WATCHED_POOL` 作用域，触发全历史原地 `UPSERT` 校准复权因子、次日涨跌幅与 TTM 股息率（不删库、不覆盖估值列、自动清空 K 线缓存）。 |
+| `GET /api/v1/sync/status` | 查询同步水位、任务与熔断状态 | 返回 `{ market_latest_trade_date, breakers, recent_failures, running_jobs, recent_completed, scheduled_jobs }`：`breakers` 含 **10 域名桶**（`sina`/`tx`/`cls`/`em_f10`/`em_datacenter`/`cninfo`/`csindex`/`legulegu`/`ths`/`em_push2`）状态与冷却秒数；`running_jobs` 含 `{ target_key, asset_name, data_type, provider, status(RUNNING\|IDLE), elapsed_sec }`；`recent_failures` 含 `{ asset_name, cooldown_remaining_sec, retry_count, error_message }`；另附 `recent_completed`（近期完成水位）与 APScheduler `scheduled_jobs` 下次触发时间。 |
 | `GET /api/v1/sync/logs` | 检索已脱敏结构化运维日志 | Query：`stream`（`app\|error`，默认 `app`）、`level`（`ALL\|INFO\|WARNING\|ERROR`）、`category`（`ALL\|sync\|provider\|breaker\|http\|scheduler`）、`exclude_routine_http`（默认 `true`，屏蔽常规探活与短耗时请求噪声）、`q`（匹配 `event/msg/trace_id/fields`）、`limit`（`1..300`，默认 `100`）。倒序返回 `{ stream, items: LogEntryDTO[], total_scanned, truncated }`。 |
 | `POST /api/v1/sync/breakers/{domain}/reset` | 手动重置指定域名熔断器 | 立即将指定域名桶恢复为 `CLOSED` 并清空连续失败计数，供 `/data-ops` 运维使用；未知域名返 `404 BREAKER_DOMAIN_NOT_FOUND`。 |
 

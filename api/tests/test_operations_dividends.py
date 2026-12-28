@@ -440,3 +440,95 @@ def test_peer_item_spot_valuation_and_ttm_yield_fallback() -> None:
     assert item.pb == Decimal("4.10")
     assert item.total_market_cap == Decimal("183000000000")
     assert item.dividend_yield == Decimal("0.040000")
+
+
+def test_empty_result_success_respects_cooldown_without_syncing_loop() -> None:
+    """回归：无分红 ETF/空财报同步 SUCCESS 后 24h 内返回 UP_TO_DATE，不陷入死循环。"""
+    from datetime import timedelta
+
+    from app.modules.assets.models import SyncState
+    from app.modules.financials.operations_sync import (
+        DIVIDEND_DATA_TYPE,
+        evaluate_operations_sync_need,
+    )
+    from app.modules.financials.sync_service import (
+        FINANCIAL_DATA_TYPE,
+        evaluate_financial_sync_need,
+    )
+
+    now = datetime(2026, 12, 28, 9, 0, tzinfo=UTC)
+    div_state = SyncState(
+        target_key="515880.SSE",
+        data_type=DIVIDEND_DATA_TYPE,
+        provider="sina",
+        status="SUCCESS",
+        retry_count=0,
+        last_attempt_at=now - timedelta(seconds=10),
+        last_success_at=now - timedelta(seconds=10),
+    )
+    assert (
+        evaluate_operations_sync_need(
+            "515880.SSE",
+            DIVIDEND_DATA_TYPE,
+            has_local_data=False,
+            state=div_state,
+            now=now,
+        )
+        == "UP_TO_DATE"
+    )
+    # 超过 24 小时空结果冷却窗后重新触发复检
+    assert (
+        evaluate_operations_sync_need(
+            "515880.SSE",
+            DIVIDEND_DATA_TYPE,
+            has_local_data=False,
+            state=div_state,
+            now=now + timedelta(hours=25),
+        )
+        == "SHOULD_SYNC"
+    )
+
+    fin_state = SyncState(
+        target_key="688999.SSE",
+        data_type=FINANCIAL_DATA_TYPE,
+        provider="akshare",
+        status="SUCCESS",
+        retry_count=0,
+        last_attempt_at=now - timedelta(minutes=5),
+        last_success_at=now - timedelta(minutes=5),
+    )
+    assert (
+        evaluate_financial_sync_need(
+            "688999.SSE",
+            has_local_statements=False,
+            state=fin_state,
+            now=now,
+        )
+        == "UP_TO_DATE"
+    )
+
+
+def test_ttm_dividend_yield_with_bonus_and_transfer_share_dilution() -> None:
+    """回归：TTM 股息率跨送转股（10 转 10）与同日派现送转时严格按股本稀释折算，不翻倍失真。"""
+    from app.modules.financials.operations_sync import compute_ttm_dividend_yield_series
+
+    # 场景 1：2025-06 派现 1.0 元，2025-09 10 转 10（股本翻倍，股价从 20 变 10）
+    quotes = [
+        (date(2025, 6, 1), Decimal("20.00")),
+        (date(2025, 10, 1), Decimal("10.00")),
+    ]
+    yields = compute_ttm_dividend_yield_series(
+        quotes,
+        cash_events=[(date(2025, 6, 1), Decimal("1.00"))],
+        split_events=[(date(2025, 9, 1), Decimal("2.0"))],
+    )
+    assert yields[date(2025, 6, 1)] == Decimal("0.050000")
+    assert yields[date(2025, 10, 1)] == Decimal("0.050000")
+
+    # 场景 2：同日实施「10 派 10 元转 10 股」，除权后股价 9.50 -> 折算每股 0.50 / 9.50 ≈ 5.2632%
+    mixed_yields = compute_ttm_dividend_yield_series(
+        [(date(2025, 6, 1), Decimal("9.50"))],
+        cash_events=[(date(2025, 6, 1), Decimal("1.00"))],
+        split_events=[(date(2025, 6, 1), Decimal("2.0"))],
+    )
+    assert mixed_yields[date(2025, 6, 1)] == Decimal("0.052632")

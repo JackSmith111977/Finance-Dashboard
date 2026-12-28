@@ -151,6 +151,7 @@ export function MarketOverviewStrip() {
   const isColdLoading = isLiveApi && liveOverviewQuery.isLoading && !liveOverviewQuery.data;
   const isOverviewSyncing =
     isLiveApi && liveOverviewQuery.data?.freshness?.sync_status === "SYNCING";
+  const isOverviewStale = isLiveApi && Boolean(liveOverviewQuery.data?.freshness?.is_stale);
   const isBreadthLoading =
     isColdLoading || (isOverviewSyncing && up_count + flat_count + down_count === 0);
   const isRefetching = isLiveApi && liveOverviewQuery.isFetching && !isColdLoading;
@@ -174,6 +175,8 @@ export function MarketOverviewStrip() {
           overview={overview}
           isLoading={isBreadthLoading}
           isRefetching={isRefetching}
+          isStale={isOverviewStale}
+          onRetry={isLiveApi ? () => void liveOverviewQuery.refetch() : undefined}
         />
 
         <div className="flex shrink-0 items-center gap-2">

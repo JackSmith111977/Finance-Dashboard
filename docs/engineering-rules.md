@@ -144,6 +144,7 @@
   2. **增量检查**：工具就绪时，自动对暂存区 `.py` 文件运行 `ruff check` 与 `ruff format --check`，对 `web/` 下暂存区 `.ts/.tsx/.js/.jsx` 文件运行增量 ESLint 检查。
 - **提交信息检查（`commit-msg`）**：校验首行是否符合 Conventional Commits 格式。
 - **合入 `main` / 打 Tag 前全量验证**：本地或 CI 运行 `pytest`、`pyright`、`tsc --noEmit`、`pnpm lint`、`pnpm format:check` 与 `next build`。
+- **实机浏览器冒烟核验（高价值 UI/交互改动）**：涉及布局、图表/SVG 渲染、浮层定位或异步加载状态机的里程碑改动，若环境具备浏览器能力，交付前须对受影响页面做一次实机冒烟核验（控制台零报错、核心视觉无截断/重叠、加载与空态闭环正确）；纯算法、文案或局部重构免跑。
 
 ### 5. CI/CD 流水线与后续演进计划
 

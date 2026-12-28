@@ -1,6 +1,6 @@
 # FinBench UI/UX 设计与多皮肤系统规范
 
-> **更新日期**：2026-12-10 ｜ **适用范围**：`apps/finance-dashboard/web/`
+> **更新日期**：2026-12-28 ｜ **适用范围**：`apps/finance-dashboard/web/`
 > **默认皮肤**：`studio-minimal`（中性极简双模式：冷灰白浅色 / 深炭黑深色）
 
 ---
@@ -100,7 +100,7 @@
 
 ### 1. App Shell 结构尺寸
 - **视口锁定外壳**：外层容器固定 `h-screen overflow-hidden`，左侧导航固定高度不随子页面滚动，仅 `<main>` 内容区独立 `overflow-y-auto`。
-- **左侧主导航**：展开宽 `240px`（`w-60`），`h-full` 固定视口高度，采用**导航栏纵向居中箭头**或 `Ctrl+B` / `Cmd+B` 平滑折叠至 `0px`（`var(--duration-normal) var(--ease-out-expo)`）；底部常驻系统配置、数据中心与皮肤/健康状态徽章。
+- **左侧主导航**：展开宽 `240px`（`w-60`），`h-full` 固定视口高度，采用**导航栏纵向居中箭头**或 `Ctrl+B` / `Cmd+B` 平滑折叠至 `0px`（`var(--duration-normal) var(--ease-out-expo)`）；底部常驻系统配置、数据中心、**指标百科（全局速查弹窗）**与皮肤/健康状态徽章。
 - **去页头化与浮动毛玻璃胶囊体系**：取消传统顶栏页头，避免挤压主工作区纵向视野；**右上角**统一收纳全局控件（全局搜索胶囊 `Ctrl+K` + 浅/深色主题圆钮），搜索栏在顶部展开为长胶囊，随页面向下滚动向右平滑收缩为圆形触发键；**左上角**作为动态上下文毛玻璃胶囊区，在标的详情页滚过顶部大抬头后平滑渐显当前标的摘要胶囊（点击平滑回顶，滚回顶部无缝收起）。
 - **分组与基准线**：辅助分隔与基准参考优先采用 `1px dashed var(--hairline)`，配合 `--tick` 刻度标尺提升数据精度感。
 
@@ -179,6 +179,7 @@ export interface SkinDefinition {
 | `web/src/styles/skins/` | 新建 `types.ts`、`studio-minimal.ts` 与 `theme-resolver.ts` |
 | `web/src/app/globals.css` | 对齐默认皮肤双模式变量、玻璃态、发丝边框、`--ease-out-expo` 与双轨丝滑加载 keyframes |
 | `web/src/components/ui/loading-feedback.tsx` | 封装 `TopLoadingBar`、`LoadingSpinnerRing`、`InlineSpinner`、`SyncStatusPill`、`ShimmerBlock` 与防闪烁 `useDelayedLoading` |
+| `web/src/lib/glossary/` 与 `web/src/components/ui/glossary-{tip,browser-modal}.tsx` | 全站 5 领域 66 条金融指标词典、React Portal 防裁切 `?` 浮卡与侧栏百科速查弹窗（详见 [glossary.md](glossary.md)） |
 | `web/src/stores/use-preferences-store.ts` | 扩展 `skinId`、`customOverrides` 与 `fontPreset` 状态 |
 | `web/src/components/providers/app-providers.tsx` | 调用 `ThemeResolver` 动态同步全站 CSS Variables 至 `<html>` |
 | `web/src/lib/charts/use-chart-theme.ts` | 封装 ECharts / KLineChart 统一主题桥接 Hook |

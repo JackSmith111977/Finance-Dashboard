@@ -124,6 +124,7 @@ def get_market_overview(
     limit_down_count = 0
     activity_pct: Decimal | None = None
     has_pending_overview = False
+    is_overview_stale = False
 
     cached_overview = intraday_cache.get(MARKET_OVERVIEW_CACHE_KEY)
     if cached_overview is None and settings.enable_live_sync:
@@ -134,7 +135,7 @@ def get_market_overview(
             try:
                 akshare_provider.fetch_market_overview_snapshot(use_cache=True)
             except Exception:  # noqa: BLE001
-                intraday_cache.set(MARKET_OVERVIEW_CACHE_KEY, [{"failed": True}], ttl_sec=60)
+                intraday_cache.set(MARKET_OVERVIEW_CACHE_KEY, [{"failed": True}], ttl_sec=15)
 
         singleflight.submit_and_wait(
             ("CN_MARKET", "OVERVIEW_SNAPSHOT"),
@@ -145,6 +146,8 @@ def get_market_overview(
 
     overview_snapshot = cached_overview[0] if cached_overview else None
     if overview_snapshot is not None and not overview_snapshot.get("failed"):
+        if overview_snapshot.get("breadth_stale") or overview_snapshot.get("breadth_unavailable"):
+            is_overview_stale = True
         if overview_snapshot.get("up_count") is not None:
             up_count = int(overview_snapshot["up_count"])
         if overview_snapshot.get("flat_count") is not None:
@@ -168,9 +171,11 @@ def get_market_overview(
             except ValueError:
                 pass
     elif settings.enable_live_sync:
-        # 实时模式下若仍在并发拉取中，保持 SYNCING 状态而不回退为局部自选股假数据
+        # 实时模式下若仍在并发拉取中保持 SYNCING；若拉取明确失败标记 is_stale 供前端展示异常与重试
         if overview_snapshot is None:
             has_pending_overview = True
+        else:
+            is_overview_stale = True
     elif latest_date is not None:
         breadth_rows = db.execute(
             select(
@@ -363,7 +368,7 @@ def get_market_overview(
             source_mode=source_mode,
             as_of=latest_date,
             as_of_time=latest_as_of_time,
-            is_stale=False,
+            is_stale=is_overview_stale,
             sync_status="READY",
         )
     )

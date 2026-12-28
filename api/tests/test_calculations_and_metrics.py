@@ -291,3 +291,61 @@ def test_amplitude_1d_and_drawdown_52w_high_metrics() -> None:
     assert results["amplitude_1d"].value == Decimal("0.100000")
     # (108 - 120) / 120 = -0.100000
     assert results["drawdown_52w_high"].value == Decimal("-0.100000")
+
+
+def test_ex_dividend_day_virtual_spot_and_amplitude_1d() -> None:
+    """回归：除权日盘中虚拟行优先用交易所除权昨收、推导临时复权因子，且振幅除权安全。"""
+    from app.modules.market.helpers import synthesize_virtual_today_from_spot
+    from app.modules.market.models import DailyQuote
+
+    prev_db = DailyQuote(
+        asset_id="600519.SSE",
+        trade_date=date(2026, 6, 1),
+        open=Decimal("20.0000"),
+        high=Decimal("20.2000"),
+        low=Decimal("19.8000"),
+        close=Decimal("20.0000"),
+        adj_factor=Decimal("1.000000"),
+        pe_ttm=Decimal("20.0000"),
+        total_market_cap=Decimal("100000000000.0000"),
+    )
+    # 10 送 10 除权日盘中：交易所昨收调至 10.00，现价 10.50（真实涨 +5%）
+    synthesized = synthesize_virtual_today_from_spot(
+        {
+            "trade_date": "2026-06-02",
+            "timestamp": "2026-06-02 10:30:00",
+            "open": Decimal("10.1000"),
+            "high": Decimal("10.6000"),
+            "low": Decimal("10.0000"),
+            "close": Decimal("10.5000"),
+            "prev_close": Decimal("10.0000"),
+        },
+        prev_db,
+    )
+    assert synthesized is not None
+    rec, _ts = synthesized
+    assert rec.pre_close == Decimal("10.0000")
+    assert rec.pct_change == Decimal("0.050000")
+    assert rec.adj_factor == Decimal("2.000000")
+    # 盘中 PE/市值应按 +5% 缩放（21.00），绝非腰斩
+    assert rec.pe_ttm == Decimal("21.0000")
+
+    # 即使当日缺失 pre_close，当日振幅也应以除权后前收 10.00 为分母：(10.6-10.0)/10.0 = 6%
+    quotes = [
+        DailyQuoteRecord(
+            trade_date=date(2026, 6, 1),
+            close=Decimal("20.0000"),
+            adj_factor=Decimal("1.000000"),
+        ),
+        DailyQuoteRecord(
+            trade_date=date(2026, 6, 2),
+            high=Decimal("10.6000"),
+            low=Decimal("10.0000"),
+            close=Decimal("10.5000"),
+            pre_close=None,
+            adj_factor=Decimal("2.000000"),
+        ),
+    ]
+    ctx = MetricContext(asset_id="600519.SSE", asset_type="STOCK", quotes_asc=quotes)
+    amp = metric_registry.compute_metrics(ctx, ["amplitude_1d"])["amplitude_1d"].value
+    assert amp == Decimal("0.060000")

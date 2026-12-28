@@ -6,19 +6,14 @@ import {
   CheckCircle2,
   Clock,
   Database,
-  Play,
   RefreshCw,
   RotateCcw,
   ShieldAlert,
 } from "lucide-react";
 import { useState } from "react";
 
-import {
-  InlineSpinner,
-  ShimmerBlock,
-  SyncStatusPill,
-  TopLoadingBar,
-} from "@/components/ui/loading-feedback";
+import { ShimmerBlock, SyncStatusPill, TopLoadingBar } from "@/components/ui/loading-feedback";
+import { ManualSyncCard } from "@/features/data-ops/components/manual-sync-card";
 import { OpsLogsCard } from "@/features/data-ops/components/ops-logs-card";
 import { SyncTasksCard } from "@/features/data-ops/components/sync-tasks-card";
 import {
@@ -31,6 +26,7 @@ import {
   ApiError,
   type BreakerStateDTO,
   type SyncFailureItemDTO,
+  type SyncTriggerRequest,
   type SyncTriggerResponse,
 } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
@@ -39,8 +35,12 @@ const DOMAIN_LABELS: Record<string, string> = {
   sina: "新浪财经 (sina)",
   em_push2: "东方财富行情 (em_push2)",
   em_datacenter: "东方财富中心 (em_datacenter)",
+  em_f10: "东方财富 F10 财报/主营 (em_f10)",
   tx: "腾讯证券 (tx)",
+  cls: "财联社市场广度 (cls)",
   csindex: "中证指数 (csindex)",
+  cninfo: "巨潮资讯分红 (cninfo)",
+  ths: "同花顺财报备源 (ths)",
   legulegu: "乐咕乐咕估值 (legulegu)",
 };
 
@@ -84,17 +84,20 @@ export default function DataOpsPage() {
   const triggerSyncMutation = useTriggerSyncMutation();
   const resetBreakerMutation = useResetBreakerMutation();
 
-  const [forceSync, setForceSync] = useState(false);
-  const [pendingScope, setPendingScope] = useState<"WATCHED_POOL" | "ASSET_LIST" | null>(null);
+  const [pendingScope, setPendingScope] = useState<"WATCHED_POOL" | "ASSET_LIST" | "ASSET" | null>(
+    null,
+  );
   const [retryingKey, setRetryingKey] = useState<string | null>(null);
   const [lastTriggerResult, setLastTriggerResult] = useState<SyncTriggerResponse | null>(null);
   const [opError, setOpError] = useState<string | null>(null);
 
-  const handleTrigger = async (scope: "WATCHED_POOL" | "ASSET_LIST") => {
+  const handleTrigger = async (req: SyncTriggerRequest) => {
     setOpError(null);
-    setPendingScope(scope);
+    if (req.scope === "WATCHED_POOL" || req.scope === "ASSET_LIST" || req.scope === "ASSET") {
+      setPendingScope(req.scope);
+    }
     try {
-      const res = await triggerSyncMutation.mutateAsync({ scope, force: forceSync });
+      const res = await triggerSyncMutation.mutateAsync(req);
       setLastTriggerResult(res);
     } catch (err) {
       setOpError(err instanceof ApiError ? err.formatWithTrace() : "触发同步失败");
@@ -111,8 +114,8 @@ export default function DataOpsPage() {
       const isAssetList = item.target_key === "CN_ALL" || item.data_type === "ASSET_LIST";
       const res = await triggerSyncMutation.mutateAsync(
         isAssetList
-          ? { scope: "ASSET_LIST", force: true }
-          : { scope: "ASSET", target_id: item.target_key, force: true },
+          ? { scope: "ASSET_LIST", force: true, full_refresh: false }
+          : { scope: "ASSET", target_id: item.target_key, force: true, full_refresh: false },
       );
       setLastTriggerResult(res);
     } catch (err) {
@@ -271,85 +274,24 @@ export default function DataOpsPage() {
             }}
           />
 
-          {/* 手动同步调度卡 */}
-          <section className="surface-card p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-[15px] font-semibold">手动同步调度</h2>
-                <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                  默认尊重标的级 L2
-                  指数退避冷却；勾选强制同步可跳过单标的退避（仍受域名硬熔断保护）。
-                </p>
-              </div>
-              <label className="flex cursor-pointer items-center gap-2 rounded-full border border-[var(--hairline)] bg-[var(--surface-muted)] px-3 py-1 text-xs">
-                <input
-                  type="checkbox"
-                  checked={forceSync}
-                  onChange={(e) => setForceSync(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded accent-[var(--accent)]"
-                />
-                <span>强制跳过退避 (force)</span>
-              </label>
-            </div>
+          {/* 手动同步与按需全量校准卡 */}
+          <ManualSyncCard
+            isPending={triggerSyncMutation.isPending}
+            pendingScope={pendingScope}
+            lastTriggerResult={lastTriggerResult}
+            opError={opError}
+            onTrigger={(req) => {
+              void handleTrigger(req);
+            }}
+          />
 
-            <div className="mt-4 flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                disabled={triggerSyncMutation.isPending}
-                onClick={() => {
-                  void handleTrigger("WATCHED_POOL");
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-medium text-[var(--accent-foreground)] transition-opacity hover:opacity-90 disabled:opacity-50"
-              >
-                {pendingScope === "WATCHED_POOL" ? (
-                  <InlineSpinner
-                    className="text-[var(--accent-foreground)]"
-                    label="正在触发关注池同步"
-                  />
-                ) : (
-                  <Play className="h-3.5 w-3.5" />
-                )}
-                <span>同步关注池日线 (WATCHED_POOL)</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={triggerSyncMutation.isPending}
-                onClick={() => {
-                  void handleTrigger("ASSET_LIST");
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--hairline)] bg-[var(--surface-muted)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--surface)] disabled:opacity-50"
-              >
-                {pendingScope === "ASSET_LIST" ? (
-                  <InlineSpinner label="正在触发全市场清单同步" />
-                ) : (
-                  <Play className="h-3.5 w-3.5" />
-                )}
-                <span>同步全市场标的清单 (ASSET_LIST)</span>
-              </button>
-            </div>
-
-            {lastTriggerResult ? (
-              <div className="num-tabular mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-700 dark:text-emerald-400">
-                已受理同步任务{" "}
-                <code className="font-mono-code font-semibold">{lastTriggerResult.job_id}</code> ·
-                入队 {lastTriggerResult.queued_count} 项 · 退避跳过{" "}
-                {lastTriggerResult.skipped_cooldown_count} 项
-              </div>
-            ) : null}
-
-            {opError ? (
-              <div className="mt-3 rounded-xl border border-rose-500/35 bg-rose-500/12 px-3.5 py-2 text-xs text-rose-600 dark:text-rose-400">
-                {opError}
-              </div>
-            ) : null}
-          </section>
-
-          {/* 6 域名熔断器运维表 */}
+          {/* 域名熔断器运维表 */}
           <section className="surface-card relative overflow-hidden">
             <TopLoadingBar active={syncStatusQuery.isFetching} />
             <div className="border-b border-[var(--hairline)] px-5 py-3.5">
-              <h2 className="text-[15px] font-semibold">外部数据源域名熔断状态（6 桶隔离）</h2>
+              <h2 className="text-[15px] font-semibold">
+                外部数据源域名熔断状态（{syncData?.breakers?.length ?? 10} 桶隔离）
+              </h2>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs">

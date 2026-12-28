@@ -14,6 +14,10 @@ class SyncTriggerRequest(BaseModel):
     scope: Literal["ASSET", "WATCHLIST", "WATCHED_POOL", "ASSET_LIST"]
     target_id: str | None = None
     force: bool = False
+    full_refresh: bool = Field(
+        default=False,
+        description="是否从历史起点全量重刷（原地覆写校准复权因子与历史股息率，不删旧行）",
+    )
 
 
 class SyncTriggerResponse(BaseModel):

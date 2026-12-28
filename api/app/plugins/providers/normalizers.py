@@ -179,11 +179,30 @@ def compute_etf_adj_factors(
         return {}
 
     div_map: dict[date, Decimal] = {}
+    cum_by_date: dict[date, Decimal] = {}
     for row in dividend_rows:
         dt = parse_trade_date(_pick_first(row, ("ex_date", "date", "除息日", "分红日期", "日期")))
-        div = to_decimal(_pick_first(row, ("dividend", "分红", "每份分红", "累计分红")))
-        if dt is not None and div is not None and div > ZERO:
-            div_map[dt] = div_map.get(dt, ZERO) + div
+        if dt is None:
+            continue
+        # 严格区分单次分红字段与新浪累计分红字段，严禁将历史累计分红直接当作单次派现叠乘
+        single_div = to_decimal(_pick_first(row, ("dividend", "分红", "每份分红")))
+        if single_div is not None:
+            if single_div > ZERO:
+                div_map[dt] = div_map.get(dt, ZERO) + single_div
+            continue
+        cum_div = to_decimal(_pick_first(row, ("累计分红",)))
+        if cum_div is not None and cum_div >= ZERO:
+            cum_by_date[dt] = cum_div
+
+    if cum_by_date:
+        prev_cum = ZERO
+        for dt in sorted(cum_by_date.keys()):
+            curr_cum = cum_by_date[dt]
+            diff = curr_cum - prev_cum
+            if diff > ZERO:
+                div_map[dt] = div_map.get(dt, ZERO) + diff
+            if curr_cum > prev_cum:
+                prev_cum = curr_cum
 
     result: dict[date, Decimal] = {}
     cum_factor = ONE
@@ -505,6 +524,88 @@ def normalize_market_activity_legu(rows: Sequence[Mapping[str, Any]]) -> dict[st
         result["activity_pct"] = activity_pct
 
     return result
+
+
+def normalize_market_activity_cls(payload: Mapping[str, Any]) -> dict[str, Any] | None:
+    """解析财联社全市场涨跌分布 JSON（data.up_down_dis），提取涨平跌、涨跌停与市场活跃度。"""
+    data = payload.get("data")
+    if not isinstance(data, Mapping):
+        return None
+    dist = data.get("up_down_dis")
+    if not isinstance(dist, Mapping):
+        return None
+
+    def _to_nonneg_int(val: Any) -> int | None:
+        dec = to_decimal(val)
+        return max(0, int(dec)) if dec is not None else None
+
+    up_count = _to_nonneg_int(dist.get("rise_num"))
+    flat_count = _to_nonneg_int(dist.get("flat_num"))
+    down_count = _to_nonneg_int(dist.get("fall_num"))
+    if up_count is None or down_count is None:
+        return None
+    flat_resolved = flat_count or 0
+    total = up_count + flat_resolved + down_count
+    if total <= 0:
+        return None
+
+    result: dict[str, Any] = {
+        "up_count": up_count,
+        "flat_count": flat_resolved,
+        "down_count": down_count,
+        "as_of_date": None,
+        "activity_pct": (Decimal(up_count) / Decimal(total)).quantize(
+            Decimal("0.0001"), rounding=ROUND_HALF_UP
+        ),
+    }
+    limit_up = _to_nonneg_int(dist.get("up_num"))
+    if limit_up is not None:
+        result["limit_up_count"] = limit_up
+    limit_down = _to_nonneg_int(dist.get("down_num"))
+    if limit_down is not None:
+        result["limit_down_count"] = limit_down
+    return result
+
+
+def normalize_market_breadth_em_ulist(payload: Mapping[str, Any]) -> dict[str, Any] | None:
+    """解析东财 push2 ulist 沪深北三大指数涨跌家数（f104涨/f105跌/f106平）汇总全市场广度。"""
+    data = payload.get("data")
+    if not isinstance(data, Mapping):
+        return None
+    diff = data.get("diff")
+    if not isinstance(diff, Sequence) or isinstance(diff, (str, bytes)):
+        return None
+
+    up_total = 0
+    down_total = 0
+    flat_total = 0
+    valid_items = 0
+    for row in diff:
+        if not isinstance(row, Mapping):
+            continue
+        u = to_decimal(row.get("f104"))
+        d = to_decimal(row.get("f105"))
+        f = to_decimal(row.get("f106"))
+        if u is None and d is None and f is None:
+            continue
+        up_total += max(0, int(u)) if u is not None else 0
+        down_total += max(0, int(d)) if d is not None else 0
+        flat_total += max(0, int(f)) if f is not None else 0
+        valid_items += 1
+
+    total = up_total + down_total + flat_total
+    if valid_items == 0 or total <= 0:
+        return None
+
+    return {
+        "up_count": up_total,
+        "flat_count": flat_total,
+        "down_count": down_total,
+        "as_of_date": None,
+        "activity_pct": (Decimal(up_total) / Decimal(total)).quantize(
+            Decimal("0.0001"), rounding=ROUND_HALF_UP
+        ),
+    }
 
 
 def normalize_stock_valuation_row(row: Mapping[str, Any]) -> dict[str, Any] | None:

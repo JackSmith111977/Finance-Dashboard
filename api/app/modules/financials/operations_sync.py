@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
-from sqlalchemy import select, update
+from sqlalchemy import Date, Numeric, column, select, update, values
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -38,9 +38,12 @@ DIVIDEND_DATA_TYPE = "DIVIDEND"
 DISCLOSURE_MONTHS: frozenset[int] = frozenset({1, 2, 3, 4, 7, 8, 10})
 DISCLOSURE_WINDOW_RECHECK_SEC = 24 * 3600
 OFF_SEASON_RECHECK_SEC = 7 * 24 * 3600
+EMPTY_RESULT_RECHECK_SEC = 24 * 3600
 
 SyncDecision = Literal["RUNNING", "SHOULD_SYNC", "UP_TO_DATE", "COOLDOWN"]
 _ZERO = Decimal("0")
+_ONE = Decimal("1")
+_TEN = Decimal("10")
 _SIX_DP = Decimal("0.000001")
 _TTM_WINDOW_DAYS = 365
 
@@ -74,18 +77,20 @@ def evaluate_operations_sync_need(
     if get_l2_cooldown_remaining_sec(state, now_utc) > 0:
         return "COOLDOWN"
 
-    if not has_local_data:
-        return "SHOULD_SYNC"
-
+    # 先检查最近一次成功同步冷却窗：对于确实无分红的 ETF/次新股或无披露标的，
+    # status=SUCCESS 且仍在 24h 冷却内时视为已同步（UP_TO_DATE），避免永久 SYNCING 死循环。
     if state is not None and state.status == "SUCCESS":
         checked_at = state.last_success_at or state.last_attempt_at
         if checked_at is not None:
             elapsed = (now_utc - _ensure_utc(checked_at)).total_seconds()
-            cooldown = (
-                DISCLOSURE_WINDOW_RECHECK_SEC
-                if now_utc.month in DISCLOSURE_MONTHS
-                else OFF_SEASON_RECHECK_SEC
-            )
+            if not has_local_data:
+                cooldown = EMPTY_RESULT_RECHECK_SEC
+            else:
+                cooldown = (
+                    DISCLOSURE_WINDOW_RECHECK_SEC
+                    if now_utc.month in DISCLOSURE_MONTHS
+                    else OFF_SEASON_RECHECK_SEC
+                )
             if elapsed < cooldown:
                 return "UP_TO_DATE"
 
@@ -258,55 +263,104 @@ def upsert_dividends(
 def compute_ttm_dividend_yield_series(
     quotes: Sequence[tuple[date, Decimal]],
     cash_events: Sequence[tuple[date, Decimal]],
+    split_events: Sequence[tuple[date, Decimal]] = (),
 ) -> dict[date, Decimal]:
-    """纯函数：按 (T - 365天, T] 双指针滑窗计算每日 TTM 股息率（小数比例）。"""
+    """纯函数：按 (T - 365天, T] 双指针滑窗计算每日 TTM 股息率（支持送转股本稀释折算）。
+
+    1. 口径：单次送转股本放大倍数 k = 1 + (bonus_per_10 + transfer_per_10) / 10；
+       累计股本系数 S_before(d) = Π_{s < d} k_s，S_after(T) = Π_{s <= T} k_s；
+       Yield(T) = [Σ_{(T-365, T]} (D_i * S_before(d_i))] / (S_after(T) * Close_T)。
+    2. 边界：纯现金分红股 S ≡ 1 退化为原始公式；收盘价 <= 0 跳过。
+    3. 适用类型：STOCK / ETF。
+    """
     if not quotes or not cash_events:
         return {}
-    sorted_events = sorted((d, amt) for d, amt in cash_events if amt > _ZERO)
-    if not sorted_events:
+    sorted_cash = sorted((d, amt) for d, amt in cash_events if amt > _ZERO)
+    if not sorted_cash:
         return {}
+
+    # 聚合每日送转股本放大倍数并按日期升序排列
+    split_by_date: dict[date, Decimal] = {}
+    for s_dt, mult in split_events:
+        if mult > _ONE:
+            split_by_date[s_dt] = split_by_date.get(s_dt, _ONE) * mult
+    sorted_splits = sorted(split_by_date.items(), key=lambda x: x[0])
+
+    # 预先将每笔现金派现乘以除权前累计股本系数 S_before(d_i)
+    scaled_events: list[tuple[date, Decimal]] = []
+    s_idx = 0
+    s_before = _ONE
+    n_splits = len(sorted_splits)
+    for d_dt, amt in sorted_cash:
+        while s_idx < n_splits and sorted_splits[s_idx][0] < d_dt:
+            s_before *= sorted_splits[s_idx][1]
+            s_idx += 1
+        scaled_events.append((d_dt, amt * s_before))
 
     result: dict[date, Decimal] = {}
     left = 0
     right = 0
     window_sum = _ZERO
-    n_events = len(sorted_events)
+    n_events = len(scaled_events)
+
+    split_ptr = 0
+    s_after = _ONE
 
     for trade_date, close in sorted(quotes, key=lambda x: x[0]):
+        while split_ptr < n_splits and sorted_splits[split_ptr][0] <= trade_date:
+            s_after *= sorted_splits[split_ptr][1]
+            split_ptr += 1
+
         cutoff = trade_date - timedelta(days=_TTM_WINDOW_DAYS)
-        while right < n_events and sorted_events[right][0] <= trade_date:
-            window_sum += sorted_events[right][1]
+        while right < n_events and scaled_events[right][0] <= trade_date:
+            window_sum += scaled_events[right][1]
             right += 1
-        while left < right and sorted_events[left][0] <= cutoff:
-            window_sum -= sorted_events[left][1]
+        while left < right and scaled_events[left][0] <= cutoff:
+            window_sum -= scaled_events[left][1]
             left += 1
-        if close > _ZERO and window_sum > _ZERO:
-            result[trade_date] = (window_sum / close).quantize(_SIX_DP, ROUND_HALF_UP)
+
+        denom = s_after * close
+        if denom > _ZERO and window_sum > _ZERO:
+            result[trade_date] = (window_sum / denom).quantize(_SIX_DP, ROUND_HALF_UP)
         elif close > _ZERO:
             result[trade_date] = _ZERO
     return result
 
 
 def backfill_ttm_dividend_yield(db: Session, asset_id: str) -> int:
-    """根据库内已落库除权现金分红事件，按列回填 market.daily_quotes.dividend_yield。"""
+    """根据库内已落库除权分红与送转事件，按列批量回填 market.daily_quotes.dividend_yield。"""
     div_rows = db.execute(
-        select(Dividend.ex_dividend_date, Dividend.cash_dividend_per_share)
+        select(
+            Dividend.ex_dividend_date,
+            Dividend.cash_dividend_per_share,
+            Dividend.bonus_share_per_10,
+            Dividend.transfer_share_per_10,
+        )
         .where(
             Dividend.asset_id == asset_id,
             Dividend.ex_dividend_date.is_not(None),
-            Dividend.cash_dividend_per_share.is_not(None),
-            Dividend.cash_dividend_per_share > _ZERO,
         )
         .order_by(Dividend.ex_dividend_date.asc())
     ).all()
     if not div_rows:
         return 0
 
-    cash_events: list[tuple[date, Decimal]] = [
-        (ex_dt, amt)
-        for ex_dt, amt in div_rows
-        if isinstance(ex_dt, date) and isinstance(amt, Decimal)
-    ]
+    cash_events: list[tuple[date, Decimal]] = []
+    split_events: list[tuple[date, Decimal]] = []
+    for ex_dt, amt, bonus_10, transfer_10 in div_rows:
+        if not isinstance(ex_dt, date):
+            continue
+        if isinstance(amt, Decimal) and amt > _ZERO:
+            cash_events.append((ex_dt, amt))
+        share_add = (bonus_10 if isinstance(bonus_10, Decimal) and bonus_10 > _ZERO else _ZERO) + (
+            transfer_10 if isinstance(transfer_10, Decimal) and transfer_10 > _ZERO else _ZERO
+        )
+        if share_add > _ZERO:
+            split_events.append((ex_dt, _ONE + share_add / _TEN))
+
+    if not cash_events:
+        return 0
+
     quote_rows = db.execute(
         select(DailyQuote.trade_date, DailyQuote.close, DailyQuote.dividend_yield)
         .where(DailyQuote.asset_id == asset_id)
@@ -318,23 +372,58 @@ def backfill_ttm_dividend_yield(db: Session, asset_id: str) -> int:
     computed = compute_ttm_dividend_yield_series(
         [(r[0], r[1]) for r in quote_rows],
         cash_events,
+        split_events=split_events,
     )
-    updated_count = 0
+    pending_rows: list[tuple[date, Decimal]] = []
     for trade_date, _close, old_yield in quote_rows:
         new_yield = computed.get(trade_date)
         if new_yield is None:
             continue
         if old_yield is not None and old_yield == new_yield:
             continue
+        pending_rows.append((trade_date, new_yield))
+
+    if not pending_rows:
+        return 0
+
+    dialect_name = db.bind.dialect.name if db.bind is not None else ""
+    if dialect_name == "postgresql":
+        # PostgreSQL 单条 UPDATE ... FROM (VALUES ...) 批量写库，避免数千次网络往返
+        chunk_size = 1000
+        for idx in range(0, len(pending_rows), chunk_size):
+            chunk = pending_rows[idx : idx + chunk_size]
+            val_table = (
+                values(
+                    column("td", Date),
+                    column("dy", Numeric(12, 6)),
+                    name="div_vals",
+                )
+                .data(chunk)
+                .alias("div_vals")
+            )
+            db.execute(
+                update(DailyQuote)
+                .where(
+                    DailyQuote.asset_id == asset_id,
+                    DailyQuote.trade_date == val_table.c.td,
+                )
+                .values(dividend_yield=val_table.c.dy)
+            )
+    else:
         db.execute(
-            update(DailyQuote)
-            .where(DailyQuote.asset_id == asset_id, DailyQuote.trade_date == trade_date)
-            .values(dividend_yield=new_yield)
+            update(DailyQuote),
+            [
+                {
+                    "asset_id": asset_id,
+                    "trade_date": td,
+                    "dividend_yield": ny,
+                }
+                for td, ny in pending_rows
+            ],
         )
-        updated_count += 1
-    if updated_count:
-        db.flush()
-    return updated_count
+
+    db.flush()
+    return len(pending_rows)
 
 
 def sync_asset_revenue_breakdown(

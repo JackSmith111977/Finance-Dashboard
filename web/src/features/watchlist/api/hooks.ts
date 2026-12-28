@@ -145,9 +145,17 @@ export function useMarketOverviewQuery(
     gcTime: cachePolicy.gcTime,
     placeholderData: keepPreviousData,
     refetchInterval: (query) => {
-      const freshness = query.state.data?.freshness;
+      const data = query.state.data;
+      const freshness = data?.freshness;
       if (freshness?.sync_status === "SYNCING") {
         return Math.max(1500, (freshness.retry_after_sec ?? 2) * 1000);
+      }
+      const breadth = data?.breadth;
+      const emptyBreadth =
+        breadth !== undefined &&
+        (breadth.up_count ?? 0) + (breadth.flat_count ?? 0) + (breadth.down_count ?? 0) === 0;
+      if (freshness?.is_stale && emptyBreadth) {
+        return 15_000;
       }
       return options.refetchInterval ?? false;
     },

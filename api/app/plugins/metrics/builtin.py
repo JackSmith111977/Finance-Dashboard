@@ -77,13 +77,13 @@ def compute_ret_ytd(ctx: MetricContext) -> MetricValueItem:
 
 
 def compute_amplitude_1d(ctx: MetricContext) -> MetricValueItem:
-    """计算最新交易日当日振幅。
+    """计算最新交易日当日振幅（除权安全）。
 
-    1. 口径：`(high - low) / prev_close`，当 `prev_close` 缺失时回退前一日收盘价，返回非负小数比例。
-    2. 边界：缺失最高/最低价或基准前收 <= 0 时返回 None。
+    1. 口径：基于前复权序列 `(high - low) / prev_close`，缺失 `prev_close` 时回退前复权昨收。
+    2. 边界：缺失最高/最低价或基准前收 <= 0 时返回 None；自动消除除权日昨日收盘未调整失真。
     3. 适用类型：STOCK / ETF / INDEX。
     """
-    bars = ctx.quotes_asc
+    bars = ctx.qfq_bars
     if not bars:
         return MetricValueItem(value=None)
     latest = bars[-1]

@@ -14,7 +14,7 @@ import {
   triggerFinancialSyncApi,
 } from "@/lib/api/client";
 
-const SYNCING_POLL_MS = 3_000;
+const SYNCING_POLL_MS = 1_500;
 
 /**
  * 查询个股 30 秒体检摘要（同步中自动每 3 秒轮询直到就绪）。

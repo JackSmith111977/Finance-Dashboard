@@ -41,6 +41,7 @@ FINANCIAL_DATA_TYPE = "FINANCIAL_STATEMENT"
 DISCLOSURE_MONTHS: frozenset[int] = frozenset({1, 2, 3, 4, 7, 8, 10})
 DISCLOSURE_WINDOW_RECHECK_SEC = 24 * 3600
 OFF_SEASON_RECHECK_SEC = 7 * 24 * 3600
+EMPTY_RESULT_RECHECK_SEC = 24 * 3600
 FinancialSyncDecision = Literal["RUNNING", "SHOULD_SYNC", "UP_TO_DATE", "COOLDOWN"]
 _ZERO = Decimal("0")
 _BALANCE_TOLERANCE = Decimal("0.01")
@@ -74,18 +75,19 @@ def evaluate_financial_sync_need(
     if get_l2_cooldown_remaining_sec(state, now_utc) > 0:
         return "COOLDOWN"
 
-    if not has_local_statements:
-        return "SHOULD_SYNC"
-
+    # 先判定最近一次成功同步冷却：防止尚无历史财报披露的新股陷入永久 SYNCING 死循环
     if state is not None and state.status == "SUCCESS":
         checked_at = state.last_success_at or state.last_attempt_at
         if checked_at is not None:
             elapsed = (now_utc - _ensure_utc(checked_at)).total_seconds()
-            cooldown = (
-                DISCLOSURE_WINDOW_RECHECK_SEC
-                if now_utc.month in DISCLOSURE_MONTHS
-                else OFF_SEASON_RECHECK_SEC
-            )
+            if not has_local_statements:
+                cooldown = EMPTY_RESULT_RECHECK_SEC
+            else:
+                cooldown = (
+                    DISCLOSURE_WINDOW_RECHECK_SEC
+                    if now_utc.month in DISCLOSURE_MONTHS
+                    else OFF_SEASON_RECHECK_SEC
+                )
             if elapsed < cooldown:
                 return "UP_TO_DATE"
 

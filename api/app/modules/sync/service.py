@@ -21,6 +21,7 @@ from app.modules.assets.models import Asset, SyncState
 from app.modules.market.helpers import DEFAULT_USER_ID
 from app.modules.market.models import DailyQuote
 from app.modules.sync.executor import (
+    collect_watched_pool_asset_ids,
     get_l2_cooldown_remaining_sec,
     singleflight,
     sync_asset_list,
@@ -92,6 +93,18 @@ def _resolve_sync_targets(
         return [(aid, "DAILY_QUOTE") for aid in asset_ids]
 
     if payload.scope == "WATCHED_POOL":
+        if payload.full_refresh:
+            # 按需全量重刷时覆盖自选池 + 核心指数 + 已落库 ETF，一次性原地校准全部历史复权与股息率
+            pool_ids = set(collect_watched_pool_asset_ids(db, user_id=user_id))
+            cached_etf_ids = set(
+                db.scalars(
+                    select(DailyQuote.asset_id)
+                    .join(Asset, Asset.asset_id == DailyQuote.asset_id)
+                    .where(Asset.asset_type == "ETF")
+                    .distinct()
+                ).all()
+            )
+            return [(aid, "DAILY_QUOTE") for aid in sorted(pool_ids | cached_etf_ids)]
         asset_ids = list(
             db.scalars(
                 select(WatchlistItem.asset_id).where(WatchlistItem.user_id == user_id).distinct()
@@ -114,10 +127,11 @@ def trigger_sync(
     queued_targets: list[tuple[str, str]] = []
     skipped_cooldown_count = 0
 
+    effective_force = payload.force or payload.full_refresh
     for target_key, data_type in targets:
         state = db.get(SyncState, (target_key, data_type))
         if (
-            not payload.force
+            not effective_force
             and state is not None
             and state.status == "FAILED"
             and state.last_attempt_at is not None
@@ -140,7 +154,7 @@ def trigger_sync(
                 retry_count=0,
             )
             db.add(state)
-        elif payload.force and state.status == "FAILED":
+        elif effective_force and state.status == "FAILED":
             state.status = "IDLE"
         queued_targets.append((target_key, data_type))
 
@@ -159,12 +173,16 @@ def trigger_sync(
         else:
             asset_ids_to_sync = [t[0] for t in queued_targets]
             singleflight.submit_dedup(
-                (payload.scope, payload.target_id or "POOL"),
+                (
+                    f"{payload.scope}:FULL" if payload.full_refresh else payload.scope,
+                    payload.target_id or "POOL",
+                ),
                 lambda: sync_watched_pool(
                     SessionLocal,
                     akshare_provider,
                     asset_ids=asset_ids_to_sync,
-                    force=payload.force,
+                    force=effective_force,
+                    full_refresh=payload.full_refresh,
                 ),
             )
 
@@ -175,7 +193,8 @@ def trigger_sync(
         f"手动触发同步任务 {job_id}",
         job_id=job_id,
         scope=payload.scope,
-        force=payload.force,
+        force=effective_force,
+        full_refresh=payload.full_refresh,
         queued_count=queued_count,
         skipped_cooldown_count=skipped_cooldown_count,
     )

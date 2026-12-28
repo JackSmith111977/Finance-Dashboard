@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -24,7 +25,9 @@ from app.plugins.providers.normalizers import (
     compute_intraday_vwap,
     derive_cn_exchange,
     normalize_daily_quote_row,
+    normalize_market_activity_cls,
     normalize_market_activity_legu,
+    normalize_market_breadth_em_ulist,
     normalize_sina_hfq_factors,
     normalize_stock_valuation_row,
     parse_trade_date,
@@ -37,6 +40,12 @@ logger = logging.getLogger("app.providers.akshare")
 
 AssetTypeLiteral = Literal["STOCK", "ETF", "INDEX"]
 MARKET_OVERVIEW_CACHE_KEY = "CN_MARKET:OVERVIEW_SNAPSHOT"
+MARKET_BREADTH_LAST_VALID_KEY = "CN_MARKET:LAST_VALID_BREADTH"
+_CLS_OVERVIEW_URL = "https://x-quote.cls.cn/quote/index/home?app=CailianpressWeb&os=web&sv=7.7.5"
+_EM_BREADTH_ULIST_URL = (
+    "https://push2.eastmoney.com/api/qt/ulist.np/get"
+    "?fltt=2&fields=f12,f14,f104,f105,f106&secids=1.000001,0.399001,0.899050"
+)
 
 
 def _df_to_records(data: Any) -> list[dict[str, Any]]:
@@ -67,12 +76,14 @@ class AKShareProvider:
         cache: IntradayCache = intraday_cache,
         akshare_module: Any | None = None,
         spot_http_get: Callable[[str], str] | None = None,
+        json_http_get: Callable[[str], dict[str, Any]] | None = None,
     ) -> None:
         self._breakers = breakers
         self._cache = cache
         self._ak = akshare_module
         self._has_injected_ak: bool = akshare_module is not None
         self._spot_http_get = spot_http_get
+        self._json_http_get = json_http_get
 
     @staticmethod
     def _default_spot_http_get(url: str) -> str:
@@ -86,6 +97,22 @@ class AKShareProvider:
         with urlopen(req, timeout=6) as resp:  # noqa: S310
             raw = resp.read()
         return str(raw.decode("gbk", errors="replace"))
+
+    @staticmethod
+    def _default_json_http_get(url: str) -> dict[str, Any]:
+        req = Request(
+            url,
+            headers={
+                "User-Agent": "Mozilla/5.0",
+                "Accept": "application/json, text/plain, */*",
+            },
+        )
+        with urlopen(req, timeout=6) as resp:  # noqa: S310
+            raw = resp.read().decode("utf-8", errors="replace")
+        parsed = json.loads(raw)
+        if not isinstance(parsed, dict):
+            raise ValueError("JSON 接口响应非对象")
+        return parsed
 
     def _get_ak(self) -> Any:
         if self._ak is None:
@@ -588,6 +615,77 @@ class AKShareProvider:
         end_compact = today.strftime("%Y%m%d")
 
         def _fetch_breadth() -> dict[str, Any] | None:
+            # 离线单测注入 Mock AKShare 且未显式提供 json_http_get 时直接沿用 Mock 通道
+            if self._has_injected_ak and self._json_http_get is None:
+                raw = self._breakers.execute(
+                    "legulegu",
+                    lambda: _df_to_records(ak.stock_market_activity_legu()),
+                    provider=self.provider_id,
+                    data_type="market_breadth",
+                )
+                return normalize_market_activity_legu(raw)
+
+            json_fetch = self._json_http_get or self._default_json_http_get
+
+            # 主源：财联社轻量 JSON（约 0.26s，含全市场涨平跌与涨跌停）
+            try:
+                cls_payload = self._breakers.execute(
+                    "cls",
+                    lambda: json_fetch(_CLS_OVERVIEW_URL),
+                    provider=self.provider_id,
+                    data_type="market_breadth_cls",
+                )
+                parsed = normalize_market_activity_cls(cls_payload)
+                if parsed is not None:
+                    return parsed
+            except UpstreamError as cls_err:
+                self._log_fallback(
+                    domain="cls",
+                    data_type="market_breadth",
+                    asset_id="CN_MARKET",
+                    fallback_to="em_push2",
+                    err=cls_err,
+                )
+            except Exception as exc:  # noqa: BLE001
+                log_event(
+                    logger,
+                    logging.WARNING,
+                    "provider.fallback",
+                    f"财联社市场广度解析失败，降级东财指数家数: {exc}",
+                    domain="cls",
+                    fallback_to="em_push2",
+                )
+
+            # 备源 1：东财 push2 沪深北三大指数涨跌家数求和（约 0.27s）
+            try:
+                em_payload = self._breakers.execute(
+                    "em_push2",
+                    lambda: json_fetch(_EM_BREADTH_ULIST_URL),
+                    provider=self.provider_id,
+                    data_type="market_breadth_em",
+                )
+                parsed = normalize_market_breadth_em_ulist(em_payload)
+                if parsed is not None:
+                    return parsed
+            except UpstreamError as em_err:
+                self._log_fallback(
+                    domain="em_push2",
+                    data_type="market_breadth",
+                    asset_id="CN_MARKET",
+                    fallback_to="legulegu",
+                    err=em_err,
+                )
+            except Exception as exc:  # noqa: BLE001
+                log_event(
+                    logger,
+                    logging.WARNING,
+                    "provider.fallback",
+                    f"东财指数涨跌家数解析失败，降级乐咕兜底: {exc}",
+                    domain="em_push2",
+                    fallback_to="legulegu",
+                )
+
+            # 备源 2：乐咕兜底
             raw = self._breakers.execute(
                 "legulegu",
                 lambda: _df_to_records(ak.stock_market_activity_legu()),
@@ -733,12 +831,27 @@ class AKShareProvider:
                     provider=self.provider_id,
                 )
 
+        breadth_stale = False
+        if breadth_data is not None:
+            if use_cache:
+                self._cache.set(
+                    MARKET_BREADTH_LAST_VALID_KEY,
+                    [breadth_data],
+                    ttl_sec=24 * 3600,
+                )
+        elif use_cache:
+            # 上游广度偶发全部失败时，优先复用最近 24h 有效快照保底并标注 stale，避免页面误显 0/0/0
+            last_valid = self._cache.get(MARKET_BREADTH_LAST_VALID_KEY)
+            if last_valid:
+                breadth_data = dict(last_valid[0])
+                breadth_stale = True
+
         if breadth_data is None and total_amount is None:
             if errors and isinstance(errors[0], UpstreamError):
                 raise errors[0]
             raise UpstreamError(
                 "TRANSIENT",
-                "legulegu",
+                "cls",
                 f"全市场涨平跌与两市成交额均获取失败: {errors[0] if errors else 'empty'}",
             )
 
@@ -761,12 +874,17 @@ class AKShareProvider:
             "total_amount": total_amount,
             "prev_total_amount": prev_total_amount,
             "as_of_date": as_of_date,
+            "breadth_stale": breadth_stale,
+            "breadth_unavailable": breadth_data is None,
         }
         if use_cache:
-            is_complete = breadth_data is not None and total_amount is not None
+            is_complete = (
+                breadth_data is not None and not breadth_stale and total_amount is not None
+            )
+            partial_ttl = 15 if breadth_data is None else 60
             self._cache.set(
                 MARKET_OVERVIEW_CACHE_KEY,
                 [snapshot],
-                ttl_sec=None if is_complete else 60,
+                ttl_sec=None if is_complete else partial_ttl,
             )
         return snapshot

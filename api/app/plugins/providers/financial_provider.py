@@ -6,6 +6,7 @@ import importlib
 import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Literal
@@ -35,7 +36,7 @@ from app.modules.financials.canonical import (
 logger = logging.getLogger("app.providers.financial")
 
 StatementPart = Literal["bs", "is", "cf"]
-DEFAULT_INCREMENTAL_PERIODS = 32
+DEFAULT_INCREMENTAL_PERIODS = 20
 _EM_PAGE_SIZE = 5
 _EM_BASE_URL = "https://emweb.securities.eastmoney.com/PC_HSF10/NewFinanceAnalysis"
 
@@ -115,7 +116,7 @@ def _default_http_get_json(url: str, params: Mapping[str, Any]) -> dict[str, Any
             "Accept": "application/json, text/plain, */*",
         },
     )
-    with urlopen(req, timeout=12) as resp:  # noqa: S310
+    with urlopen(req, timeout=7) as resp:  # noqa: S310
         raw = resp.read().decode("utf-8", errors="replace")
     parsed = json.loads(raw)
     if not isinstance(parsed, dict):
@@ -465,17 +466,25 @@ class FinancialProvider:
         merged: dict[date, FinancialStatementPayload] = {}
         last_error: UpstreamError | None = None
 
-        for part in ("bs", "is", "cf"):
-            part_key: StatementPart = part
-            records, err = self._fetch_part_with_fallback(
-                asset_id=asset_id,
-                symbol=symbol,
-                exchange=exchange,
-                part=part_key,
-                company_type=company_type,
-                default_template=default_template,
-                max_periods=limit,
-            )
+        parts_order: tuple[StatementPart, ...] = ("bs", "is", "cf")
+        with ThreadPoolExecutor(max_workers=3, thread_name_prefix="fin-parts") as pool:
+            futures = {
+                part_key: pool.submit(
+                    self._fetch_part_with_fallback,
+                    asset_id=asset_id,
+                    symbol=symbol,
+                    exchange=exchange,
+                    part=part_key,
+                    company_type=company_type,
+                    default_template=default_template,
+                    max_periods=limit,
+                )
+                for part_key in parts_order
+            }
+            part_results = {part_key: futures[part_key].result() for part_key in parts_order}
+
+        for part_key in parts_order:
+            records, err = part_results[part_key]
             if err is not None:
                 last_error = err
 

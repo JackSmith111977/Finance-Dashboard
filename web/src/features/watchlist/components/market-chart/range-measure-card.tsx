@@ -81,7 +81,9 @@ export function RangeMeasureCard({ stats, decimals, onClear }: RangeMeasureCardP
           </span>
         </div>
         <div className="flex justify-between">
-          <span className="text-[var(--text-muted)]">成交均价</span>
+          <span className="text-[var(--text-muted)]">
+            {stats.isAdjustedVwap ? "复权均价" : "成交均价"}
+          </span>
           <span className="text-[var(--text-secondary)]">
             {stats.vwap !== null ? stats.vwap.toFixed(decimals) : "--"}
           </span>

@@ -12,15 +12,10 @@ import { getReportTemplateLabel } from "../../watchlist/components/asset-detail-
 import {
   useFinancialMetricsQuery,
   useFinancialStatementsQuery,
-  useFinancialSummaryQuery,
   useTriggerFinancialSyncMutation,
 } from "../api/hooks";
 import { formatReportPeriodLabel } from "../format";
-import {
-  getDemoFinancialMetrics,
-  getDemoFinancialStatements,
-  getDemoFinancialSummary,
-} from "../mock-financials";
+import { getDemoFinancialMetrics, getDemoFinancialStatements } from "../mock-financials";
 import { FinancialBalanceCard } from "./financial-balance-card";
 import { FinancialEfficiencySection } from "./financial-efficiency-section";
 import { FinancialGrowthSection } from "./financial-growth-section";
@@ -54,7 +49,6 @@ export function FinancialsTabWorkspace({
   >("INCOME_STATEMENT");
   const [statementView, setStatementView] = useState<"CUMULATIVE" | "SINGLE_Q">("CUMULATIVE");
 
-  const summaryQuery = useFinancialSummaryQuery(assetId, periodScope, isLiveApi);
   const metricsQuery = useFinancialMetricsQuery(assetId, periodScope, 20, isLiveApi);
   const statementsQuery = useFinancialStatementsQuery(
     assetId,
@@ -64,12 +58,6 @@ export function FinancialsTabWorkspace({
     isLiveApi && subView === "statements",
   );
   const syncMutation = useTriggerFinancialSyncMutation(assetId);
-
-  const summaryData = useMemo(
-    () =>
-      isLiveApi ? summaryQuery.data : getDemoFinancialSummary(assetId, periodScope, reportTemplate),
-    [assetId, isLiveApi, periodScope, reportTemplate, summaryQuery.data],
-  );
 
   const metricsData = useMemo(
     () =>
@@ -92,33 +80,25 @@ export function FinancialsTabWorkspace({
         return items[i];
       }
     }
-    return items[items.length - 1] ?? summaryData?.headline_metrics ?? null;
-  }, [items, summaryData?.headline_metrics]);
+    return items[items.length - 1] ?? null;
+  }, [items]);
 
   const activePoint = useMemo(() => {
     if (!selectedReportDate) return latestPoint;
     return items.find((item) => item.report_date === selectedReportDate) ?? latestPoint;
   }, [items, latestPoint, selectedReportDate]);
 
-  const effectiveTemplate =
-    summaryData?.report_template ?? metricsData?.report_template ?? reportTemplate ?? "GENERAL";
-  const freshness = summaryData?.freshness ?? metricsData?.freshness;
+  const effectiveTemplate = metricsData?.report_template ?? reportTemplate ?? "GENERAL";
+  const freshness = metricsData?.freshness;
 
-  const isColdLoading =
-    isLiveApi &&
-    (summaryQuery.isLoading || metricsQuery.isLoading) &&
-    items.length === 0 &&
-    !summaryData?.headline_metrics;
+  const isColdLoading = isLiveApi && metricsQuery.isLoading && items.length === 0;
   const isSyncingWithoutData =
     freshness?.sync_status === "SYNCING" && items.length === 0 && !activePoint;
   const showDashboardSkeleton = isColdLoading || isSyncingWithoutData;
 
   const rawRefreshing =
     isLiveApi &&
-    (summaryQuery.isFetching ||
-      metricsQuery.isFetching ||
-      statementsQuery.isFetching ||
-      freshness?.sync_status === "SYNCING");
+    (metricsQuery.isFetching || statementsQuery.isFetching || freshness?.sync_status === "SYNCING");
   const isRefreshing = useDelayedLoading(rawRefreshing, 200);
 
   const handleToggleDate = (reportDate: string) => {
@@ -205,7 +185,7 @@ export function FinancialsTabWorkspace({
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-card)] border border-sky-500/30 bg-sky-500/10 px-4 py-2 text-xs text-sky-700 dark:text-sky-300">
           <div className="flex items-center gap-2">
             <SyncStatusPill label="财报拉取中" />
-            <span>正在后台按多通道拉取近 8 年三表并计算指标，完成后自动刷新...</span>
+            <span>正在后台并发拉取近 5 年三表并计算指标，完成后自动刷新...</span>
           </div>
         </div>
       ) : freshness?.sync_status === "DEFERRED" ? (
@@ -231,7 +211,7 @@ export function FinancialsTabWorkspace({
                 onClick={() => syncMutation.mutate({ mode: "incremental" })}
                 className="rounded-[var(--radius-s)] border border-[var(--accent)] px-3 py-1.5 font-medium text-[var(--accent)] hover:bg-[var(--accent)]/10"
               >
-                立即抓取近 8 年财报
+                立即抓取近 5 年财报
               </button>
             ) : null}
           </div>

@@ -242,9 +242,11 @@ export function InteractiveMarketChart({
   const measureStats = useMemo(
     () =>
       !vp.isIntraday && measureRange
-        ? calcRangeMeasureStats(vp.klineBars, measureRange.startIdx, measureRange.endIdx)
+        ? calcRangeMeasureStats(vp.klineBars, measureRange.startIdx, measureRange.endIdx, {
+            isAdjustedPrice: !isIndex && !vp.isMinuteKline && adjust !== "none",
+          })
         : null,
-    [measureRange, vp.isIntraday, vp.klineBars],
+    [adjust, isIndex, measureRange, vp.isIntraday, vp.isMinuteKline, vp.klineBars],
   );
 
   const maLines = [

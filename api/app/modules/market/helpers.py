@@ -17,6 +17,7 @@ from app.modules.market.models import DailyQuote
 from app.modules.watchlist.models import UserAssetMeta
 from app.plugins.metrics import AlertEvaluator, AlertRuleConfig, MetricContext, metric_registry
 from app.plugins.providers.normalizers import (
+    ADJ_QUANT,
     ONE,
     PCT_QUANT,
     PRICE_QUANT,
@@ -320,19 +321,39 @@ def synthesize_virtual_today_from_spot(
         PRICE_QUANT, rounding=ROUND_HALF_UP
     )
 
-    pre_close_val = (
-        latest_db_quote.close.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
-        if latest_db_quote is not None and latest_db_quote.close > ZERO
-        else to_decimal(spot.get("prev_close"))
+    # 优先采用腾讯实时快照中的交易所权威前收盘价（除权除息日已自动调整为除权参考价），
+    # 避免除权日盘中误用昨日未除权收盘价导致假暴跌与市值错缩
+    spot_prev_raw = to_decimal(spot.get("prev_close"))
+    spot_prev_valid = (
+        spot_prev_raw if (spot_prev_raw is not None and spot_prev_raw > ZERO) else None
     )
-    if pre_close_val is not None:
-        pre_close_val = pre_close_val.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+    if spot_prev_valid is not None:
+        pre_close_val: Decimal | None = spot_prev_valid.quantize(
+            PRICE_QUANT, rounding=ROUND_HALF_UP
+        )
+    elif latest_db_quote is not None and latest_db_quote.close > ZERO:
+        pre_close_val = latest_db_quote.close.quantize(PRICE_QUANT, rounding=ROUND_HALF_UP)
+    else:
+        pre_close_val = None
 
     pct_change_val = (
         ((close_val - pre_close_val) / pre_close_val).quantize(PCT_QUANT, rounding=ROUND_HALF_UP)
         if pre_close_val is not None and pre_close_val > ZERO
         else to_decimal(spot.get("change_pct"))
     )
+
+    virtual_adj_factor = latest_db_quote.adj_factor if latest_db_quote is not None else ONE
+    if (
+        latest_db_quote is not None
+        and latest_db_quote.close > ZERO
+        and pre_close_val is not None
+        and pre_close_val > ZERO
+    ):
+        rel_diff = abs(latest_db_quote.close - pre_close_val) / latest_db_quote.close
+        if rel_diff > Decimal("0.0005"):
+            virtual_adj_factor = (
+                virtual_adj_factor * (latest_db_quote.close / pre_close_val)
+            ).quantize(ADJ_QUANT, rounding=ROUND_HALF_UP)
 
     pe_ttm, pb, ps_ttm, dividend_yield, total_mv = _scale_valuation_fields(
         latest_db_quote,
@@ -357,7 +378,7 @@ def synthesize_virtual_today_from_spot(
         amount=to_decimal(spot.get("amount")),
         turnover_rate=to_decimal(spot.get("turnover_rate")),
         pct_change=pct_change_val,
-        adj_factor=latest_db_quote.adj_factor if latest_db_quote is not None else ONE,
+        adj_factor=virtual_adj_factor,
         pe_ttm=pe_ttm,
         pb=pb,
         ps_ttm=ps_ttm,

@@ -1,6 +1,6 @@
 # 自选观测 — 衍生计算与可插拔指标规范（Calculations）
 
-> **更新日期**：2026-12-14 ｜ **状态**：已冻结
+> **更新日期**：2026-12-28 ｜ **状态**：已冻结
 > **所属模块**：[自选观测总览](README.md) ｜ **依赖表**：[data-model.md](data-model.md)
 
 ---
@@ -24,6 +24,8 @@
 | **时间轴拖动抗漂移** | 前复权锚点固定取全库最新有效交易日，严禁取当前查询窗口末日，避免翻页/缩放时历史价跳变 |
 | **量额口径** | `amount` 永不复权；`volume` 在 V1 保持原始股 / 份数 |
 | **数值运算精度** | 中间计算全链路使用 `Decimal`；输出价格按 `ROUND_HALF_UP` 四舍五入保留 4 位小数 |
+| **ETF 累计分红差分** | 新浪 `fund_etf_dividend_sina` 返回 `累计分红` 时，先按日期升序一阶差分 $\text{div}_t = \text{cum}_t - \text{cum}_{t-1}$ 还原单次派息，再按 $\text{adj}_t = \text{adj}_{t-1} \times \frac{C_{t-1}}{C_{t-1} - \text{div}_t}$ 累乘，防止累计值重复叠乘引发跳空失真 |
+| **盘中除权虚拟因子** | 盘中合成虚拟当日行时优先采信交易所 `spot.prev_close`；若除权日与库内前日收盘显著偏离，自动推导盘中 $\text{adj}_{\text{virtual}} = \text{adj}_{t-1} \times \frac{C_{t-1}}{\text{spot.prev\_close}}$ 并按除权校准比缩放估值与市值，消除盘中假暴跌与 PE/市值腰斩 |
 
 ---
 
@@ -48,7 +50,7 @@
 | `ret_1y` | 近 1 年累计涨跌幅 | 按**自然日回溯 1 年**取最近有效交易日作基准；历史不足返回 `NULL` |
 | `pos_52w` | $\frac{C_{\text{qfq}}(t_0) - \text{low\_52w}}{\text{high\_52w} - \text{low\_52w}}$ | 基于近 1 年自然日窗口前复权最高/最低价；分母为 0 返回 `NULL` |
 | `drawdown_52w_high` | $\frac{C_{\text{qfq}}(t_0)}{\text{high\_52w}} - 1$ | 相对近 250 日前复权最高价的回撤幅度，恒 $\le 0$；无有效高点返回 `NULL` |
-| `amplitude_1d` | $\frac{\text{high}(t_0) - \text{low}(t_0)}{\text{prev\_close}(t_0)}$ | 最新交易日当日振幅（非负比值）；缺失 `prev_close` 时回退前一日收盘价 |
+| `amplitude_1d` | $\frac{\text{high}_{\text{qfq}}(t_0) - \text{low}_{\text{qfq}}(t_0)}{\text{prev\_close}_{\text{qfq}}(t_0)}$ | 基于前复权 `qfq_bars` 计算最新交易日当日振幅（除权安全、非负比值）；缺失 `prev_close` 时回退前一日复权收盘价 |
 | `mdd_1y` | $\min_{t} \left(\frac{C_{\text{hfq}}(t)}{\max_{s \le t} C_{\text{hfq}}(s)} - 1\right)$ | 近 1 年自然日窗口内计算，输出小于等于 0；样本不足 2 天返回 `NULL` |
 
 ---
@@ -133,4 +135,4 @@
 | 归属方 | 承担范围 | 理由 |
 |---|---|---|
 | **后端 `MetricRegistry`** | 区间涨跌、估值分位与红绿灯、52 周位置、最大回撤、目标价偏离、MA20 / MA60 / 乖离率等**列表 / 选股 / 提醒 / MCP 通用指标** | 保证全站多入口口径绝对一致，支撑服务端条件过滤与排序 |
-| **前端 K 线组件** | `BOLL` / `MACD` / `KDJ` / `RSI` 等纯图表交互叠加技术指标 | 按图上视口即时渲染，避免接口传输海量冗余指标序列 |
+| **前端 K 线组件** | `BOLL` / `MACD` / `KDJ` / `RSI` 等纯图表交互叠加技术指标，以及三态区间测算统计（`calcRangeMeasureStats`） | 按图上视口即时渲染，避免接口传输海量冗余指标序列；其中区间测算均价在 `qfq`/`hfq` 复权模式下采用成交量加权复权典型价 $\frac{\sum \text{vol}_i \cdot (H_i + L_i + C_i)/3}{\sum \text{vol}_i}$（标注「复权均价」），仅 `none` 模式使用原始 `sum(amount)/sum(volume)` |

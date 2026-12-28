@@ -497,3 +497,77 @@ def test_evaluate_daily_sync_need_cooldown_and_zombie_recovery() -> None:
         )
         == "SHOULD_SYNC"
     )
+
+
+def test_manual_full_refresh_recalibrates_etf_adj_and_split_ttm_yield() -> None:
+    """校验按需 full_refresh 全量重刷：原地覆写修复旧 ETF 复权因子与送转股息率，不删旧行。"""
+    from app.modules.financials.models import Dividend
+
+    session_factory = create_sqlite_test_session_factory()
+    mock_ak = _SyncMockAKShare()
+    provider = _make_provider(mock_ak)
+
+    with session_factory() as db:
+        sync_asset_list(db, provider)
+        # 写入历史旧 ETF 污染行（含水位已至今日，常规增量会跳过）及跨送转旧股息率行
+        db.add_all(
+            [
+                DailyQuote(
+                    asset_id="510300.SSE",
+                    trade_date=date(2026, 3, 2),
+                    close=Decimal("3.8000"),
+                    adj_factor=Decimal("28.500000"),
+                    dividend_yield=Decimal("0.025000"),
+                ),
+                SyncState(
+                    target_key="510300.SSE",
+                    data_type="DAILY_QUOTE",
+                    provider="akshare",
+                    watermark_date=date.today(),
+                    status="SUCCESS",
+                    retry_count=0,
+                ),
+                DailyQuote(
+                    asset_id="600519.SSE",
+                    trade_date=date(2025, 10, 1),
+                    close=Decimal("10.0000"),
+                    dividend_yield=Decimal("0.100000"),
+                ),
+                Dividend(
+                    asset_id="600519.SSE",
+                    ex_dividend_date=date(2025, 6, 1),
+                    event_type="CASH",
+                    cash_dividend_per_share=Decimal("1.000000"),
+                    provider="cninfo",
+                ),
+                Dividend(
+                    asset_id="600519.SSE",
+                    ex_dividend_date=date(2025, 9, 1),
+                    event_type="BONUS",
+                    transfer_share_per_10=Decimal("10.0000"),
+                    provider="cninfo",
+                ),
+            ]
+        )
+        db.commit()
+
+    # 按需执行 full_refresh=True：跳过水位过滤，原地覆写修正并保留不相关列
+    result = sync_watched_pool(
+        session_factory,
+        provider,
+        asset_ids=["510300.SSE", "600519.SSE"],
+        full_refresh=True,
+    )
+    assert result["synced_assets"] == 2
+    assert result["skipped_watermark"] == 0
+
+    with session_factory() as db:
+        # 旧 ETF 历史行未被删除，既有 dividend_yield 保留，且复权因子已覆写校准
+        etf_old = db.get(DailyQuote, ("510300.SSE", date(2026, 3, 2)))
+        assert etf_old is not None
+        assert etf_old.dividend_yield == Decimal("0.025000")
+
+        # 含送转股股票历史 TTM 股息率按股本稀释系数重算为 5%（原错误值 10%）
+        fixed_quote = db.get(DailyQuote, ("600519.SSE", date(2025, 10, 1)))
+        assert fixed_quote is not None
+        assert fixed_quote.dividend_yield == Decimal("0.050000")

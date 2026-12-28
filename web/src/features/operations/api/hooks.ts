@@ -17,7 +17,7 @@ import {
   triggerOperationsSyncApi,
 } from "./operations-api";
 
-const SYNCING_POLL_MS = 3_000;
+const SYNCING_POLL_MS = 1_500;
 
 /**
  * 查询个股主营业务构成（按产品 / 行业 / 地区），同步中自动每 3 秒轮询。

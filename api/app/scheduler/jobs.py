@@ -36,8 +36,22 @@ def run_daily_asset_list_job() -> None:
         )
 
 
+def _warmup_market_overview_safe() -> None:
+    """开机及盘后异步预热全市场涨平跌与两市成交额快照，避免首页首屏等待或降级。"""
+    try:
+        akshare_provider.fetch_market_overview_snapshot(use_cache=False)
+    except Exception as exc:  # noqa: BLE001
+        log_event(
+            logger,
+            logging.WARNING,
+            "scheduler.overview_warmup.failed",
+            f"大盘市场广度预热未成功: {exc}",
+        )
+
+
 def run_daily_watched_pool_job() -> None:
     """盘后自选关注池与核心指数收盘同步任务（工作日 16:05）。"""
+    _warmup_market_overview_safe()
     try:
         sync_watched_pool(SessionLocal, akshare_provider, force=False)
     except Exception as exc:  # noqa: BLE001
@@ -51,7 +65,8 @@ def run_daily_watched_pool_job() -> None:
 
 
 def run_startup_catchup_job() -> None:
-    """服务启动后异步冷启动/漏拉补偿任务（若资产表为空先补齐目录）。"""
+    """服务启动后异步冷启动/漏拉补偿任务（预热大盘广度 + 补齐目录 + 同步关注池）。"""
+    _warmup_market_overview_safe()
     try:
         with SessionLocal() as db:
             asset_count = db.scalar(select(func.count()).select_from(Asset)) or 0

@@ -56,7 +56,7 @@ class SingleflightCoordinator:
         self,
         *,
         max_workers: int = 8,
-        heavy_workers: int = 3,
+        heavy_workers: int = 6,
     ) -> None:
         self._lock = threading.RLock()
         self._in_flight: dict[tuple[str, str], Future[Any]] = {}
@@ -409,6 +409,7 @@ def sync_asset_daily_quotes(
     asset_id: str,
     *,
     force: bool = False,
+    full_refresh: bool = False,
 ) -> int:
     """增量或全量同步单只标的日线行情及复权因子，严禁覆写既有估值列。"""
     asset = db.get(Asset, asset_id)
@@ -417,7 +418,7 @@ def sync_asset_daily_quotes(
 
     now = datetime.now(UTC)
     state = db.get(SyncState, (asset_id, "DAILY_QUOTE"))
-    if _is_in_l2_cooldown(state, now, force=force):
+    if _is_in_l2_cooldown(state, now, force=force or full_refresh):
         return 0
 
     _upsert_sync_state(
@@ -430,10 +431,10 @@ def sync_asset_daily_quotes(
     )
     db.commit()
 
-    is_incremental = bool(state and state.watermark_date is not None)
+    is_incremental = bool(not full_refresh and state and state.watermark_date is not None)
     start_date = (
         (state.watermark_date - timedelta(days=3)).isoformat()
-        if state and state.watermark_date is not None
+        if is_incremental and state and state.watermark_date is not None
         else DEFAULT_HISTORY_START
     )
     end_date = date.today().isoformat()
@@ -554,6 +555,25 @@ def sync_asset_daily_quotes(
             existing.adj_factor = r.adj_factor
 
     if repaired_rows > 0:
+        # 若窗口末日复权因子发生变化，联动校准紧随窗口后的下一交易日昨收与涨跌幅
+        next_quote = db.scalar(
+            select(DailyQuote)
+            .where(DailyQuote.asset_id == asset_id, DailyQuote.trade_date > max_dt)
+            .order_by(DailyQuote.trade_date.asc())
+            .limit(1)
+        )
+        if next_quote is not None:
+            last_rec = records[-1]
+            eff_prev, eff_pct = compute_adj_aware_prev_close_and_pct(
+                close=next_quote.close,
+                adj_factor=next_quote.adj_factor,
+                existing_prev_close=None,
+                existing_change_pct=None,
+                prior_close=last_rec.close,
+                prior_adj_factor=last_rec.adj_factor,
+            )
+            next_quote.prev_close = eff_prev
+            next_quote.change_pct = eff_pct
         log_event(
             logger,
             logging.INFO,
@@ -715,8 +735,13 @@ def sync_watched_pool(
     *,
     asset_ids: Sequence[str] | None = None,
     force: bool = False,
+    full_refresh: bool = False,
 ) -> dict[str, int]:
-    """按市场最新交易日水位批量串行同步自选观测池与核心指数行情及估值。"""
+    """按市场最新交易日水位批量串行同步自选观测池与核心指数行情及估值。
+
+    当 `full_refresh=True` 时，跳过水位过滤，对目标标的执行全历史原地重算（校准复权因子与
+    送转股息率，不删旧行），完成后清空内存 K 线缓存。
+    """
     with session_factory() as db:
         targets = (
             list(dict.fromkeys(asset_ids))
@@ -724,7 +749,9 @@ def sync_watched_pool(
             else collect_watched_pool_asset_ids(db)
         )
 
-    latest_market_date = probe_market_latest_trade_date(provider, force_refresh=True)
+    latest_market_date = (
+        None if full_refresh else probe_market_latest_trade_date(provider, force_refresh=True)
+    )
     log_event(
         logger,
         logging.INFO,
@@ -734,7 +761,10 @@ def sync_watched_pool(
         target_count=len(targets),
         market_latest_trade_date=latest_market_date.isoformat() if latest_market_date else None,
         force=force,
+        full_refresh=full_refresh,
     )
+
+    from app.modules.financials.operations_sync import backfill_ttm_dividend_yield
 
     synced_assets = 0
     skipped_watermark = 0
@@ -743,6 +773,7 @@ def sync_watched_pool(
             state = db.get(SyncState, (aid, "DAILY_QUOTE"))
             if (
                 not force
+                and not full_refresh
                 and latest_market_date is not None
                 and state is not None
                 and state.watermark_date is not None
@@ -751,9 +782,23 @@ def sync_watched_pool(
                 skipped_watermark += 1
                 continue
 
-            sync_asset_daily_quotes(db, provider, aid, force=force)
-            sync_asset_valuation(db, provider, aid, force=force)
+            sync_asset_daily_quotes(
+                db,
+                provider,
+                aid,
+                force=force or full_refresh,
+                full_refresh=full_refresh,
+            )
+            sync_asset_valuation(db, provider, aid, force=force or full_refresh)
+            if full_refresh:
+                if backfill_ttm_dividend_yield(db, aid) > 0:
+                    db.commit()
             synced_assets += 1
+
+    if full_refresh and synced_assets > 0:
+        from app.modules.market.service import clear_kline_cache
+
+        clear_kline_cache()
 
     log_event(
         logger,
@@ -763,6 +808,7 @@ def sync_watched_pool(
         scope="WATCHED_POOL",
         synced_assets=synced_assets,
         skipped_watermark=skipped_watermark,
+        full_refresh=full_refresh,
     )
     return {"synced_assets": synced_assets, "skipped_watermark": skipped_watermark}
 

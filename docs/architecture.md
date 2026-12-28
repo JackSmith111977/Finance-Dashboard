@@ -1,6 +1,6 @@
 # 综合个人金融看板 — 总体架构设计（Thin Architecture）
 
-> **更新日期**：2026-12-25 ｜ **适用项目**：`apps/finance-dashboard/`
+> **更新日期**：2026-12-28 ｜ **适用项目**：`apps/finance-dashboard/`
 > **核心原则**：**薄总体 + 垂直切片（Just Enough Architecture + Vertical Slice）** —— 先冻结跨模块不变量、接口边界与骨架，再按业务模块逐个垂直打穿落地；**单一后端真相源**（FastAPI 唯一持有数据与业务逻辑，Next.js 专注前端渲染与轻量 BFF 代理）。
 > **架构图规范**：项目内所有架构图、模块关系图与流程设计图**统一采用 draw.io 绘制**（禁止使用 ASCII 绘图），`.drawio` 可编辑源文件与导出的高分辨率 `.png` 分别存放在全局 `docs/diagrams/` 或模块 `docs/modules/<module>/diagrams/`，并在 Markdown 文档中直接嵌入 `.png` 图片。
 
@@ -114,6 +114,7 @@ apps/finance-dashboard/
 │   ├── architecture.md               # 本总体架构文档
 │   ├── engineering-rules.md          # 工程与协作规范
 │   ├── ui-ux-design.md               # UI/UX 与多皮肤系统规范
+│   ├── glossary.md                   # 全站金融与统计指标百科规范
 │   ├── diagrams/                     # 全局 draw.io 源文件 (.drawio) 与导出图片 (.png)
 │   └── modules/<module>/             # 各业务模块专属文档与图表目录（含 README / data-model / calculations / data-sync / api-contract / ui-spec / diagrams）
 ├── web/                              # Next.js (App Router) 前端工程
@@ -122,6 +123,7 @@ apps/finance-dashboard/
 │       ├── components/               # 通用 UI、主题引擎、加载反馈组件 (loading-feedback.tsx) 与图表封装
 │       ├── features/                 # 按业务域拆分的页面级组件与 Hooks（含 watchlist / financials / operations / data-ops）
 │       ├── lib/api/                  # openapi-typescript 自动生成的类型、请求客户端与 4 级缓存策略 (cache-policy.ts)
+│       ├── lib/glossary/             # 全站 5 领域 66 条金融与统计指标百科词典
 │       └── stores/                   # Zustand 全局配置与 UI 状态
 └── api/                              # Python FastAPI 模块化单体后端
     ├── pyproject.toml                # uv 管理的后端依赖与工具配置
@@ -170,10 +172,10 @@ V1 采用代码内模块注册（不提前造复杂动态沙箱或远程插件�
 ## 八、 垂直切片演进路线（迭代规划）
 
 1. **Slice 1（已发布 `v0.1.0` ~ `v0.1.4`）**：**全栈底座 + 自选观测 + 专业看盘与 ETF 穿透** —— 已完成 `market.{assets, daily_quotes, asset_constituents, sync_states}` 与 `workspace.{watchlists, watchlist_items, user_asset_meta, trade_records}` 共 8 表落地、Alembic 迁移、`AKShareProvider` 多通道同步与域名级熔断、`APScheduler` 调度器、7 组 31 端点 REST API、`MetricRegistry` 引擎，以及 241 槽分时、盘中 30s 自动刷新、自选巡检切换条、ETF/指数成分股穿透与 CYQ 筹码分布。
-2. **Slice 2（已发布 `v0.2.0` ~ `v0.2.1`）**：**财报分析与经营分红模块** —— `v0.2.0` 已落地 `market.{financial_statements, financial_metrics}`、`FORMULA_VERSION = 2` 多口径引擎与客观五维全景看板/原始三表钻取；`v0.2.1` 补齐 `market.{revenue_breakdowns, dividends}`（全库累计 **12 张表、8 组 39 端点、9 桶域名熔断**）、主营构成/分红送配与 ETF 派息同步、近 365 天 TTM 股息率按列反哺 `daily_quotes.dividend_yield` 及全站统一标的检索弹窗（后端同步预置 `/financials/peers` 对比底座）。
+2. **Slice 2（已发布 `v0.2.0` ~ `v0.2.1`；`v0.2.2` 待发版加固）**：**财报分析与经营分红模块** —— `v0.2.0` 已落地 `market.{financial_statements, financial_metrics}`、`FORMULA_VERSION = 2` 多口径引擎与客观五维全景看板/原始三表钻取；`v0.2.1` 补齐 `market.{revenue_breakdowns, dividends}`（全库累计 **12 张表、8 组 39 端点**）、主营构成/分红送配与 ETF 派息同步、近 365 天 TTM 股息率按列反哺 `daily_quotes.dividend_yield` 及全站统一标的检索弹窗；后续进一步扩展至 **10 桶域名熔断**（新增 `cls` 全市场广度主源）、ETF 累计分红差分与盘中除权校准、送转稀释折算及 `/data-ops` 按需 `full_refresh` 原地校准。
 3. **Slice 2.5（下一独立 Slice，规划中）**：**多标的横向对比工作台（`/compare`）与 ETF 深度研究** —— 独立 `/compare` 支持 2~5 只个股/ETF/宽基跨维度 PK（含同轴叠加与 2×2 并排 K 线形态对照、收益回撤与相关性、`PE-股息率` / `PB-ROE` 象限、财报五维、派息率/FCF 收益率及 ETF 同类比选与成分重合度）；ETF 详情页同步规划日度份额资金流双轴图与跟踪指数估值分位映射。
 4. **Slice 3（规划中）**：**宏观宽基驾驶舱、行业轮动、组合复盘与 AI 投研副驾驶** —— 驾驶舱落地股债性价比（ERP）、宽基估值温度计、风格比价与市场宽度历史；自选行业热力图补充多周期动量与拥挤度；基于 `workspace.trade_records` 落地持仓账本、收益归因、研究笔记与硬公告/政策事件锚定 K 线（巨潮官方公告、宏观指标与财联社/财新按需检索），配套轻量 `@media print` 报告打印与 Markdown 导出；后端沉淀统一 Tool 层同时服务 **`FastMCP`** 与 **页面内嵌 BYOK AI Agent**（支持自配 OpenAI 兼容 API Key，写操作须人工确认）。
 5. **Slice 4（规划中）**：**量化实验室（日线因子检验）、合规源与海外市场拓展** —— 落地日线/波段级短线结构因子（动量、RS、换手拥挤度、CYQ、市场宽度、ETF 净申赎、融资融券）统计检验（IC/分组回测）、策略回测与再平衡测算；按需接入 MiniQMT 等合规只读/实时源，并按“先港股通、后美股”分步补齐多市场交易日历/时区、非自然财年与单季财报、多币种汇率表及 SEC EDGAR 等海外数据源。
-6. **横切体验规划（待排期）**：**全站金融与统计指标百科系统** —— 将现有财报局部词典（`glossary.ts`）升格为全站共享词典与 Portal 防裁切 `<GlossaryTip />`，为全站所有行情、估值、ETF、技术/筹码与财务指标提供「通俗解释 / 公式 / 系统口径 / 常见误区」一键查阅，并在 `/settings` 提供开关以兼顾新手友好与极简看盘体验。
+6. **横切体验（已实现，`v0.2.2` 待发版）**：**全站金融与统计指标百科系统** —— 已落地 5 领域 66 条共享词典（`web/src/lib/glossary/`）、React Portal 防裁切 `<GlossaryTip />`、侧栏全站百科速查弹窗与 `/settings` 一键显隐开关（`showGlossaryTips`），详见 [glossary.md](glossary.md)。
 
 > **规划非目标边界（长期约束）**：不做高频 L2 / 分钟级打板与 6~9 宫格实时盯盘终端；不做 7×24 泛新闻/股吧舆情与碎片化产业链高频爬虫（交由 `FastMCP + AI` 按需调研沉淀笔记）；不做重型自定义打印排版编辑器与未经回测验证的主观买卖点信号。

@@ -1,6 +1,6 @@
 # 财报分析与经营分红 — 衍生计算、模板与排雷规范（Calculations）
 
-> **更新日期**：2026-12-23 ｜ **状态**：已实现（`v0.2.0`，`FORMULA_VERSION = 2`）
+> **更新日期**：2026-12-28 ｜ **状态**：已实现（`v0.2.0`~`v0.2.2`，`FORMULA_VERSION = 2`）
 > **所属模块**：[财报分析与经营分红总览](README.md) ｜ **依赖表**：[data-model.md](data-model.md)
 
 ---
@@ -116,3 +116,17 @@
 当前 **`FORMULA_VERSION = 2`**。升级公式、排雷阈值或扩展指标时递增版本号，后台仅扫描 `formula_version < CURRENT` 的标的本地重算 `market.financial_metrics`，全过程**零外网 HTTP 请求**。
 
 - **`v1 -> v2`（2026-12-19）**：修复净现金企业 `ROIC` 为空、杜邦三因子未按归母净利率闭合、`TTM` 期初存量错取上年年末、`CUMULATIVE` 周转天数未按 `Q1=90/H1=180/Q3=270` 动态匹配、跨零净资产 `ROE` 失真、金融模板缺字段未回退及新金融工具准则 `financial_investments` 漏加总共 7 项缺陷，并补齐五维客观指标（`parent_net_margin`、`roa`、`revenue_cagr_3y`/`profit_cagr_3y`、`sloan_accrual_ratio`、`capex_to_ocf`、`net_cash`、`payable_turnover_days`、`cash_conversion_cycle`、`contract_liab_to_revenue`、四费细分率）。
+
+---
+
+## 六、 近 365 天 TTM 股息率反哺与送转股本稀释折算（`v0.2.1` ~ `v0.2.2`）
+
+分红落库后，后端引擎（`compute_ttm_dividend_yield_series` + `backfill_ttm_dividend_yield`）按交易日 $T$ 滑窗反哺 `market.daily_quotes.dividend_yield`，并消除高送转除权引起的历史每股派现口径失真：
+
+1. **累计送转股本前缀积**：对所有按除权日 $d_k$ 升序排列的分红送转事件，维护相对初始股本的累计股本倍数：
+   $$S_{\text{after}}(d_k) = S_{\text{before}}(d_k) \times \left(1 + \frac{\text{bonus\_share\_per\_10}_k + \text{transfer\_share\_per\_10}_k}{10}\right)$$
+2. **滑窗股本稀释折算**：对交易日 $T$ 落入 $(T - 365\text{天}, T]$ 窗口内的每一笔除权派现事件 $d_i$，将其按 $T$ 日当前股本折算为同口径每股现金红利：
+   $$\text{adj\_cash}_i(T) = \text{cash\_dividend\_per\_share}_i \times \frac{S_{\text{before}}(d_i)}{S_{\text{after}}(T)}$$
+3. **日度股息率计算与批量落库**：
+   $$\text{dividend\_yield}(T) = \frac{\sum_{d_i \in (T-365\text{d},\, T]} \text{adj\_cash}_i(T)}{\text{close}_{\text{raw}}(T)}$$
+   - 仅当 $\text{close}_{\text{raw}}(T) > 0$ 时产出有效小数比例，随后经 PostgreSQL 单条批量 `UPDATE market.daily_quotes SET dividend_yield = v.val FROM (VALUES ...) AS v` 原地回填，不覆盖行情与估值列。

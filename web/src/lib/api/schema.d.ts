@@ -2671,6 +2671,12 @@ export interface components {
              * @default false
              */
             force: boolean;
+            /**
+             * Full Refresh
+             * @description 是否从历史起点全量重刷（原地覆写校准复权因子与历史股息率，不删旧行）
+             * @default false
+             */
+            full_refresh: boolean;
         };
         /**
          * SyncTriggerResponse
